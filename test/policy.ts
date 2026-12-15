@@ -256,6 +256,17 @@ export class TestPolicy implements Policy {
     return structuredClone(this.commissions.get(JSON.stringify([context, ref]))?.commission);
   }
 
+  // Standing responsibilities can be delegated directly under a programme mandate.
+  standingMandate(current: Appointment, programme: string, mandate: string) {
+    const { context, id, principal } = current;
+    const fact = this.programmeGrants.get(JSON.stringify([context, mandate]));
+    if (!fact || fact.withdrawn || this.time < fact.issuedAt) return false;
+    const { grant } = fact;
+    return this.bindings.has(JSON.stringify([context, id, principal])) &&
+      validWork(grant) && grant.parent === undefined && grant.mandate === mandate &&
+      grant.programme === programme && grant.recipient === programme && grant.delegation && this.time < grant.term;
+  }
+
   currentCommission(context: string, ref: string, current: Appointment, additional?: number) {
     const recipient = current.id;
     const revision = this.revision(context, current.currentRevision);

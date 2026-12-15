@@ -71,7 +71,7 @@ export type Hit = { subscription: ResourceRef; response: Response; binding: Bind
 export type Index = { match(event: Publication): { hits: Hit[]; examined: number } };
 
 type Match = z.infer<typeof matchSpec>;
-type Candidate = { order: string; hit: Hit; accepts: (resource: Publication['resource']) => boolean };
+type Candidate = { order: string; match: Match; hit: Hit; accepts: (resource: Publication['resource']) => boolean };
 
 function invalid(): never { throw Error('Invalid routing configuration'); }
 
@@ -235,7 +235,7 @@ export function compileConfiguration(config: Configuration, limits: MatchLimits)
         if (candidates.length + selected.size > limits.candidates) invalid();
         for (const binding of selected) {
           const order = JSON.stringify([namespace, name, binding.id]);
-          candidates.push({ order, accepts, hit: { subscription, response: response.type, binding } });
+          candidates.push({ order, match, accepts, hit: { subscription, response: response.type, binding } });
         }
         buckets.set(key, candidates);
       }
@@ -251,5 +251,14 @@ export function compileConfiguration(config: Configuration, limits: MatchLimits)
       return { hits, examined: candidates.length };
     },
   };
-  return { config: parsed.data, index };
+  // Recheck current membership without retaining or re-reading the historical body.
+  function selected(event: Pick<Publication, 'context' | 'source' | 'type' | 'verb'> & {
+    resource: Pick<Publication['resource'], 'apiVersion' | 'kind'> & { namespace?: string; name: string };
+  }, hit: Hit) {
+    const { context, source, type, resource, verb } = event;
+    const candidates = buckets.get(bucket(context, source, type, resource, verb)) ?? [];
+    return candidates.some(c => (c.match.name === undefined || c.match.name === resource.name) &&
+      (c.match.namespace === undefined || c.match.namespace === resource.namespace) && isDeepStrictEqual(c.hit, hit));
+  }
+  return { config: parsed.data, index, selected };
 }

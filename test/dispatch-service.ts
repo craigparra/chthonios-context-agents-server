@@ -1,0 +1,198 @@
+import { isDeepStrictEqual as same } from 'node:util';
+import type { ConfigSource } from '../src/dispatch/cache.ts';
+import type { Effect, Notice } from '../src/dispatch/delegation.ts';
+import type { ResponseStore } from '../src/dispatch/responses.ts';
+import { compileConfiguration, type Binding, type Configuration } from '../src/dispatch/subscriptions.ts';
+import { resourceKey, type ResourceRef } from '../src/execution/terms.ts';
+import { startPermit } from '../src/identity.ts';
+import type { ExecutionFixture } from './execution-service.ts';
+
+type Subject = Binding['subject'];
+type Proof = { notice: Notice; subject: Subject; occurrence?: string };
+type Scope = Pick<Binding, 'context' | 'appointment' | 'programme' | 'mandate' | 'subject' | 'commission'>;
+type RecordScope = Scope & { principal: string; notice: Notice; subscriptions: ResourceRef[] };
+type Expected = { revision: Notice['resource'] } | { occurrence: string };
+type Opportunity = { id: string; scope: Scope; policy: string; expected: Expected; expiresAt: number };
+
+function matches(expected: Expected, proof: Proof) {
+  return 'occurrence' in expected ? expected.occurrence === proof.occurrence :
+    !!expected.revision.revision && same(expected.revision, proof.notice.resource);
+}
+
+function scope({ context, appointment, programme, mandate, subject, commission }: Scope): Scope {
+  return { context, appointment, programme, mandate, subject, commission };
+}
+
+function accessKey({ context, appointment, programme, mandate, subject, commission }: Scope, principal: string) {
+  const { apiVersion, namespace, kind, name } = subject;
+  return JSON.stringify([context, appointment, programme, mandate, commission, apiVersion, namespace, kind, name, principal]);
+}
+
+function revisionKey({ context, resource }: Notice) {
+  const { apiVersion, namespace, kind, name, revision } = resource;
+  return JSON.stringify([context, apiVersion, namespace, kind, name, revision]);
+}
+
+function publicationKey({ context, source, id }: Notice) {
+  return JSON.stringify([context, source, id]);
+}
+
+function attribution(effect: Effect, principal: string): RecordScope {
+  const { context, source, id, type, verb, correlation, cause, timestamp, resourceId, occurrenceTime } = effect.notice;
+  const { apiVersion, namespace, kind, name, revision } = effect.notice.resource;
+  const notice = { context, source, id, type, verb, correlation, cause, timestamp, resourceId, occurrenceTime,
+    resource: { apiVersion, namespace, kind, name, revision } };
+  const references = new Map<string, ResourceRef>();
+  for (const { subscription } of effect.contributors) {
+    const { context, apiVersion, namespace, kind, name, revision } = subscription;
+    references.set(resourceKey(subscription), { context, apiVersion, namespace, kind, name, revision });
+  }
+  return { ...scope(effect), principal, notice, subscriptions: [...references.values()] };
+}
+
+function agrees({ subject, notice }: Effect, proof: Proof) {
+  const trusted = proof.notice;
+  return same(proof.subject, subject) && same(trusted.resource, notice.resource) &&
+    (trusted.graphHint === undefined || same(trusted.graphHint, subject)) &&
+    (!trusted.resourceId || !notice.resourceId || trusted.resourceId === notice.resourceId) &&
+    trusted.occurrenceTime === notice.occurrenceTime;
+}
+
+export class DispatchService implements ResponseStore, ConfigSource {
+  readonly execution: ExecutionFixture;
+  readonly observations: (RecordScope & { graph: string })[] = [];
+  readonly requests: (RecordScope & { opportunity: string; policy: string })[] = [];
+  private opportunities = new Map<string, Opportunity>();
+  beforeCommit?: () => Promise<void>;
+  private configs = new Map<string, ReturnType<typeof compileConfiguration>>();
+  private subscriptions = new Map<string, Configuration['subscriptions'][number]>();
+  private watchers = new Set<(context: string) => void>();
+  private readers = new Set<string>();
+  private grants = new Map<string, { binding: Binding; principal: string; expiresAt: number }>();
+  private revisions = new Map<string, Proof>();
+  private publications = new Map<string, Proof>();
+
+  constructor(execution: ExecutionFixture) {
+    this.execution = execution;
+  }
+
+  replace(input: Configuration) {
+    const compiled = compileConfiguration(input, { depth: 16, predicates: 100, candidates: 1000 });
+    const { context, revision, subscriptions } = compiled.config;
+    if (revision <= (this.configs.get(context)?.config.revision ?? 0)) throw Error('Stale configuration');
+    const additions = subscriptions.map(sub => {
+      const { namespace, name } = sub.resource.metadata;
+      const key = JSON.stringify([context, namespace, name, sub.revision]);
+      const prior = this.subscriptions.get(key);
+      if (prior && !same(prior, sub)) throw Error('Immutable subscription');
+      return [key, sub] as const;
+    });
+    for (const [key, sub] of additions) this.subscriptions.set(key, sub);
+    this.configs.set(context, compiled);
+    for (const changed of this.watchers) changed(context);
+  }
+
+  async load(context: string) {
+    const entry = this.configs.get(context);
+    if (!entry) throw Error('Unknown context');
+    return structuredClone(entry.config);
+  }
+
+  watch(changed: (context: string) => void) {
+    this.watchers.add(changed);
+    return () => { this.watchers.delete(changed); };
+  }
+
+  access(binding: Binding, principal: string, allowed: boolean) {
+    const key = accessKey(binding, principal);
+    if (allowed) this.readers.add(key);
+    else this.readers.delete(key);
+  }
+
+  grant(binding: Binding, principal: string, expiresAt = Infinity) {
+    this.grants.set(JSON.stringify([binding.context, binding.grant]), structuredClone({ binding, principal, expiresAt }));
+  }
+
+  withdraw(context: string, grant: string) {
+    this.grants.delete(JSON.stringify([context, grant]));
+  }
+
+  trustRevision(notice: Notice, subject: Subject) {
+    if (!notice.resource.revision) throw Error('Missing revision');
+    this.revisions.set(revisionKey(notice), structuredClone({ notice, subject }));
+  }
+
+  trustPublication(notice: Notice, subject: Subject, occurrence: string) {
+    this.publications.set(publicationKey(notice), structuredClone({ notice, subject, occurrence }));
+  }
+
+  offer(id: string, target: Effect, expected: Expected, expiresAt: number) {
+    const key = JSON.stringify([target.context, id]);
+    if (!target.policy || this.opportunities.has(key)) throw Error('Invalid opportunity');
+    this.opportunities.set(key, structuredClone({ id, scope: scope(target), policy: target.policy, expected, expiresAt }));
+  }
+
+  private proof(effect: Effect) {
+    const { notice, context, subject } = effect;
+    if (notice.context !== context || (notice.graphHint !== undefined && !same(notice.graphHint, subject))) return;
+    const revision = this.revisions.get(revisionKey(notice));
+    const publication = this.publications.get(publicationKey(notice));
+    if (notice.resourceKey !== undefined && notice.resourceKey !== revisionKey(notice)) return;
+    // Both records, when present, constrain the same occurrence.
+    if (revision && !agrees(effect, revision)) return;
+    if (publication && (!agrees(effect, publication) || publication.notice.type !== notice.type ||
+        publication.notice.verb !== notice.verb || (revision?.notice.resourceId && publication.notice.resourceId &&
+          revision.notice.resourceId !== publication.notice.resourceId))) return;
+    return publication ?? revision;
+  }
+
+  private authorise(effect: Effect) {
+    const { identity, policy } = this.execution;
+    const { appointment, context, programme, mandate, commission, response, notice } = effect;
+    const current = identity.agents.get(appointment);
+    const compiled = this.configs.get(context);
+    if (!compiled || current?.context !== context || current.id !== appointment || current.state !== 'active') return;
+    const { currentRevision, principal, generation, graph } = current;
+    const revision = identity.currentRevision(context, currentRevision);
+    if (!revision || !this.readers.has(accessKey(effect, principal))) return;
+    if (commission) {
+      const permit = startPermit(policy, current, context, principal, appointment, principal, commission, 0);
+      if (!permit || permit.issued.programme !== programme || permit.issued.mandate !== mandate) return;
+    } else if (revision.lifetime !== 'standing' || response === 'resume' ||
+        !policy.standingMandate(current, programme, mandate)) return;
+    const proof = this.proof(effect);
+    if (!proof) return;
+    const complete = effect.contributors.some(hit => {
+      const b = hit.binding;
+      const grant = this.grants.get(JSON.stringify([context, b.grant]));
+      return hit.response === response && same(scope(b), scope(effect)) &&
+        (response !== 'initiate' || b.policy === effect.policy) &&
+        b.generation === generation && b.classRevision === currentRevision && compiled.selected(notice, hit) &&
+        grant?.principal === principal && policy.now() < grant.expiresAt && same(grant.binding, b);
+    });
+    if (complete) return { principal, graph, proof };
+  }
+
+  async commit(input: Effect): Promise<'dispatched' | 'denied'> {
+    const effect = structuredClone(input);
+    await this.beforeCommit?.();
+    // No asynchronous boundary between these checks and the protected write.
+    const authority = this.authorise(effect);
+    if (!authority) return 'denied';
+    const { graph, principal, proof } = authority;
+    const record = attribution(effect, principal);
+    if (effect.response === 'observe') {
+      if (this.execution.identity.graphs.get(graph) !== effect.appointment) return 'denied';
+      this.observations.push({ ...record, graph });
+    } else if (effect.response === 'initiate') {
+      const now = this.execution.policy.now();
+      const eligible = [...this.opportunities.values()].filter(o => o.policy === effect.policy &&
+        same(o.scope, scope(effect)) && now < o.expiresAt && matches(o.expected, proof));
+      const [opportunity] = eligible;
+      if (!opportunity || eligible.length !== 1 ||
+          this.requests.some(r => r.context === effect.context && r.opportunity === opportunity.id)) return 'denied';
+      this.requests.push({ ...record, opportunity: opportunity.id, policy: opportunity.policy });
+    } else return 'denied';
+    return 'dispatched';
+  }
+}
