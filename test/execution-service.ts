@@ -9,7 +9,8 @@ import { setup } from './service.ts';
 const key = ({ context, attempt }: AttemptKey) => JSON.stringify([context, attempt]);
 const work = ({ context, commission }: Run) => JSON.stringify([context, commission]);
 
-type Prepared = { request: Run; start?: Start; used: number; balances?: readonly unknown[] };
+type Authority = Omit<Start, 'startedAt'>;
+type Prepared = { request: Run; start?: Authority; used: number; balances?: readonly unknown[] };
 type Entry = { request: Run; snapshot: Snapshot };
 
 export class ExecutionFixture implements ExecutionService {
@@ -51,7 +52,7 @@ export class ExecutionFixture implements ExecutionService {
     return this.counts.get(work(request)) ?? 0;
   }
 
-  private resolve(request: Run, ongoing = false): Start | undefined {
+  private resolve(request: Run, ongoing = false, now = this.policy.now()): Authority | undefined {
     const { context, actor, appointment, commission, attempt } = request;
     const current = this.identity.agents.get(appointment);
     const terms = this.terms.get(work(request));
@@ -71,18 +72,17 @@ export class ExecutionFixture implements ExecutionService {
       this.policies.get(JSON.stringify([context, 'class', classRevision])),
       ...chain.slice(1).map(ref => this.policies.get(JSON.stringify([context, 'grant', ref]))),
     ];
-    const startedAt = this.policy.now();
-    if (!policies.every(p => p !== undefined) || !validTerms(context, issued, terms, policies, startedAt)) return undefined;
+    if (!policies.every(p => p !== undefined) || !validTerms(context, issued, terms, policies, now)) return undefined;
     return {
       ...request, principal, programme: issued.programme, goalRevision: issued.goalRevision, generation,
       version: permit.version, evidence: permit.evidence, classRevision, personaRevision,
       termsRevision: terms.revision, policyRevisions: policies.map(policy => policy.revision),
-      runtime: process.version, chain, reserved: cap, startedAt,
+      runtime: process.version, chain, reserved: cap,
       limits: { attempts, cap, deadline, turns, actions, messageBytes, contextBytes, outputBytes },
     };
   }
 
-  private balances(start: Start) {
+  private balances(start: Authority) {
     return start.chain.map(ref => this.policy.balance(start.context, ref));
   }
 
@@ -110,11 +110,12 @@ export class ExecutionFixture implements ExecutionService {
     }
 
     const used = this.attemptsUsed(request);
-    if (!start || !isDeepStrictEqual(start, this.resolve(request)) ||
+    const startedAt = this.policy.now();
+    if (!start || !isDeepStrictEqual(start, this.resolve(request, false, startedAt)) ||
         !isDeepStrictEqual(prepared.balances, this.balances(start)) ||
         this.open.has(work(request)) || used !== prepared.used || used >= start.limits.attempts) return denied;
     const handle = Object.freeze({ owner: Symbol() });
-    const entry: Entry = { request, snapshot: { start, status: 'running' } };
+    const entry: Entry = { request, snapshot: { start: { ...start, startedAt }, status: 'running' } };
     if (!this.policy.reserve(request.context, start.chain, request.attempt, start.reserved)) return denied;
     this.counts.set(work(request), used + 1);
     this.open.set(work(request), key(request));

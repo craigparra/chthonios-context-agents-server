@@ -126,3 +126,24 @@ test('returned snapshots are detached, and neither replay nor another ID can rel
   assert.equal('handle' in retry, false);
   assert.equal((await admit(service, { ...request, attempt: 'again' })).kind, 'denied');
 });
+
+test('a tick before claim records the commit time while preserving the policy version', async () => {
+  const { service, request } = await scenario();
+  let now = 0;
+  service.policy.now = () => now;
+  const proposal = await service.prepare(request);
+  now++;
+  const result = service.claim(proposal);
+  assert.equal(result.kind, 'created');
+  assert.equal(result.snapshot.start.startedAt, 1);
+});
+
+test('the exclusive deadline is checked at commit even without a policy change', async () => {
+  const { service, request } = await scenario({ terms: { deadline: 1 } });
+  let now = 0;
+  service.policy.now = () => now;
+  const proposal = await service.prepare(request);
+  now++;
+  assert.equal(service.claim(proposal).kind, 'denied');
+  assert.equal(service.attemptsUsed(request), 0);
+});
