@@ -31,6 +31,11 @@ export function transition(
       next.currentRevision = change.revision;
       next.currentPersona = revision.personaVersion;
       break;
+    case 'assign':
+      if (current.state !== 'active') throw Error('Expected active appointment');
+      if (current.commission !== undefined) throw Error('Appointment already assigned');
+      next.commission = change.commission;
+      break;
     case 'retire':
       next.state = 'archived';
       break;

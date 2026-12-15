@@ -37,7 +37,9 @@ function decisionId(grant: GrantRequest): string {
 
 function permitsAppointment(grant: Extract<Grant, { action: 'appoint' }>, authority: string) {
   if (grant.request.appointer !== grant.actor) return false;
-  if (grant.revision.lifetime === 'temporary') return authority === 'panel-grant';
+  if (grant.revision.lifetime === 'temporary') {
+    return authority === 'panel-grant' && !!grant.request.programme;
+  }
   if (authority === 'constitution') return grant.actor === 'platform';
   return authority === 'constitutional-delegation' &&
     grant.revision.agentClass.name.toLowerCase() !== 'secretariat';
@@ -205,6 +207,9 @@ export class TestPolicy implements Policy {
     }
     const id = decisionId(grant);
     const key = this.newKey(grant.context, id);
+    const assigned = grant.action === 'change' && grant.change.action === 'assign'
+      ? this.commission(grant.context, grant.change.commission)
+      : undefined;
     const evidence: Evidence = {
       id,
       actor: grant.actor,
@@ -215,6 +220,12 @@ export class TestPolicy implements Policy {
       reason,
       effectiveTime: this.time,
       order: ++this.order,
+      ...(grant.action === 'appoint' && grant.request.programme !== undefined
+        ? { programme: grant.request.programme }
+        : {}),
+      ...(assigned
+        ? { assignment: { programme: assigned.programme, commission: assigned.ref, mandate: assigned.mandate } }
+        : {}),
       ...(grant.action === 'review'
         ? { review: { programme: grant.programme, item: grant.item, mandate: grant.mandate } }
         : {}),
@@ -282,6 +293,15 @@ export class TestPolicy implements Policy {
         return undefined;
       }
       if (query.change.action === 'bind' && !bound(query.change.principal)) return undefined;
+      if (query.change.action === 'assign') {
+        const issued = this.currentCommission(query.context, query.change.commission, query.target);
+        if (
+          fact.evidence.authority !== 'programme-assignment' ||
+          original.grant.revision.lifetime !== 'temporary' ||
+          !isDeepStrictEqual(original.evidence, query.current.appointmentEvidence) ||
+          !issued || issued.issuer !== query.actor || issued.programme !== original.evidence.programme
+        ) return undefined;
+      }
     }
     return { version: this.version(query.context), evidence: structuredClone(fact.evidence) };
   }

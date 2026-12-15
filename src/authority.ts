@@ -30,6 +30,8 @@ export type Evidence = Readonly<{
   reason: string;
   effectiveTime: number;
   order: number;
+  programme?: string;
+  assignment?: Readonly<{ programme: string; commission: string; mandate: string }>;
   review?: Readonly<{ programme: string; item: string; mandate: string }>;
 }>;
 
@@ -61,6 +63,7 @@ export function checkPermit(policy: Policy, query: Query): Permit | undefined {
       (value) => typeof value !== 'string' || !value.trim() || !value.isWellFormed(),
     ) ||
     !Number.isFinite(evidence.effectiveTime) ||
+    (query.action === 'appoint' && evidence.programme !== query.request.programme) ||
     (query.action === 'review' && (
       evidence.review?.programme !== query.programme || evidence.review.item !== query.item ||
       typeof evidence.review.mandate !== 'string' || !evidence.review.mandate.trim() ||

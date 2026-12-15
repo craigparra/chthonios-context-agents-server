@@ -54,7 +54,8 @@ export class TestService implements IdentityStore {
   }
 
   approveChange(context: string, target: string, change: Change) {
-    const authority = change.actor === 'platform' ? 'constitution' : 'panel-grant';
+    const authority = change.action === 'assign' ? 'programme-assignment'
+      : change.actor === 'platform' ? 'constitution' : 'panel-grant';
     const reason = change.action === 'suspend' ? 'Approved suspension' : 'Approved lifecycle change';
     this.policy.approve({ action: 'change', context, actor: change.actor, target, change }, authority, reason);
   }
@@ -161,6 +162,7 @@ export const analyst: Request = {
   requestId: 'appoint-2',
   principal: 'ledger-analyst',
   decision: 'analyst-approval',
+  programme: 'Orders',
   appointer: 'platform',
 };
 

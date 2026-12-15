@@ -32,12 +32,14 @@ export type Request = {
   decision: string;
   appointer: string;
   overseer: string;
+  programme?: string;
 };
 
 export type Change = { decision: string; actor: string } & (
   | { action: 'suspend' | 'reinstate' | 'retire' }
   | { action: 'bind'; principal: string }
   | { action: 'adopt'; revision: string }
+  | { action: 'assign'; commission: string }
 );
 
 export type Appointment = {
@@ -53,6 +55,7 @@ export type Appointment = {
   state: 'pending' | 'active' | 'suspended' | 'archived';
   generation: number;
   appointmentEvidence: Evidence;
+  commission?: string;
   history: (Change & { evidence: Evidence })[];
 };
 
@@ -89,11 +92,17 @@ export function classOwner(context: string, { apiVersion, namespace, kind, name 
   return key('class', context, apiVersion, namespace.toLowerCase(), kind, name.toLowerCase());
 }
 
+const temporaryKeyPrefix = 'temporary';
+
 export function appointmentId(context: string, revision: Revision, requestId: string) {
   const owner = classOwner(context, revision.agentClass);
   return revision.lifetime === 'standing'
     ? key('standing', owner)
-    : key('temporary', owner, requestId);
+    : key(temporaryKeyPrefix, owner, requestId);
+}
+
+function isTemporary(id: string) {
+  return id.startsWith(temporaryKeyPrefix + '-');
 }
 
 function verifyWinner(found: Appointment | undefined, reserved: Appointment): Appointment {
@@ -110,7 +119,7 @@ function verifyWinner(found: Appointment | undefined, reserved: Appointment): Ap
       (found.principal !== reserved.request.principal ||
         found.currentRevision !== reserved.request.revision ||
         found.currentPersona !== reserved.personaVersion ||
-        found.generation !== 0 || found.history.length !== 0))
+        found.generation !== 0 || found.history.length !== 0 || found.commission !== undefined))
   ) {
     throw Error('Appointment conflict');
   }
@@ -147,6 +156,7 @@ function changeFields(input: Change): Change {
   switch (action) {
     case 'bind': return { actor, decision, action, principal: input.principal };
     case 'adopt': return { actor, decision, action, revision: input.revision };
+    case 'assign': return { actor, decision, action, commission: input.commission };
     default: return { actor, decision, action };
   }
 }
@@ -208,6 +218,7 @@ export function registry(store: IdentityStore, context: string, actor: string, p
       decision: input.decision,
       appointer: input.appointer,
       overseer: input.overseer,
+      ...(input.programme !== undefined ? { programme: input.programme } : {}),
     };
     required(
       request.requestId,
@@ -221,6 +232,9 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     const revision = await store.revision(context, request.revision);
     if (!revision) throw Error('Unknown class revision');
     if (!validRevision(revision)) throw Error('Invalid class revision');
+    if (revision.lifetime === 'temporary' ? !validIdentity(request.programme) : request.programme !== undefined) {
+      throw Error('Invalid appointment programme');
+    }
     const owner = classOwner(context, revision.agentClass);
     // The standing slot does not depend on a request, worker, revision or principal.
     const id = appointmentId(context, revision, request.requestId);
@@ -271,20 +285,41 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     return winner;
   }
 
+  function authoriseChange(current: Appointment, change: Change) {
+    const prior = current.history.find((entry) => entry.decision === change.decision);
+    if (prior && !isDeepStrictEqual(changeFields(prior), change)) throw Error('Decision conflict');
+    if (current.request.decision === change.decision) throw Error('Decision conflict');
+    const permit = requirePermit({ action: 'change', context, actor, target: current.id, current, change });
+    if (change.action === 'assign') {
+      const programme = current.request.programme;
+      const issued = policy.commission(context, change.commission);
+      if (
+        !isTemporary(current.id) || !validIdentity(programme) ||
+        current.appointmentEvidence.programme !== programme ||
+        issued?.ref !== change.commission || issued.issuer !== actor || issued.recipient !== current.id ||
+        issued.programme !== programme || permit.evidence.assignment?.programme !== programme ||
+        permit.evidence.assignment.commission !== change.commission ||
+        !validIdentity(issued.mandate) || permit.evidence.assignment.mandate !== issued.mandate
+      ) {
+        throw Error('No authority for assignment');
+      }
+      if (prior && current.commission !== change.commission) throw Error('Inconsistent commission binding');
+    }
+    if (prior && !isDeepStrictEqual(prior.evidence, permit.evidence)) {
+      throw Error('Inconsistent lifecycle authority');
+    }
+    return { permit, prior };
+  }
+
   async function change(id: string, input: Change): Promise<Appointment> {
     const change = changeFields(input);
     required(change.actor, change.decision);
     if (change.actor !== actor) throw Error('No lifecycle authority');
+    if (change.action === 'assign') required(change.commission);
     const current = await readStored(id);
     if (!current) throw Error('Unknown appointment');
-    const prior = current.history.find((entry) => entry.decision === change.decision);
-    if (prior && !isDeepStrictEqual(changeFields(prior), change)) throw Error('Decision conflict');
-    if (current.request.decision === change.decision) throw Error('Decision conflict');
-    const permit = requirePermit({ action: 'change', context, actor, target: id, current, change });
-    if (prior) {
-      if (!isDeepStrictEqual(prior.evidence, permit.evidence)) throw Error('Inconsistent lifecycle authority');
-      return current;
-    }
+    const { permit, prior } = authoriseChange(current, change);
+    if (prior) return current;
 
     let revision: Revision | undefined;
     if (change.action === 'adopt') {
@@ -303,7 +338,13 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     const next = transition(current, change, permit, revision);
     const result = await store.write(next, current.generation, permit.version);
     if (result === 'stale') throw Error('Stale lifecycle authority');
-    if (result === 'conflict') throw Error('Concurrent lifecycle change');
+    if (result === 'conflict') {
+      if (change.action === 'assign') {
+        const winner = verifyWinner(await readStored(id), current);
+        if (authoriseChange(winner, change).prior) return winner;
+      }
+      throw Error('Concurrent lifecycle change');
+    }
     return next;
   }
 
@@ -315,6 +356,12 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     if (current?.state !== 'active' || current.principal !== principal) return false;
     const issued = policy.commission(context, commission);
     if (issued?.ref !== commission || issued.recipient !== id) return false;
+    const programme = current.request.programme;
+    // The identity key also identifies temporary records created before programme binding.
+    if (isTemporary(id) && (
+      !validIdentity(programme) || current.appointmentEvidence.programme !== programme ||
+      current.commission !== commission || issued.programme !== programme
+    )) return false;
     const permit = checkPermit(policy, {
       action: 'start', context, actor, target: id, current, principal, commission,
     });

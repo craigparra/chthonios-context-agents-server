@@ -114,6 +114,9 @@ test('two classes and three agents retain five graphs and a history of principal
   const suspend = { action: 'suspend', actor: 'panel', decision: 's1' } as const;
   service.approveChange('orders', ledger.id, suspend);
   const panel = worker('panel');
+  const ledgerAssignment = { action: 'assign', actor: 'Orders', decision: 'assign-ledger', commission: 'C1' } as const;
+  service.approveChange('orders', ledger.id, ledgerAssignment);
+  await worker('Orders').change(ledger.id, ledgerAssignment);
   const suspended = await panel.change(ledger.id, suspend);
   assert.equal(suspended.state, 'suspended');
   assert.equal(await worker(ledger.principal).eligible(ledger.id, ledger.principal, 'C1'), false);
@@ -128,6 +131,9 @@ test('two classes and three agents retain five graphs and a history of principal
     principal: 'billing-2',
   } as const;
   service.approveStart('orders', billing.id, billing.principal, 'C2');
+  const billingAssignment = { action: 'assign', actor: 'Orders', decision: 'assign-billing', commission: 'C2' } as const;
+  service.approveChange('orders', billing.id, billingAssignment);
+  await worker('Orders').change(billing.id, billingAssignment);
   service.approveChange('orders', billing.id, bind);
   await assert.rejects(panel.change(billing.id, bind), /authority/i);
   service.policy.bind('orders', billing.id, bind.principal);
@@ -136,7 +142,9 @@ test('two classes and three agents retain five graphs and a history of principal
   assert.equal(rotated.principal, 'billing-2');
   assert.deepEqual(await worker().appoint(billingAnalyst), rotated);
   assert.equal(await worker(billing.principal).eligible(billing.id, billing.principal, 'C2'), false);
-  assert.equal(await worker(rotated.principal).eligible(billing.id, rotated.principal, 'C2'), true);
+  const restarted = worker(rotated.principal);
+  assert.equal(await restarted.eligible(billing.id, rotated.principal, 'C2'), true);
+  assert.equal(await restarted.eligible(billing.id, rotated.principal, 'C2'), true);
   for (const instance of [ledger, rotated]) {
     const retire = { action: 'retire', actor: 'panel', decision: 'close-' + instance.id } as const;
     service.approveChange('orders', instance.id, retire);
