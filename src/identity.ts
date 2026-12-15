@@ -314,13 +314,11 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     const current = await readStored(id);
     if (current?.state !== 'active' || current.principal !== principal) return false;
     const issued = policy.commission(context, commission);
-    return (
-      issued?.ref === commission &&
-      issued.recipient === id &&
-      checkPermit(policy, {
-        action: 'start', context, actor, target: id, current, principal, commission,
-      }) !== undefined
-    );
+    if (issued?.ref !== commission || issued.recipient !== id) return false;
+    const permit = checkPermit(policy, {
+      action: 'start', context, actor, target: id, current, principal, commission,
+    });
+    return permit !== undefined && permit.evidence.authority === issued.mandate;
   }
 
   return { read, review, canDefine, appoint, change, eligible };

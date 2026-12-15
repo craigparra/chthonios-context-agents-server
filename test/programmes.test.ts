@@ -182,3 +182,17 @@ test('a permit for another item cannot authorise review even under the same mand
   });
   await assert.rejects(mixedScope.review(a.id, 'Orders', 'plan'), /authority/i);
 });
+
+test('a start permit must name the mandate of the issued commission', async () => {
+  const { service, worker, a } = await panels();
+  assert.equal(await worker(a.principal).eligible(a.id, a.principal, 'C1'), true);
+  const mixedMandate = registry(service, 'orders', a.principal, {
+    commission: (context, ref) => service.policy.commission(context, ref),
+    check: (query) => {
+      const permit = service.policy.check(query);
+      if (query.action !== 'start' || !permit) return permit;
+      return { ...permit, evidence: { ...permit.evidence, authority: 'procurement-mandate' } };
+    },
+  });
+  assert.equal(await mixedMandate.eligible(a.id, a.principal, 'C1'), false);
+});
