@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import type { Change, Request } from '../src/identity.ts';
+import { classOwner, type Change, type Definition, type Request } from '../src/identity.ts';
 import { analyst, request, setup } from './service.ts';
 
 const delegatedOffice: Request = {
@@ -183,4 +183,47 @@ test('nonfinite expiry cannot register a start grant', async () => {
 
   service.approveStart('orders', id, principal, 'C1', 1);
   assert.equal(await client.eligible(id, principal, 'C1'), true);
+});
+
+test('defining a standing class requires a constitutional decision for the platform', async () => {
+  const { service, worker } = setup();
+  const revision = await service.revision('orders', request.revision);
+  assert.ok(revision);
+  const proposal: Definition = {
+    revision,
+    programme: 'Orders',
+    goalRevision: 'orders-goal-r1',
+    grant: 'try-standing-definition',
+    inputs: [],
+    tools: [],
+    term: 1,
+    budget: 1,
+    delegation: false,
+  };
+  const target = classOwner('orders', revision.agentClass);
+  const query = { action: 'define', context: 'orders', target } as const;
+  service.policy.approve(
+    { ...query, actor: 'Orders', proposal },
+    'panel-definition-grant',
+    'Orders may define a temporary class',
+  );
+  assert.equal(await worker('Orders').canDefine(proposal), false);
+
+  const selfApproval = { ...proposal, grant: 'secretariat-definition' };
+  service.policy.approve(
+    { ...query, actor: 'Secretariat', proposal: selfApproval },
+    'constitution',
+    'Secretariat requests a standing class',
+  );
+  assert.equal(await worker('Secretariat').canDefine(selfApproval), false);
+
+  const constitutional = { ...proposal, grant: 'platform-definition' };
+  service.policy.approve(
+    { ...query, actor: 'platform', proposal: constitutional },
+    'constitution',
+    'Platform approves defining the standing class',
+  );
+  assert.equal(await worker().canDefine(constitutional), true);
+  assert.equal(service.agents.size, 0);
+  assert.equal(service.graphs.size, 0);
 });

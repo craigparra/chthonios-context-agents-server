@@ -1,7 +1,8 @@
-import type { Appointment, Change, Request, Revision } from './identity.ts';
+import type { Appointment, Change, Definition, Request, Revision } from './identity.ts';
 
 export type Query = { actor: string; context: string; target: string } & (
   | { action: 'appoint'; request: Request; revision: Revision }
+  | { action: 'define'; proposal: Definition }
   | { action: 'read' }
   | { action: 'change'; current: Appointment; change: Change }
   | { action: 'start'; current: Appointment; principal: string; commission: string }
@@ -10,7 +11,7 @@ export type Query = { actor: string; context: string; target: string } & (
 export type Evidence = Readonly<{
   id: string;
   actor: string;
-  action: 'appoint' | 'read' | 'start' | Change['action'];
+  action: 'appoint' | 'define' | 'read' | 'start' | Change['action'];
   target: string;
   authority: string;
   ruleRevision: string;
@@ -32,7 +33,9 @@ export function checkPermit(policy: Policy, query: Query): Permit | undefined {
   const action = query.action === 'change' ? query.change.action : query.action;
   const decision =
     query.action === 'change' ? query.change.decision :
-    query.action === 'appoint' ? query.request.decision : undefined;
+    query.action === 'appoint' ? query.request.decision :
+    query.action === 'define' ? query.proposal.grant :
+    undefined;
   if (
     !evidence ||
     evidence.actor !== query.actor ||

@@ -1,9 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Evidence, Permit, Policy, Query } from '../src/authority.ts';
+import type { Definition } from '../src/identity.ts';
 
 type Scope = Pick<Query, 'actor' | 'context' | 'target'>;
 type Grant =
-  | Extract<Query, { action: 'appoint' | 'read' }>
+  | Extract<Query, { action: 'appoint' | 'define' | 'read' }>
   | (Scope & Pick<Extract<Query, { action: 'change' }>, 'action' | 'change'>)
   | (Scope & Pick<Extract<Query, { action: 'start' }>, 'action' | 'principal' | 'commission'>);
 
@@ -29,6 +30,7 @@ function inputs(query: Query): Grant {
 function decisionId(grant: Grant): string {
   switch (grant.action) {
     case 'appoint': return grant.request.decision;
+    case 'define': return grant.proposal.grant;
     case 'change': return grant.change.decision;
     case 'read': return JSON.stringify(['read', grant.target, grant.actor]);
     case 'start': return JSON.stringify(['start', grant.target, grant.actor, grant.commission]);
@@ -43,10 +45,39 @@ function permitsAppointment(grant: Extract<Grant, { action: 'appoint' }>, author
     grant.revision.agentClass.name.toLowerCase() !== 'secretariat';
 }
 
+type Limits = Pick<Definition, 'inputs' | 'tools' | 'term' | 'budget' | 'delegation'>;
+
+function coversLimits(allowed: Limits, requested: Limits): boolean {
+  return requested.inputs.every((input) => allowed.inputs.includes(input)) &&
+    requested.tools.every((tool) => allowed.tools.includes(tool)) &&
+    Number.isFinite(allowed.term) && requested.term <= allowed.term &&
+    Number.isFinite(allowed.budget) && requested.budget <= allowed.budget &&
+    (!requested.delegation || allowed.delegation === true);
+}
+
+function matchesGrant(allowed: Grant, requested: Grant, authority: string): boolean {
+  if (allowed.action !== 'define' || requested.action !== 'define') {
+    return isDeepStrictEqual(allowed, requested);
+  }
+  const { proposal: bounds, ...scope } = allowed;
+  const { proposal, ...query } = requested;
+  const canDefine = proposal.revision.lifetime === 'standing'
+    ? authority === 'constitution' && requested.actor === 'platform'
+    : authority === 'panel-definition-grant';
+  return canDefine &&
+    isDeepStrictEqual(scope, query) &&
+    isDeepStrictEqual(bounds.revision, proposal.revision) &&
+    bounds.programme === proposal.programme &&
+    bounds.goalRevision === proposal.goalRevision &&
+    bounds.grant === proposal.grant &&
+    coversLimits(bounds, proposal);
+}
+
 export class TestPolicy implements Policy {
   private facts = new Map<string, Fact>();
   private bindings = new Set<string>();
   private versions = new Map<string, number>();
+  private ruleRevisions = new Map<string, string>();
   private time = 0;
   private order = 0;
 
@@ -56,6 +87,12 @@ export class TestPolicy implements Policy {
 
   advance(context: string) {
     this.versions.set(context, this.version(context) + 1);
+  }
+
+  setRuleRevision(context: string, revision: string) {
+    if ((this.ruleRevisions.get(context) ?? 'constitution-r1') === revision) return;
+    this.ruleRevisions.set(context, revision);
+    this.advance(context);
   }
 
   setTime(time: number) {
@@ -88,7 +125,7 @@ export class TestPolicy implements Policy {
       action: grant.action === 'change' ? grant.change.action : grant.action,
       target: grant.target,
       authority,
-      ruleRevision: 'constitution-r1',
+      ruleRevision: this.ruleRevisions.get(grant.context) ?? 'constitution-r1',
       reason,
       effectiveTime: this.time,
       order: ++this.order,
@@ -113,7 +150,7 @@ export class TestPolicy implements Policy {
       !fact || fact.withdrawn ||
       this.time < fact.evidence.effectiveTime ||
       (fact.expiresAt !== undefined && this.time >= fact.expiresAt) ||
-      !isDeepStrictEqual(fact.grant, grant)
+      !matchesGrant(fact.grant, grant, fact.evidence.authority)
     ) {
       return undefined;
     }

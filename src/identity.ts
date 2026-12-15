@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { checkPermit, type Evidence, type Policy, type Query } from './authority.ts';
+import { transition } from './lifecycle.ts';
 
 // The store resolves these immutable definitions within one server context.
 // A revision belongs to a stable class with a fixed lifetime.
@@ -10,6 +11,18 @@ export type Revision = {
   agentClass: Ref;
   lifetime: 'standing' | 'temporary';
   personaVersion: string;
+};
+
+export type Definition = {
+  revision: Revision;
+  programme: string;
+  goalRevision: string;
+  grant: string;
+  inputs: readonly string[];
+  tools: readonly string[];
+  term: number;
+  budget: number;
+  delegation: boolean;
 };
 
 export type Request = {
@@ -24,6 +37,7 @@ export type Request = {
 export type Change = { decision: string; actor: string } & (
   | { action: 'suspend' | 'reinstate' | 'retire' }
   | { action: 'bind'; principal: string }
+  | { action: 'adopt'; revision: string }
 );
 
 export type Appointment = {
@@ -33,6 +47,8 @@ export type Appointment = {
   classGraph: string;
   graph: string;
   personaVersion: string;
+  currentRevision: string;
+  currentPersona: string;
   principal: string;
   state: 'pending' | 'active' | 'suspended' | 'archived';
   generation: number;
@@ -79,54 +95,48 @@ function verifyWinner(found: Appointment | undefined, reserved: Appointment): Ap
     found.classGraph !== reserved.classGraph ||
     found.graph !== reserved.graph ||
     (found.state === 'pending' &&
-      (found.principal !== reserved.request.principal || found.generation !== 0 || found.history.length !== 0))
+      (found.principal !== reserved.request.principal ||
+        found.currentRevision !== reserved.request.revision ||
+        found.currentPersona !== reserved.personaVersion ||
+        found.generation !== 0 || found.history.length !== 0))
   ) {
     throw Error('Appointment conflict');
   }
   return found;
 }
 
+function validIdentity(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim() && value.isWellFormed();
+}
+
 function required(...values: string[]) {
-  if (values.some((v) => typeof v !== 'string' || !v.trim() || !v.isWellFormed())) {
-    throw Error('Missing or invalid identity field');
-  }
+  if (!values.every(validIdentity)) throw Error('Missing or invalid identity field');
+}
+
+function validRevision(revision: Revision | undefined): revision is Revision {
+  const ref = revision?.agentClass;
+  return !!ref &&
+    (revision.lifetime === 'standing' || revision.lifetime === 'temporary') &&
+    [ref.apiVersion, ref.namespace, ref.kind, ref.name, revision.personaVersion].every(validIdentity);
+}
+
+function validDefinition(proposal: Definition) {
+  return validRevision(proposal.revision) &&
+    [proposal.programme, proposal.goalRevision, proposal.grant].every(validIdentity) &&
+    Array.isArray(proposal.inputs) && proposal.inputs.every(validIdentity) &&
+    Array.isArray(proposal.tools) && proposal.tools.every(validIdentity) &&
+    Number.isFinite(proposal.term) && proposal.term >= 0 &&
+    Number.isFinite(proposal.budget) && proposal.budget >= 0 &&
+    typeof proposal.delegation === 'boolean';
 }
 
 function changeFields(input: Change): Change {
   const { actor, decision, action } = input;
-  return action === 'bind'
-    ? { actor, decision, action, principal: input.principal }
-    : { actor, decision, action };
-}
-
-function transition(current: Appointment, change: Change, evidence: Evidence): Appointment {
-  if (current.state === 'pending' || current.state === 'archived')
-    throw Error('Inactive appointment');
-  const next = {
-    ...current,
-    generation: current.generation + 1,
-    history: [...current.history, { ...change, evidence }],
-  };
-  switch (change.action) {
-    case 'suspend':
-      if (current.state !== 'active') throw Error('Expected active appointment');
-      next.state = 'suspended';
-      break;
-    case 'reinstate':
-      if (current.state !== 'suspended') throw Error('Expected suspended appointment');
-      next.state = 'active';
-      break;
-    case 'bind':
-      required(change.principal);
-      next.principal = change.principal;
-      break;
-    case 'retire':
-      next.state = 'archived';
-      break;
-    default:
-      throw Error('Unknown lifecycle action');
+  switch (action) {
+    case 'bind': return { actor, decision, action, principal: input.principal };
+    case 'adopt': return { actor, decision, action, revision: input.revision };
+    default: return { actor, decision, action };
   }
-  return next;
 }
 
 export function registry(store: IdentityStore, context: string, actor: string, policy: Policy) {
@@ -151,6 +161,13 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     return found;
   }
 
+  async function canDefine(proposal: Definition): Promise<boolean> {
+    if (!validDefinition(proposal)) return false;
+    return checkPermit(policy, {
+      action: 'define', context, actor, target: classOwner(context, proposal.revision.agentClass), proposal,
+    }) !== undefined;
+  }
+
   async function appoint(input: Request): Promise<Appointment> {
     const request: Request = {
       revision: input.revision,
@@ -171,10 +188,7 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     if (request.appointer !== actor) throw Error('No appointment authority');
     const revision = await store.revision(context, request.revision);
     if (!revision) throw Error('Unknown class revision');
-    const { apiVersion, namespace, kind, name } = revision.agentClass;
-    required(apiVersion, namespace, kind, name, revision.personaVersion);
-    if (revision.lifetime !== 'standing' && revision.lifetime !== 'temporary')
-      throw Error('Unknown class lifetime');
+    if (!validRevision(revision)) throw Error('Invalid class revision');
     const owner = classOwner(context, revision.agentClass);
     // The standing slot does not depend on a request, worker, revision or principal.
     const id = appointmentId(context, revision, request.requestId);
@@ -189,6 +203,8 @@ export function registry(store: IdentityStore, context: string, actor: string, p
       graph: key('memory', id),
       principal: request.principal,
       personaVersion: revision.personaVersion,
+      currentRevision: request.revision,
+      currentPersona: revision.personaVersion,
       state: 'pending',
       generation: 0,
       appointmentEvidence: permit.evidence,
@@ -233,8 +249,26 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     if (prior && !isDeepStrictEqual(changeFields(prior), change)) throw Error('Decision conflict');
     if (current.request.decision === change.decision) throw Error('Decision conflict');
     const permit = requirePermit({ action: 'change', context, actor, target: id, current, change });
-    if (prior) return current;
-    const next = transition(current, change, permit.evidence);
+    if (prior) {
+      if (!isDeepStrictEqual(prior.evidence, permit.evidence)) throw Error('Inconsistent lifecycle authority');
+      return current;
+    }
+
+    let revision: Revision | undefined;
+    if (change.action === 'adopt') {
+      required(change.revision);
+      const original = await store.revision(context, current.request.revision);
+      revision = await store.revision(context, change.revision);
+      if (!validRevision(original) || !validRevision(revision)) throw Error('Unknown or invalid class revision');
+      if (
+        revision.lifetime !== original.lifetime ||
+        classOwner(context, revision.agentClass) !== classOwner(context, original.agentClass)
+      ) {
+        throw Error('Revision belongs to a different class or lifetime');
+      }
+    }
+    if (change.action === 'bind') required(change.principal);
+    const next = transition(current, change, permit, revision);
     const result = await store.write(next, current.generation, permit.version);
     if (result === 'stale') throw Error('Stale lifecycle authority');
     if (result === 'conflict') throw Error('Concurrent lifecycle change');
@@ -255,5 +289,5 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     );
   }
 
-  return { read, appoint, change, eligible };
+  return { read, canDefine, appoint, change, eligible };
 }
