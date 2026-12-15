@@ -36,6 +36,8 @@ export type Finish = { reporter: string } & (
 );
 export type Snapshot = {
   start: Start;
+  invalidated: boolean;
+  invalidationReason?: string;
   actions: readonly ActionRecord[];
   status: 'running' | 'unresolved' | Finish['status'];
   finish?: Finish & {

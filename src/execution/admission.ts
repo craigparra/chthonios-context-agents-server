@@ -34,7 +34,15 @@ export type Admission =
   | { kind: 'existing'; snapshot: Snapshot }
   | { kind: 'denied'; reason: string };
 
+export type Scope = { context: string } & (
+  | { appointment: string; principal?: string }
+  | { grant: string }
+);
+
 export interface ExecutionService extends Journal {
+  invalidate(scope: Scope, reason: string): void;
+  signal(handle: Handle): AbortSignal;
+  check(handle: Handle): void;
   prepare(request: Run): Promise<Proposal>;
   claim(proposal: Proposal): Admission;
 }

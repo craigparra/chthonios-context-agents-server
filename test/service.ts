@@ -24,6 +24,7 @@ export class TestService implements IdentityStore {
   private items = new Map<string, GraphItem>();
   private duties = new Map<string, Map<string, DutyDisposition | undefined>>();
   readonly policy = new TestPolicy((context, id) => this.revisions.get(JSON.stringify([context, id])));
+  onReplacement?: (context: string, appointment: string) => void;
   beforeWrite: ((record: Appointment) => void) | undefined;
   interrupt = false;
 
@@ -206,6 +207,7 @@ export class TestService implements IdentityStore {
     if (version !== this.policy.version(record.context)) return 'stale' as const;
     if (this.agents.get(record.id)?.generation !== expected) return 'conflict' as const;
     this.agents.set(record.id, structuredClone(record));
+    if (expected !== undefined) this.onReplacement?.(record.context, record.id);
     if (expected === undefined) {
       this.graphScopes.set(record.classGraph, record.context);
       this.graphScopes.set(record.graph, record.context);

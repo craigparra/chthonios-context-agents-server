@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { startPermit } from '../src/identity.ts';
 import type {
-  Admission, AttemptKey, ExecutionService, Handle, Proposal, Run, Snapshot, Start,
+  Admission, AttemptKey, ExecutionService, Handle, Proposal, Run, Scope, Snapshot, Start,
 } from '../src/execution/admission.ts';
 import { validTerms, validText, type ExecutionPolicy, type Terms } from '../src/execution/terms.ts';
 import {
@@ -15,7 +16,21 @@ const work = ({ context, commission }: Run) => JSON.stringify([context, commissi
 
 type Authority = Omit<Start, 'startedAt'>;
 type Prepared = { request: Run; start?: Authority; used: number; balances?: readonly unknown[] };
-type Entry = { request: Run; snapshot: Snapshot; settled?: Finish };
+function scopeKey(scope: Scope) {
+  return 'grant' in scope
+    ? JSON.stringify([scope.context, 'grant', scope.grant])
+    : JSON.stringify([scope.context, 'appointment', scope.appointment, scope.principal]);
+}
+
+type Entry = {
+  controller: AbortController;
+  request: Run;
+  snapshot: Snapshot;
+  settled?: Finish;
+  rejectedDigest?: string;
+};
+
+const digest = (input: Finish) => createHash('sha256').update(JSON.stringify(input)).digest('hex');
 
 export class ExecutionFixture implements ExecutionService {
   readonly identity = setup().service;
@@ -29,6 +44,71 @@ export class ExecutionFixture implements ExecutionService {
   private entries = new Map<string, Entry>();
   private open = new Map<string, string>();
   private counts = new Map<string, number>();
+
+  private indexed = new Map<string, Set<Entry>>();
+
+  constructor() {
+    this.identity.onReplacement = (context, appointment) =>
+      this.invalidate({ context, appointment }, 'appointment changed');
+    // Observe each policy mutation before a second write can restore authority.
+    this.policy.onChange = context => {
+      const entries = this.indexed.get(JSON.stringify([context])) ?? [];
+      this.revoke([...entries].filter(entry => !this.authorised(entry)), 'authority');
+    };
+  }
+
+  private index(entry: Entry, opening: boolean) {
+    const { context, appointment, principal, chain } = entry.snapshot.start;
+    const keys = [JSON.stringify([context]), scopeKey({ context, appointment }), scopeKey({ context, appointment, principal }),
+      ...chain.map(grant => scopeKey({ context, grant }))];
+    for (const id of keys) {
+      const entries = this.indexed.get(id) ?? new Set<Entry>();
+      if (opening) entries.add(entry);
+      else entries.delete(entry);
+      if (entries.size) this.indexed.set(id, entries);
+      else this.indexed.delete(id);
+    }
+  }
+
+  private revoke(entries: Iterable<Entry>, reason: string) {
+    const revoked: Entry[] = [];
+    // Latch every affected attempt before notifying reentrant abort listeners.
+    for (const entry of entries) {
+      if (entry.snapshot.invalidated) continue;
+      entry.snapshot.invalidated = true;
+      entry.snapshot.invalidationReason =
+        this.policy.now() >= entry.snapshot.start.limits.deadline ? 'deadline' : reason;
+      revoked.push(entry);
+    }
+    for (const entry of revoked) entry.controller.abort();
+  }
+
+  invalidate(scope: Scope, reason: string) {
+    this.revoke(this.indexed.get(scopeKey(scope)) ?? [], reason);
+  }
+
+  private authorised(entry: Entry) {
+    const { start, status, invalidated } = entry.snapshot;
+    if (status !== 'running' || invalidated) return false;
+    const resolved = this.resolve(entry.request, true);
+    return !!resolved && isDeepStrictEqual(start, {
+      ...resolved, version: start.version, startedAt: start.startedAt,
+    });
+  }
+
+  private current(entry: Entry) {
+    if (this.authorised(entry)) return true;
+    if (entry.snapshot.status === 'running') this.revoke([entry], 'authority');
+    return false;
+  }
+
+  check(handle: Handle) {
+    if (!this.current(this.owner(handle))) throw Error('Authority lost');
+  }
+
+  signal(handle: Handle) {
+    return this.owner(handle).controller.signal;
+  }
 
   seedTerms(request: Run, terms: Terms) {
     if (this.terms.has(work(request))) throw Error('Immutable commission terms');
@@ -120,12 +200,16 @@ export class ExecutionFixture implements ExecutionService {
         !isDeepStrictEqual(prepared.balances, this.balances(start)) ||
         this.open.has(work(request)) || used !== prepared.used || used >= start.limits.attempts) return denied;
     const handle = Object.freeze({ owner: Symbol() });
-    const entry: Entry = { request, snapshot: { actions: [], start: { ...start, startedAt }, status: 'running' } };
+    const entry: Entry = {
+      request, controller: new AbortController(),
+      snapshot: { invalidated: false, actions: [], start: { ...start, startedAt }, status: 'running' },
+    };
     if (!this.policy.reserve(request.context, start.chain, request.attempt, start.reserved)) return denied;
     this.counts.set(work(request), used + 1);
     this.open.set(work(request), key(request));
     this.entries.set(key(request), entry);
     this.owners.set(handle, entry);
+    this.index(entry, true);
     return { kind: 'created', handle, snapshot: structuredClone(entry.snapshot) };
   }
 
@@ -136,10 +220,13 @@ export class ExecutionFixture implements ExecutionService {
   }
 
   confirmLoss(handle: Handle) {
-    const { snapshot } = this.owner(handle);
+    const entry = this.owner(handle);
+    const { snapshot } = entry;
     if (snapshot.status !== 'running') throw Error('Already settled');
     this.owners.delete(handle);
     snapshot.status = 'unresolved';
+    this.index(entry, false);
+    entry.controller.abort();
   }
 
   inspect(actor: string, attempt: AttemptKey) {
@@ -152,12 +239,12 @@ export class ExecutionFixture implements ExecutionService {
     const entry = this.owner(handle);
     const { snapshot } = entry;
     const { actions, start, status } = snapshot;
-    const { context, attempt, chain, reserved, limits } = start;
+    const { context, attempt, reserved, limits } = start;
     if (status !== 'running' || actions.at(-1)?.pending || actions.some(a => a.failure !== undefined) ||
         actions.length >= limits.actions ||
         (action.kind === 'model' && actions.filter(a => a.kind === 'model').length >= limits.turns) ||
         units(action.maximum) > reserved - totals(actions).charged ||
-        !this.policy.holds(context, chain, attempt, reserved)) throw Error('Dispatch denied');
+        !this.current(entry)) throw Error('Dispatch denied');
     const sequence = actions.length + 1;
     const ticket = Object.freeze({ context, attempt, sequence });
     snapshot.actions = [...actions, actionRecord(action, sequence)];
@@ -184,7 +271,7 @@ export class ExecutionFixture implements ExecutionService {
 
   appendMeasurement(ticket: Ticket, measurement: Measurement) {
     const { snapshot, action } = this.lookup(ticket);
-    if (!snapshot.finish || action.cost !== 'unknown' || !validText(measurement.id)) throw Error('Invalid evidence');
+    if ((!snapshot.finish && action.failure !== 'cancelled') || action.cost !== 'unknown' || !validText(measurement.id)) throw Error('Invalid evidence');
     const item = { id: measurement.id, cost: units(measurement.cost) };
     const existing = action.measurements.find(m => m.id === item.id);
     if (existing && !isDeepStrictEqual(item, existing)) throw Error('Conflicting measurement');
@@ -194,15 +281,21 @@ export class ExecutionFixture implements ExecutionService {
   finish(handle: Handle, finish: Finish) {
     const entry = this.owner(handle);
     const { snapshot, request, settled } = entry;
-    const input = finishRecord(finish);
+    let input = finishRecord(finish);
     if (settled) {
       if (!this.canRead(request.actor, snapshot.start)) throw Error('Inspection denied');
-      if (!isDeepStrictEqual(settled, input)) throw Error('Conflicting finish');
+      if (!isDeepStrictEqual(settled, input) && entry.rejectedDigest !== digest(input)) {
+        throw Error('Conflicting finish');
+      }
       return structuredClone(snapshot);
     }
     const { start, actions } = snapshot;
     if (snapshot.status !== 'running' || (finish.status === 'succeeded' &&
         actions.some(a => a.pending || a.failure !== undefined))) throw Error('Cannot finish');
+    if (input.status === 'succeeded' && !this.current(entry)) {
+      entry.rejectedDigest = digest(input);
+      input = { status: 'failed', failure: snapshot.invalidationReason ?? 'authority', reporter: input.reporter };
+    }
     const charges = totals(actions);
     const record = {
       ...input, ...charges, released: start.reserved - charges.charged,
@@ -213,6 +306,7 @@ export class ExecutionFixture implements ExecutionService {
     snapshot.status = input.status;
     entry.settled = input;
     this.open.delete(work(request));
+    this.index(entry, false);
     return structuredClone(snapshot);
   }
 }

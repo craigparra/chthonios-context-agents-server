@@ -97,6 +97,7 @@ function validWork(work: ProgrammeGrant | Commission) {
 }
 
 export class TestPolicy implements Policy {
+  onChange?: (context: string) => void;
   private revision: (context: string, id: string) => Revision | undefined;
   private outcomes = new Map<string, Set<string>>();
   private facts = new Map<string, Fact>();
@@ -140,6 +141,7 @@ export class TestPolicy implements Policy {
 
   advance(context: string) {
     this.versions.set(context, this.version(context) + 1);
+    this.onChange?.(context);
   }
 
   setRuleRevision(context: string, revision: string) {
