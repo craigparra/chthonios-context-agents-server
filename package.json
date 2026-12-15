@@ -1,0 +1,14 @@
+{
+  "name": "chthonios-agent-server",
+  "version": "0.1.0-dev.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "tsc --noEmit && node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3"
+  }
+}
