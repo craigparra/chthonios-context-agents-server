@@ -148,9 +148,15 @@ test('two classes and three agents retain five graphs and a history of principal
   for (const instance of [ledger, rotated]) {
     const retire = { action: 'retire', actor: 'panel', decision: 'close-' + instance.id } as const;
     service.approveChange('orders', instance.id, retire);
+    const commission = instance.id === ledger.id ? 'C1' : 'C2';
+    const issued = service.policy.commission('orders', commission);
+    assert.ok(issued);
+    service.recordOutcome('orders', {
+      ref: 'outcome-' + commission, actor: issued.issuer, target: instance.id, status: 'completed',
+      programme: issued.programme, commission, mandate: issued.mandate,
+    });
     await panel.change(instance.id, retire);
     assert.equal((await worker().read(instance.id))?.state, 'archived');
-    const commission = instance.id === ledger.id ? 'C1' : 'C2';
     assert.equal(await worker(instance.principal).eligible(instance.id, instance.principal, commission), false);
     const reopen = { action: 'reinstate', actor: 'panel', decision: 'reopen-' + instance.id } as const;
     service.approveChange('orders', instance.id, reopen);

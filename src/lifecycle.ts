@@ -1,18 +1,30 @@
 import type { Permit } from './authority.ts';
-import type { Appointment, Change, Revision } from './identity.ts';
+import type { Appointment, Change, Closure, Revision } from './identity.ts';
 
 export function transition(
   current: Appointment,
   change: Change,
   permit: Permit,
   revision?: Revision,
+  closure?: Closure,
 ): Appointment {
   if (current.state === 'pending' || current.state === 'archived')
     throw Error('Inactive appointment');
+  const generation = current.generation + 1;
+  const evidence = permit.evidence;
+  if (change.action === 'retire') {
+    if (!closure) throw Error('Missing verified closure');
+    return {
+      ...current,
+      state: 'archived',
+      generation,
+      history: [...current.history, { ...change, evidence, closure }],
+    };
+  }
   const next: Appointment = {
     ...current,
-    generation: current.generation + 1,
-    history: [...current.history, { ...change, evidence: permit.evidence }],
+    generation,
+    history: [...current.history, { ...change, evidence }],
   };
   switch (change.action) {
     case 'suspend':
@@ -35,9 +47,6 @@ export function transition(
       if (current.state !== 'active') throw Error('Expected active appointment');
       if (current.commission !== undefined) throw Error('Appointment already assigned');
       next.commission = change.commission;
-      break;
-    case 'retire':
-      next.state = 'archived';
       break;
     default:
       throw Error('Unknown lifecycle action');

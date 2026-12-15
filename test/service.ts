@@ -4,10 +4,12 @@ import {
   registry,
   type Appointment,
   type Change,
+  type DutyDisposition,
   type GraphItem,
   type IdentityStore,
   type Request,
   type Revision,
+  type TerminalOutcome,
 } from '../src/identity.ts';
 import { TestPolicy } from './policy.ts';
 
@@ -20,6 +22,8 @@ export class TestService implements IdentityStore {
   private classLifetimes = new Map<string, Revision['lifetime']>();
   private graphScopes = new Map<string, string>();
   private items = new Map<string, GraphItem>();
+  private duties = new Map<string, Map<string, DutyDisposition | undefined>>();
+  private outcomes = new Map<string, string>();
   readonly policy = new TestPolicy();
   beforeWrite: ((record: Appointment) => void) | undefined;
   interrupt = false;
@@ -51,6 +55,66 @@ export class TestService implements IdentityStore {
       'programme-review',
       'Approved evidence review',
     );
+  }
+
+  approveDisposition(context: string, target: string, actor: string, record: GraphItem) {
+    const { programme, reference: item, mandate } = record;
+    this.policy.approve(
+      { action: 'dispose', context, actor, target, programme, item, mandate },
+      'programme-disposition',
+      'Approved duty disposition',
+    );
+  }
+
+  recordDisposition(context: string, duty: GraphItem, disposition: DutyDisposition) {
+    const record = this.agents.get(duty.owner);
+    const key = JSON.stringify([record?.graph, duty.programme, duty.reference]);
+    const duties = this.duties.get(duty.owner);
+    if (record?.context !== context || !duties?.has(key)) throw Error('Unknown duty');
+    const { owner: target, programme, mandate, reference: item } = duty;
+    this.policy.approve(
+      { action: 'disposition', context, target, actor: disposition.actor, programme, mandate, item, disposition },
+      'programme-disposition',
+      'Recorded disposition',
+    );
+    duties.set(key, structuredClone(disposition));
+  }
+
+  acceptTransfer(context: string, duty: GraphItem, disposition: DutyDisposition) {
+    const { owner: target, programme, mandate, reference: item } = duty;
+    const { acceptance } = disposition;
+    if (!acceptance) throw Error('Missing transfer acceptance');
+    this.policy.approve(
+      { action: 'accept', context, target, actor: acceptance.participant, programme, mandate, item, disposition },
+      'programme-acceptance',
+      'Accepted transfer',
+    );
+  }
+
+  recordOutcome(context: string, outcome: TerminalOutcome) {
+    const { target, actor } = outcome;
+    this.policy.approve({ action: 'outcome', context, target, actor, outcome }, 'programme-outcome', 'Approved outcome');
+    this.outcomes.set(JSON.stringify([context, target]), outcome.ref);
+  }
+
+  async closure(id: string) {
+    const record = this.agents.get(id);
+    if (!record || this.graphs.get(record.graph) !== id) throw Error('Closure graph owner mismatch');
+    const duties = Array.from(this.duties.get(id) ?? [], ([key, disposition]) => {
+      const item = this.items.get(key);
+      if (!item) throw Error('Missing indexed duty');
+      return {
+        programme: item.programme, mandate: item.mandate, duty: item.reference,
+        originalDecision: item.attribution.id,
+        ...(disposition ? { disposition: structuredClone(disposition) } : {}),
+      };
+    });
+    const outcome = this.outcomes.get(JSON.stringify([record.context, id]));
+    return {
+      version: this.policy.version(record.context),
+      ...(outcome ? { outcome } : {}),
+      duties,
+    };
   }
 
   approveChange(context: string, target: string, change: Change) {
@@ -87,10 +151,21 @@ export class TestService implements IdentityStore {
   }
 
   seedItem(graph: string, record: GraphItem) {
-    if (!this.graphs.has(graph) || this.graphs.get(graph) !== record.owner) throw Error('Wrong graph owner');
+    if (this.graphs.get(graph) !== record.owner) throw Error('Wrong graph owner');
+    const context = this.graphScopes.get(graph);
+    if (context === undefined) throw Error('Unknown graph scope');
     const key = JSON.stringify([graph, record.programme, record.reference]);
     if (this.items.has(key)) throw Error('Graph item is immutable');
     this.items.set(key, structuredClone(record));
+    if (record.kind === 'duty') {
+      let duties = this.duties.get(record.owner);
+      if (!duties) {
+        duties = new Map();
+        this.duties.set(record.owner, duties);
+      }
+      duties.set(key, undefined);
+      this.policy.advance(context);
+    }
   }
 
   async item(graph: string, programme: string, item: string) {

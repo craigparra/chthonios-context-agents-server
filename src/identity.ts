@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { checkPermit, type Evidence, type Policy, type Query } from './authority.ts';
+import { checkPermit, type Evidence, type Permit, type Policy, type Query } from './authority.ts';
 import { transition } from './lifecycle.ts';
 
 // The store resolves these immutable definitions within one server context.
@@ -36,10 +36,48 @@ export type Request = {
 };
 
 export type Change = { decision: string; actor: string } & (
-  | { action: 'suspend' | 'reinstate' | 'retire' }
+  | { action: 'suspend' | 'reinstate' }
+  | { action: 'retire' }
   | { action: 'bind'; principal: string }
   | { action: 'adopt'; revision: string }
   | { action: 'assign'; commission: string }
+);
+
+export type DutyDisposition = Readonly<{
+  ref: string;
+  actor: string;
+  action: 'close' | 'transfer' | 'escalate';
+  originalDecision: string;
+  acceptance?: Readonly<{ participant: string; decision: string }>;
+}>;
+
+export type TerminalOutcome = Readonly<{
+  ref: string;
+  actor: string;
+  target: string;
+  programme: string;
+  commission?: string;
+  mandate?: string;
+  status: 'completed' | 'failed' | 'cancelled' | 'expired';
+}>;
+
+type IndexedDuty = Readonly<{
+  programme: string;
+  mandate: string;
+  duty: string;
+  originalDecision: string;
+  disposition?: DutyDisposition;
+}>;
+
+export type Closure = Readonly<{
+  version: number;
+  outcome?: string;
+  duties: readonly IndexedDuty[];
+}>;
+
+type HistoryEntry = { evidence: Evidence } & (
+  | (Extract<Change, { action: 'retire' }> & { closure: Closure })
+  | (Exclude<Change, { action: 'retire' }> & { closure?: never })
 );
 
 export type Appointment = {
@@ -56,7 +94,7 @@ export type Appointment = {
   generation: number;
   appointmentEvidence: Evidence;
   commission?: string;
-  history: (Change & { evidence: Evidence })[];
+  history: HistoryEntry[];
 };
 
 export type GraphItem = Readonly<{
@@ -74,6 +112,8 @@ export interface IdentityStore {
   read(id: string): Promise<Appointment | undefined>;
   // Return the exact item only if its recorded owner still owns the graph.
   item(graph: string, programme: string, item: string): Promise<GraphItem | undefined>;
+  // Return the complete duty index and terminal outcome reference at one facts version.
+  closure(id: string): Promise<Closure>;
   // Compare the policy version and generation atomically. Undefined means create only.
   write(
     record: Appointment,
@@ -201,6 +241,100 @@ export function registry(store: IdentityStore, context: string, actor: string, p
       throw Error('No authority for review');
     }
     return record;
+  }
+
+  async function canDispose(id: string, programme: string, duty: string): Promise<boolean> {
+    required(id, programme, duty);
+    const found = await readStored(id);
+    if (!found || (found.state !== 'active' && found.state !== 'suspended') || found.graph !== key('memory', id)) {
+      return false;
+    }
+    const query: Query = { action: 'dispose', context, actor, target: id, programme, item: duty };
+    const approved = checkPermit(policy, query);
+    if (!approved) return false;
+    const record = await store.item(found.graph, programme, duty);
+    const current = checkPermit(policy, query);
+    return record?.kind === 'duty' && record.owner === id && record.programme === programme &&
+      record.reference === duty && record.mandate === approved.evidence.disposition?.mandate &&
+      isDeepStrictEqual(current, approved);
+  }
+
+  async function verifyDuty(current: Appointment, indexed: IndexedDuty, version: number): Promise<IndexedDuty> {
+    const { programme, mandate, duty, originalDecision, disposition } = indexed;
+    const invalidDuty = () => Error('Missing or invalid duty disposition');
+    if (![programme, mandate, duty, originalDecision].every(validIdentity) || !disposition) throw invalidDuty();
+    const record = await store.item(current.graph, programme, duty);
+    if (
+      record?.kind !== 'duty' || record.owner !== current.id || record.programme !== programme ||
+      record.reference !== duty || record.mandate !== mandate || record.attribution.id !== originalDecision
+    ) throw invalidDuty();
+
+    const { ref, action, actor, acceptance } = disposition;
+    if (
+      ![ref, actor].every(validIdentity) || disposition.originalDecision !== originalDecision ||
+      (action !== 'close' && action !== 'transfer' && action !== 'escalate')
+    ) throw invalidDuty();
+    const approval = checkPermit(policy, { action: 'dispose', context, actor, target: current.id, programme, item: duty });
+    if (approval?.version !== version || approval.evidence.disposition?.mandate !== mandate) throw invalidDuty();
+    const scope = { context, target: current.id, programme, mandate, item: duty, disposition };
+    if (checkPermit(policy, { ...scope, action: 'disposition', actor })?.version !== version) throw invalidDuty();
+    if (action === 'transfer') {
+      if (
+        !acceptance || ![acceptance.participant, acceptance.decision].every(validIdentity) ||
+        checkPermit(policy, { ...scope, action: 'accept', actor: acceptance.participant })?.version !== version
+      ) throw invalidDuty();
+    } else if (acceptance !== undefined) {
+      throw invalidDuty();
+    }
+
+    // Project the retained references explicitly. The duty body stays in its programme graph.
+    return {
+      programme, mandate, duty, originalDecision,
+      disposition: {
+        ref, action, actor, originalDecision,
+        ...(acceptance ? { acceptance: { participant: acceptance.participant, decision: acceptance.decision } } : {}),
+      },
+    };
+  }
+
+  function approvedOutcome(current: Appointment, ref: string, version: number) {
+    const permit = checkPermit(policy, { action: 'outcome', context, actor, target: current.id, current, ref });
+    const outcome = permit?.evidence.outcome;
+    const programme = current.request.programme;
+    if (
+      permit?.version !== version || !outcome || outcome.ref !== ref || outcome.target !== current.id ||
+      !validIdentity(outcome.actor) || !validIdentity(programme) || current.appointmentEvidence.programme !== programme ||
+      outcome.programme !== programme || outcome.commission !== current.commission
+    ) return false;
+    if (current.commission === undefined) return outcome.status === 'cancelled' && outcome.mandate === undefined;
+
+    const issued = policy.commission(context, current.commission);
+    return issued?.ref === current.commission && issued.recipient === current.id &&
+      issued.programme === programme && validIdentity(issued.mandate) && outcome.mandate === issued.mandate &&
+      (outcome.status === 'completed' || outcome.status === 'failed' ||
+        outcome.status === 'cancelled' || outcome.status === 'expired');
+  }
+
+  async function verifyClosure(current: Appointment, permit: Permit): Promise<Closure> {
+    if (current.graph !== key('memory', current.id)) throw Error('Invalid closure graph');
+    const { version, outcome, duties } = await store.closure(current.id);
+    if (version !== permit.version) throw Error('Stale closure authority');
+    if (isTemporary(current.id)) {
+      if (!validIdentity(outcome) || !approvedOutcome(current, outcome, version)) {
+        throw Error('Missing or invalid terminal outcome');
+      }
+    } else if (outcome !== undefined) {
+      throw Error('Unexpected terminal outcome');
+    }
+    const seen = new Set<string>();
+    const verified: IndexedDuty[] = [];
+    for (const duty of duties) {
+      const key = JSON.stringify([duty.programme, duty.duty]);
+      if (seen.has(key)) throw Error('Duplicate indexed duty');
+      seen.add(key);
+      verified.push(await verifyDuty(current, duty, version));
+    }
+    return { version, ...(outcome ? { outcome } : {}), duties: verified };
   }
 
   async function canDefine(proposal: Definition): Promise<boolean> {
@@ -335,7 +469,10 @@ export function registry(store: IdentityStore, context: string, actor: string, p
       }
     }
     if (change.action === 'bind') required(change.principal);
-    const next = transition(current, change, permit, revision);
+    const closure = change.action === 'retire' && current.state !== 'pending' && current.state !== 'archived'
+      ? await verifyClosure(current, permit)
+      : undefined;
+    const next = transition(current, change, permit, revision, closure);
     const result = await store.write(next, current.generation, permit.version);
     if (result === 'stale') throw Error('Stale lifecycle authority');
     if (result === 'conflict') {
@@ -368,5 +505,5 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     return permit !== undefined && permit.evidence.authority === issued.mandate;
   }
 
-  return { read, review, canDefine, appoint, change, eligible };
+  return { read, review, canDispose, canDefine, appoint, change, eligible };
 }

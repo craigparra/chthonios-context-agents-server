@@ -1,4 +1,4 @@
-import type { Appointment, Change, Definition, Request, Revision } from './identity.ts';
+import type { Appointment, Change, Definition, DutyDisposition, Request, Revision, TerminalOutcome } from './identity.ts';
 
 type ProgrammeWork = Pick<Definition, 'programme' | 'goalRevision' | 'inputs' | 'tools' | 'term' | 'budget' | 'delegation'> & {
   ref: string;
@@ -15,7 +15,9 @@ export type Query = { actor: string; context: string; target: string } & (
   | { action: 'appoint'; request: Request; revision: Revision }
   | { action: 'define'; proposal: Definition }
   | { action: 'read' }
-  | { action: 'review'; programme: string; item: string }
+  | { action: 'review' | 'dispose'; programme: string; item: string }
+  | { action: 'disposition' | 'accept'; programme: string; item: string; mandate: string; disposition: DutyDisposition }
+  | { action: 'outcome'; current: Appointment; ref: string }
   | { action: 'change'; current: Appointment; change: Change }
   | { action: 'start'; current: Appointment; principal: string; commission: string }
 );
@@ -23,7 +25,7 @@ export type Query = { actor: string; context: string; target: string } & (
 export type Evidence = Readonly<{
   id: string;
   actor: string;
-  action: 'appoint' | 'define' | 'read' | 'review' | 'start' | Change['action'];
+  action: Exclude<Query['action'], 'change'> | Change['action'];
   target: string;
   authority: string;
   ruleRevision: string;
@@ -32,7 +34,9 @@ export type Evidence = Readonly<{
   order: number;
   programme?: string;
   assignment?: Readonly<{ programme: string; commission: string; mandate: string }>;
+  outcome?: TerminalOutcome;
   review?: Readonly<{ programme: string; item: string; mandate: string }>;
+  disposition?: Readonly<{ programme: string; item: string; mandate: string }>;
 }>;
 
 export type Permit = { version: number; evidence: Evidence };
@@ -52,7 +56,12 @@ export function checkPermit(policy: Policy, query: Query): Permit | undefined {
     query.action === 'appoint' ? query.request.decision :
     query.action === 'define' ? query.proposal.grant :
     query.action === 'start' ? query.commission :
+    query.action === 'outcome' ? query.ref :
+    query.action === 'disposition' ? query.disposition.ref :
+    query.action === 'accept' ? query.disposition.acceptance?.decision :
     undefined;
+  const disposition = query.action === 'dispose' || query.action === 'disposition' || query.action === 'accept';
+  const scope = query.action === 'review' ? evidence?.review : disposition ? evidence?.disposition : undefined;
   if (
     !evidence ||
     evidence.actor !== query.actor ||
@@ -64,11 +73,11 @@ export function checkPermit(policy: Policy, query: Query): Permit | undefined {
     ) ||
     !Number.isFinite(evidence.effectiveTime) ||
     (query.action === 'appoint' && evidence.programme !== query.request.programme) ||
-    (query.action === 'review' && (
-      evidence.review?.programme !== query.programme || evidence.review.item !== query.item ||
-      typeof evidence.review.mandate !== 'string' || !evidence.review.mandate.trim() ||
-      !evidence.review.mandate.isWellFormed()
+    ((query.action === 'review' || disposition) && (
+      scope?.programme !== query.programme || scope.item !== query.item ||
+      typeof scope.mandate !== 'string' || !scope.mandate.trim() || !scope.mandate.isWellFormed()
     )) ||
+    ((query.action === 'disposition' || query.action === 'accept') && scope?.mandate !== query.mandate) ||
     !Number.isSafeInteger(evidence.order) || evidence.order < 0 ||
     !Number.isSafeInteger(version) || version < 0
   ) {

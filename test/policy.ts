@@ -1,13 +1,15 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Commission, Evidence, Permit, Policy, ProgrammeGrant, Query } from '../src/authority.ts';
-import type { Definition } from '../src/identity.ts';
+import type { Definition, TerminalOutcome } from '../src/identity.ts';
 
 type Scope = Pick<Query, 'actor' | 'context' | 'target'>;
-type ReviewQuery = Extract<Query, { action: 'review' }>;
+type OversightQuery = Extract<Query, { action: 'review' | 'dispose' }>;
+type OutcomeGrant = Scope & { action: 'outcome'; outcome: TerminalOutcome };
 type GrantRequest =
-  | Extract<Query, { action: 'appoint' | 'define' | 'read' | 'review' }>
-  | (Scope & Pick<Extract<Query, { action: 'change' }>, 'action' | 'change'>);
-type Grant = Exclude<GrantRequest, ReviewQuery> | (ReviewQuery & { mandate: string });
+  | Extract<Query, { action: 'appoint' | 'define' | 'read' | 'review' | 'dispose' | 'disposition' | 'accept' }>
+  | (Scope & Pick<Extract<Query, { action: 'change' }>, 'action' | 'change'>)
+  | OutcomeGrant;
+type Grant = Exclude<GrantRequest, OversightQuery> | (OversightQuery & { mandate: string });
 
 type Fact = {
   grant: Grant;
@@ -31,7 +33,11 @@ function decisionId(grant: GrantRequest): string {
     case 'define': return grant.proposal.grant;
     case 'change': return grant.change.decision;
     case 'read': return JSON.stringify(['read', grant.target, grant.actor]);
-    case 'review': return JSON.stringify(['review', grant.target, grant.actor, grant.programme, grant.item]);
+    case 'review':
+    case 'dispose': return JSON.stringify([grant.action, grant.target, grant.actor, grant.programme, grant.item]);
+    case 'disposition': return grant.disposition.ref;
+    case 'accept': return grant.disposition.acceptance?.decision ?? '';
+    case 'outcome': return grant.outcome.ref;
   }
 }
 
@@ -56,10 +62,13 @@ function coversLimits(allowed: Limits, requested: Limits): boolean {
 }
 
 function matchesGrant(allowed: Grant, requested: GrantRequest, authority: string): boolean {
-  if (allowed.action === 'review') {
+  if (allowed.action === 'review' || allowed.action === 'dispose') {
     const { mandate: _mandate, ...scope } = allowed;
-    return isDeepStrictEqual(scope, requested);
+    const required = allowed.action === 'review' ? 'programme-review' : 'programme-disposition';
+    return authority === required && isDeepStrictEqual(scope, requested);
   }
+  if (allowed.action === 'disposition' && authority !== 'programme-disposition') return false;
+  if (allowed.action === 'accept' && authority !== 'programme-acceptance') return false;
   if (allowed.action !== 'define' || requested.action !== 'define') {
     return isDeepStrictEqual(allowed, requested);
   }
@@ -226,9 +235,15 @@ export class TestPolicy implements Policy {
       ...(assigned
         ? { assignment: { programme: assigned.programme, commission: assigned.ref, mandate: assigned.mandate } }
         : {}),
-      ...(grant.action === 'review'
-        ? { review: { programme: grant.programme, item: grant.item, mandate: grant.mandate } }
+      ...(grant.action === 'review' || grant.action === 'dispose' ||
+        grant.action === 'disposition' || grant.action === 'accept'
+        ? {
+          [grant.action === 'review' ? 'review' : 'disposition']: {
+            programme: grant.programme, item: grant.item, mandate: grant.mandate,
+          },
+        }
         : {}),
+      ...(grant.action === 'outcome' ? { outcome: structuredClone(grant.outcome) } : {}),
     };
     this.facts.set(key, { grant: structuredClone(grant), evidence, withdrawn: false, expiresAt });
     this.advance(grant.context);
@@ -243,7 +258,30 @@ export class TestPolicy implements Policy {
     this.advance(context);
   }
 
+  private effective(fact: Fact | undefined): fact is Fact {
+    return !!fact && !fact.withdrawn && this.time >= fact.evidence.effectiveTime &&
+      (fact.expiresAt === undefined || this.time < fact.expiresAt);
+  }
+
+  private checkOutcome(query: Extract<Query, { action: 'outcome' }>): Permit | undefined {
+    const { context, ref, target, current } = query;
+    const fact = this.facts.get(JSON.stringify([context, ref]));
+    if (
+      !this.effective(fact) || fact.grant.action !== 'outcome' || fact.grant.target !== target ||
+      fact.evidence.authority !== 'programme-outcome'
+    ) return undefined;
+    const { outcome } = fact.grant;
+    if (outcome.status === 'expired') {
+      const issued = current.commission && this.commission(context, current.commission);
+      if (!issued || !validWork(issued) || this.time < issued.term) return undefined;
+    }
+    // The approval being checked belongs to the recorded issuer. The permit
+    // identifies the caller asking to rely on it for this retirement.
+    return { version: this.version(context), evidence: { ...fact.evidence, actor: query.actor } };
+  }
+
   check(query: Query): Permit | undefined {
+    if (query.action === 'outcome') return this.checkOutcome(query);
     const bound = (principal: string) =>
       this.bindings.has(JSON.stringify([query.context, query.target, principal]));
     if (query.action === 'start') {
@@ -266,9 +304,7 @@ export class TestPolicy implements Policy {
       : query;
     const fact = this.facts.get(JSON.stringify([query.context, decisionId(grant)]));
     if (
-      !fact || fact.withdrawn ||
-      this.time < fact.evidence.effectiveTime ||
-      (fact.expiresAt !== undefined && this.time >= fact.expiresAt) ||
+      !this.effective(fact) ||
       !matchesGrant(fact.grant, grant, fact.evidence.authority)
     ) {
       return undefined;
