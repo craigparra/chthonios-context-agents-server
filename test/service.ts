@@ -1,11 +1,14 @@
 import {
+  appointmentId,
   classOwner,
   registry,
   type Appointment,
+  type Change,
   type IdentityStore,
   type Request,
   type Revision,
 } from '../src/identity.ts';
+import { TestPolicy } from './policy.ts';
 
 // Both workers see the same records, but never share object references. Only
 // the service can claim a vacant key or replace a specific generation.
@@ -14,12 +17,59 @@ export class TestService implements IdentityStore {
   graphs = new Map<string, string>();
   private revisions = new Map<string, Revision>();
   private classLifetimes = new Map<string, Revision['lifetime']>();
+  private graphScopes = new Map<string, string>();
+  readonly policy = new TestPolicy();
+  beforeWrite: ((record: Appointment) => void) | undefined;
   interrupt = false;
+
+  approveAppointment(
+    context: string,
+    request: Request,
+    authority: 'constitution' | 'constitutional-delegation' | 'panel-grant',
+  ) {
+    const revision = this.revisions.get(JSON.stringify([context, request.revision]));
+    if (!revision) throw Error('Unknown approved revision');
+    const target = appointmentId(context, revision, request.requestId);
+    this.policy.approve(
+      { action: 'appoint', context, actor: request.appointer, target, request, revision },
+      authority,
+      'Approved appointment',
+    );
+    return target;
+  }
+
+  approveRead(context: string, target: string, actor: string) {
+    this.policy.approve({ action: 'read', context, actor, target }, 'registry-oversight', 'Approved lookup');
+  }
+
+  approveChange(context: string, target: string, change: Change) {
+    const authority = change.actor === 'platform' ? 'constitution' : 'panel-grant';
+    const reason = change.action === 'suspend' ? 'Approved suspension' : 'Approved lifecycle change';
+    this.policy.approve({ action: 'change', context, actor: change.actor, target, change }, authority, reason);
+  }
+
+  approveStart(context: string, target: string, principal: string, commission: string, expiresAt?: number) {
+    this.policy.approve(
+      { action: 'start', context, actor: principal, target, principal, commission },
+      'commission-grant',
+      'Approved start',
+      expiresAt,
+    );
+  }
+
+  withdraw(id: string) {
+    this.policy.setWithdrawn(id, true);
+  }
+
+  restore(id: string) {
+    this.policy.setWithdrawn(id, false);
+  }
 
   seedRevision(context: string, id: string, revision: Revision) {
     const key = JSON.stringify([context, id]);
     if (this.revisions.has(key)) throw Error('Revision is immutable');
     this.revisions.set(key, structuredClone(revision));
+    this.policy.advance(context);
     // The original class establishes its lifetime. Inconsistent later fixtures
     // remain available for testing fail-closed resolution.
     const owner = classOwner(context, revision.agentClass);
@@ -37,12 +87,24 @@ export class TestService implements IdentityStore {
   async read(id: string) {
     return structuredClone(this.agents.get(id));
   }
-  async write(record: Appointment, expected: number | undefined) {
-    if (this.agents.get(record.id)?.generation !== expected) return false;
+  async write(record: Appointment, expected: number | undefined, version: number) {
+    const hook = this.beforeWrite;
+    this.beforeWrite = undefined;
+    hook?.(structuredClone(record));
+    if (version !== this.policy.version(record.context)) return 'stale' as const;
+    if (this.agents.get(record.id)?.generation !== expected) return 'conflict' as const;
     this.agents.set(record.id, structuredClone(record));
-    return true;
+    if (expected === undefined) {
+      this.graphScopes.set(record.classGraph, record.context);
+      this.graphScopes.set(record.graph, record.context);
+    }
+    return 'ok' as const;
   }
-  async ensureGraph(graph: string, owner: string) {
+  async ensureGraph(graph: string, owner: string, version: number) {
+    const context = this.graphScopes.get(graph);
+    if (context === undefined || version !== this.policy.version(context)) {
+      throw Error('Stale graph allocation authority');
+    }
     if (this.graphs.has(graph) && this.graphs.get(graph) !== owner) throw Error('Wrong owner');
     this.graphs.set(graph, owner);
     if (this.interrupt && !owner.startsWith('class-')) {
@@ -65,7 +127,8 @@ export const analyst: Request = {
   revision: 'analyst-r1',
   requestId: 'appoint-2',
   principal: 'ledger-analyst',
-  appointer: 'panel',
+  decision: 'analyst-approval',
+  appointer: 'platform',
 };
 
 export function setup() {
@@ -84,6 +147,15 @@ export function setup() {
       });
     }
   }
-  const worker = () => registry(service, 'orders', () => true);
+  for (const context of ['orders', 'other']) {
+    const standing = context === 'orders' ? request : { ...request, decision: 'other-context-approval' };
+    for (const [input, authority] of [[standing, 'constitution'], [analyst, 'panel-grant']] as const) {
+      if (context === 'other' && input === analyst) continue;
+      const target = service.approveAppointment(context, input, authority);
+      service.policy.bind(context, target, input.principal);
+      service.approveRead(context, target, 'platform');
+    }
+  }
+  const worker = (actor = 'platform') => registry(service, 'orders', actor, service.policy);
   return { service, worker };
 }
