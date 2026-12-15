@@ -19,7 +19,7 @@ export type Query = { actor: string; context: string; target: string } & (
   | { action: 'disposition' | 'accept'; programme: string; item: string; mandate: string; disposition: DutyDisposition }
   | { action: 'outcome'; current: Appointment; ref: string }
   | { action: 'change'; current: Appointment; change: Change }
-  | { action: 'start'; current: Appointment; principal: string; commission: string }
+  | { action: 'start'; current: Appointment; principal: string; commission: string; additional?: number }
 );
 
 export type Evidence = Readonly<{

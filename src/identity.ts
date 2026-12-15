@@ -505,20 +505,28 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     required(principal, commission);
     if (principal !== actor) return false;
     const current = await readStored(id);
-    if (current?.state !== 'active' || current.principal !== principal) return false;
-    const issued = policy.commission(context, commission);
-    if (issued?.ref !== commission || issued.recipient !== id) return false;
-    const programme = current.request.programme;
-    // The identity key also identifies temporary records created before programme binding.
-    if (isTemporary(id) && (
-      !validIdentity(programme) || current.appointmentEvidence.programme !== programme ||
-      current.commission !== commission || issued.programme !== programme
-    )) return false;
-    const permit = checkPermit(policy, {
-      action: 'start', context, actor, target: id, current, principal, commission,
-    });
-    return permit !== undefined && permit.evidence.authority === issued.mandate;
+    return !!startPermit(policy, current, context, actor, id, principal, commission);
   }
 
   return { read, review, canDispose, canDefine, appoint, change, eligible };
+}
+
+export function startPermit(
+  policy: Policy, current: Appointment | undefined, context: string, actor: string,
+  id: string, principal: string, commission: string, additional?: number,
+) {
+  if (principal !== actor || current?.context !== context || current.id !== id) return undefined;
+  if (current?.state !== 'active' || current.principal !== principal) return undefined;
+  const issued = policy.commission(context, commission);
+  if (issued?.ref !== commission || issued.recipient !== id) return undefined;
+  const programme = current.request.programme;
+  // The identity key also identifies temporary records created before programme binding.
+  if (isTemporary(id) && (
+    !validIdentity(programme) || current.appointmentEvidence.programme !== programme ||
+    current.commission !== commission || issued.programme !== programme
+  )) return undefined;
+  const permit = checkPermit(policy, {
+    action: 'start', context, actor, target: id, current, principal, commission, ...(additional === undefined ? {} : { additional }),
+  });
+  return permit !== undefined && permit.evidence.authority === issued.mandate ? { permit, issued } : undefined;
 }

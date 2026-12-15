@@ -185,6 +185,10 @@ export class TestService implements IdentityStore {
   }
 
   async revision(context: string, id: string) {
+    return this.currentRevision(context, id);
+  }
+
+  currentRevision(context: string, id: string) {
     const revision = this.revisions.get(JSON.stringify([context, id]));
     if (!revision) return undefined;
     if (this.classLifetimes.get(classOwner(context, revision.agentClass)) !== revision.lifetime) {

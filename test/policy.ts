@@ -18,8 +18,9 @@ type Fact = {
   expiresAt?: number;
 };
 
-type ProgrammeFact = { grant: ProgrammeGrant; issuedAt: number; spent: number; withdrawn: boolean };
-type CommissionFact = {
+type Account = { spent: number; holds: Map<string, number> };
+type ProgrammeFact = Account & { grant: ProgrammeGrant; issuedAt: number; withdrawn: boolean };
+type CommissionFact = Account & {
   commission: Commission;
   issuedAt: number;
   order: number;
@@ -174,14 +175,51 @@ export class TestPolicy implements Policy {
 
   seedProgrammeGrant(context: string, grant: ProgrammeGrant) {
     this.programmeGrants.set(this.newKey(context, grant.ref), {
-      grant: structuredClone(grant), issuedAt: this.time, spent: 0, withdrawn: false,
+      grant: structuredClone(grant), issuedAt: this.time, spent: 0, holds: new Map(), withdrawn: false,
     });
     this.advance(context);
   }
 
+  now() {
+    return this.time;
+  }
+
+  private account(context: string, ref: string) {
+    const key = JSON.stringify([context, ref]);
+    return this.commissions.get(key) ?? this.programmeGrants.get(key);
+  }
+
+  balance(context: string, ref: string) {
+    const fact = this.account(context, ref);
+    if (!fact) return undefined;
+    const ceiling = ('commission' in fact ? fact.commission : fact.grant).budget;
+    const held = [...fact.holds.values()].reduce((a, b) => a + b, 0);
+    return { ceiling, held, spent: fact.spent, available: ceiling - fact.spent - held };
+  }
+
+  reserve(context: string, chain: readonly string[], attempt: string, amount: number) {
+    if (!Number.isSafeInteger(amount) || amount < 0 || !chain.length || new Set(chain).size !== chain.length) return false;
+    const accounts: Account[] = [];
+    for (const ref of chain) {
+      const fact = this.account(context, ref);
+      const balance = this.balance(context, ref);
+      if (!fact || !balance || !Number.isSafeInteger(balance.ceiling) || balance.available < amount ||
+          fact.holds.has(attempt)) return false;
+      accounts.push(fact);
+    }
+    for (const account of accounts) account.holds.set(attempt, amount);
+    return true;
+  }
+
+  holds(context: string, chain: readonly string[], attempt: string, amount: number) {
+    return chain.length > 0 && chain.every(ref => this.account(context, ref)?.holds.get(attempt) === amount);
+  }
+
   spend(context: string, ref: string, amount: number) {
     const fact = this.programmeGrants.get(JSON.stringify([context, ref]));
-    if (!fact || !Number.isFinite(amount) || amount < 0 || !Number.isFinite(fact.spent + amount)) {
+    const balance = this.balance(context, ref);
+    if (!fact || !balance || !Number.isSafeInteger(balance.ceiling) ||
+        !Number.isSafeInteger(amount) || amount < 0 || amount > balance.available) {
       throw Error('Invalid programme expenditure');
     }
     fact.spent += amount;
@@ -190,7 +228,7 @@ export class TestPolicy implements Policy {
 
   seedCommission(context: string, commission: Commission) {
     this.commissions.set(this.newKey(context, commission.ref), {
-      commission: structuredClone(commission),
+      commission: structuredClone(commission), spent: 0, holds: new Map(),
       issuedAt: this.time,
       order: ++this.order,
       ruleRevision: this.ruleRevisions.get(context) ?? 'constitution-r1',
@@ -203,7 +241,7 @@ export class TestPolicy implements Policy {
     return structuredClone(this.commissions.get(JSON.stringify([context, ref]))?.commission);
   }
 
-  private currentCommission(context: string, ref: string, current: Appointment): Commission | undefined {
+  currentCommission(context: string, ref: string, current: Appointment, additional?: number) {
     const recipient = current.id;
     const revision = this.revision(context, current.currentRevision);
     if (!revision) return undefined;
@@ -216,7 +254,9 @@ export class TestPolicy implements Policy {
       this.time >= commission.term || !coversLimits(revision.limits, commission)
     ) return undefined;
 
-    const seen = new Set<string>();
+    const needed = additional ?? commission.budget;
+    if (!Number.isSafeInteger(needed) || needed < 0 || needed > this.balance(context, ref)!.available) return undefined;
+    const seen = new Set<string>([ref]);
     let next = commission.grant;
     let child: ProgrammeGrant | Commission = commission;
     while (next) {
@@ -229,11 +269,11 @@ export class TestPolicy implements Policy {
         !validWork(grant) || grant.recipient !== child.issuer ||
         grant.programme !== commission.programme || grant.goalRevision !== commission.goalRevision ||
         grant.mandate !== commission.mandate || !grant.delegation ||
-        this.time >= grant.term || commission.budget > grant.budget - fact.spent ||
+        this.time >= grant.term || needed > this.balance(context, next)!.available ||
         !coversLimits(grant, child)
       ) return undefined;
       if (grant.parent === undefined) {
-        return grant.ref === commission.mandate ? structuredClone(commission) : undefined;
+        return grant.ref === commission.mandate ? { commission: structuredClone(commission), chain: [...seen] } : undefined;
       }
       child = grant;
       next = grant.parent;
@@ -328,7 +368,7 @@ export class TestPolicy implements Policy {
     if (query.action === 'start') {
       const { context, commission: ref, target, actor, principal } = query;
       const issued = this.commissions.get(JSON.stringify([context, ref]));
-      if (!issued || principal !== actor || !bound(principal) || !this.currentCommission(context, ref, query.current)) {
+      if (!issued || principal !== actor || !bound(principal) || !this.currentCommission(context, ref, query.current, query.additional)) {
         return undefined;
       }
       return {
@@ -369,7 +409,7 @@ export class TestPolicy implements Policy {
       if (query.change.action !== 'assign' && !platform && !panel) return undefined;
       if (query.change.action === 'bind' && !bound(query.change.principal)) return undefined;
       if (query.change.action === 'assign') {
-        const issued = this.currentCommission(query.context, query.change.commission, query.current);
+        const issued = this.currentCommission(query.context, query.change.commission, query.current)?.commission;
         if (
           fact.evidence.authority !== 'programme-assignment' ||
           original.grant.revision.lifetime !== 'temporary' ||

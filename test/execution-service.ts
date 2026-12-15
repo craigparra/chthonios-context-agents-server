@@ -1,0 +1,125 @@
+import { isDeepStrictEqual } from 'node:util';
+import { startPermit } from '../src/identity.ts';
+import type {
+  Admission, AttemptKey, ExecutionService, Handle, Proposal, Run, Snapshot, Start,
+} from '../src/execution/admission.ts';
+import { validTerms, validText, type ExecutionPolicy, type Terms } from '../src/execution/terms.ts';
+import { setup } from './service.ts';
+
+const key = ({ context, attempt }: AttemptKey) => JSON.stringify([context, attempt]);
+const work = ({ context, commission }: Run) => JSON.stringify([context, commission]);
+
+type Prepared = { request: Run; start?: Start; used: number; balances?: readonly unknown[] };
+type Entry = { request: Run; snapshot: Snapshot };
+
+export class ExecutionFixture implements ExecutionService {
+  readonly identity = setup().service;
+  readonly policy = this.identity.policy;
+  private terms = new Map<string, Terms>();
+  private policies = new Map<string, ExecutionPolicy>();
+  private readers = new Set<string>();
+  private proposals = new WeakMap<Proposal, Prepared>();
+  private owners = new WeakMap<Handle, Entry>();
+  private entries = new Map<string, Entry>();
+  private open = new Map<string, string>();
+  private counts = new Map<string, number>();
+
+  seedTerms(request: Run, terms: Terms) {
+    if (this.terms.has(work(request))) throw Error('Immutable commission terms');
+    this.terms.set(work(request), structuredClone(terms));
+    this.policy.advance(request.context);
+  }
+
+  seedPolicy(context: string, kind: 'class' | 'grant', ref: string, policy: ExecutionPolicy) {
+    const index = JSON.stringify([context, kind, ref]);
+    if (this.policies.has(index)) throw Error('Immutable execution policy');
+    this.policies.set(index, structuredClone(policy));
+    this.policy.advance(context);
+  }
+
+  allowRead(actor: string, programme: string, attempt: AttemptKey, allowed: boolean) {
+    const scope = JSON.stringify([actor, programme, key(attempt)]);
+    if (allowed) this.readers.add(scope);
+    else this.readers.delete(scope);
+  }
+
+  private canRead(actor: string, start: Start) {
+    return this.readers.has(JSON.stringify([actor, start.programme, key(start)]));
+  }
+
+  attemptsUsed(request: Run) {
+    return this.counts.get(work(request)) ?? 0;
+  }
+
+  private resolve(request: Run, ongoing = false): Start | undefined {
+    const { context, actor, appointment, commission, attempt } = request;
+    const current = this.identity.agents.get(appointment);
+    const terms = this.terms.get(work(request));
+    if (!current || !terms) return undefined;
+    const { attempts, cap, deadline, turns, actions, messageBytes, contextBytes, outputBytes } = terms;
+    const additional = ongoing ? 0 : cap;
+    const authority = startPermit(this.policy, current, context, actor, appointment, actor, commission, additional);
+    if (!authority || authority.permit.version !== this.policy.version(context)) return undefined;
+    const { issued, permit } = authority;
+    const { currentRevision: classRevision, currentPersona: personaRevision, generation, principal } = current;
+    const revision = this.identity.currentRevision(context, classRevision);
+    const chain = this.policy.currentCommission(context, commission, current, additional)?.chain;
+    if (!chain || !revision || revision.personaVersion !== personaRevision ||
+        !Number.isSafeInteger(revision.limits.budget) || !Number.isSafeInteger(generation) || generation < 0 ||
+        (ongoing && !this.policy.holds(context, chain, attempt, cap))) return undefined;
+    const policies = [
+      this.policies.get(JSON.stringify([context, 'class', classRevision])),
+      ...chain.slice(1).map(ref => this.policies.get(JSON.stringify([context, 'grant', ref]))),
+    ];
+    const startedAt = this.policy.now();
+    if (!policies.every(p => p !== undefined) || !validTerms(context, issued, terms, policies, startedAt)) return undefined;
+    return {
+      ...request, principal, programme: issued.programme, goalRevision: issued.goalRevision, generation,
+      version: permit.version, evidence: permit.evidence, classRevision, personaRevision,
+      termsRevision: terms.revision, policyRevisions: policies.map(policy => policy.revision),
+      runtime: process.version, chain, reserved: cap, startedAt,
+      limits: { attempts, cap, deadline, turns, actions, messageBytes, contextBytes, outputBytes },
+    };
+  }
+
+  private balances(start: Start) {
+    return start.chain.map(ref => this.policy.balance(start.context, ref));
+  }
+
+  async prepare({ context, attempt, actor, appointment, commission }: Run): Promise<Proposal> {
+    const proposal = Object.freeze({ proposal: Symbol() });
+    if ([context, attempt, actor, appointment, commission].every(validText)) {
+      const request = { context, attempt, actor, appointment, commission };
+      const start = this.entries.has(key(request)) ? undefined : this.resolve(request);
+      this.proposals.set(proposal, {
+        request, start, used: this.attemptsUsed(request), balances: start && this.balances(start),
+      });
+    }
+    return proposal;
+  }
+
+  claim(proposal: Proposal): Admission {
+    const denied = { kind: 'denied', reason: 'Admission denied' } as const;
+    const prepared = this.proposals.get(proposal);
+    if (!prepared) return denied;
+    const { request, start } = prepared;
+    const prior = this.entries.get(key(request));
+    if (prior) {
+      if (!isDeepStrictEqual(prior.request, request) || !this.canRead(request.actor, prior.snapshot.start)) return denied;
+      return { kind: 'existing', snapshot: structuredClone(prior.snapshot) };
+    }
+
+    const used = this.attemptsUsed(request);
+    if (!start || !isDeepStrictEqual(start, this.resolve(request)) ||
+        !isDeepStrictEqual(prepared.balances, this.balances(start)) ||
+        this.open.has(work(request)) || used !== prepared.used || used >= start.limits.attempts) return denied;
+    const handle = Object.freeze({ owner: Symbol() });
+    const entry: Entry = { request, snapshot: { start, status: 'running' } };
+    if (!this.policy.reserve(request.context, start.chain, request.attempt, start.reserved)) return denied;
+    this.counts.set(work(request), used + 1);
+    this.open.set(work(request), key(request));
+    this.entries.set(key(request), entry);
+    this.owners.set(handle, entry);
+    return { kind: 'created', handle, snapshot: structuredClone(entry.snapshot) };
+  }
+}

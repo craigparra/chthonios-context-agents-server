@@ -1,0 +1,80 @@
+import { registry } from '../src/identity.ts';
+import type { Run } from '../src/execution/admission.ts';
+import { resourceKey, type ResourceRef, type Terms, type ExecutionPolicy } from '../src/execution/terms.ts';
+import { analyst } from './service.ts';
+import { ExecutionFixture } from './execution-service.ts';
+
+type Options = {
+  service?: ExecutionFixture;
+  context?: string;
+  terms?: Partial<Terms>;
+  omit?: 'terms' | 'class' | 'grant';
+};
+
+export type Fixture = Awaited<ReturnType<typeof scenario>>;
+
+export async function scenario({
+  service = new ExecutionFixture(), context = 'orders', terms: overrides, omit,
+}: Options = {}) {
+  const { identity, policy } = service;
+  const platform = registry(identity, context, 'platform', policy);
+  const mapping7: ResourceRef = {
+    context, apiVersion: 'context.chthonios.org/v1', namespace: 'orders',
+    kind: 'Mapping', name: 'ledger', revision: '7',
+  };
+  const skill: ResourceRef = {
+    context, apiVersion: 'context.chthonios.org/v1', namespace: 'context-kit',
+    kind: 'Skill', name: 'chth-ctx-research', revision: '1',
+  };
+  const terms: Terms = {
+    revision: 'ledger-r1', task: 'Does Ledger read the order number?', result: 'finding-with-evidence',
+    inputs: [mapping7], initial: [], skills: [skill], models: ['standard', 'local'],
+    attempts: 2, cap: 7, deadline: 10000, turns: 8, actions: 16,
+    messageBytes: 65536, contextBytes: 32768, outputBytes: 4096, ...overrides,
+  };
+  const execution: ExecutionPolicy = {
+    revision: 'policy-r1', models: ['standard', 'local'], providers: ['scripted', 'local'],
+    locations: ['AU'], sensitivity: 'restricted', skills: [skill],
+  };
+  const revision = 'ledger-analyst-r1';
+  const limits = { inputs: [resourceKey(mapping7)], tools: ['readMapping'], term: 20000, budget: 10 };
+  identity.seedRevision(context, revision, {
+    ...identity.currentRevision(context, 'analyst-r1')!, approval: 'ledger-approval',
+    limits: { ...limits, delegation: false },
+  });
+  if (omit !== 'class') service.seedPolicy(context, 'class', revision, execution);
+  const bounds = { ...limits, programme: 'Orders', goalRevision: 'orders-goal-r1', mandate: 'root', issuer: 'Orders' };
+  for (const ref of ['root', 'delegate']) {
+    policy.seedProgrammeGrant(context, {
+      ...bounds, ref, recipient: 'Orders', delegation: true, ...(ref === 'delegate' ? { parent: 'root' } : {}),
+    });
+    if (omit !== 'grant' || ref !== 'root') service.seedPolicy(context, 'grant', ref, execution);
+  }
+
+  async function assign(commission: string, actor: string, attempt: string) {
+    const appointmentRequest = {
+      ...analyst, revision, principal: actor, requestId: 'appoint-' + commission, decision: 'approve-' + commission,
+    };
+    const appointment = identity.approveAppointment(context, appointmentRequest, 'panel-grant');
+    policy.bind(context, appointment, actor);
+    await platform.appoint(appointmentRequest);
+    policy.seedCommission(context, {
+      ...bounds, ref: commission, grant: 'delegate', delegation: false, recipient: appointment,
+    });
+    const change = { action: 'assign', decision: 'assign-' + commission, commission, actor: 'Orders' } as const;
+    identity.approveChange(context, appointment, change);
+    await registry(identity, context, 'Orders', policy).change(appointment, change);
+    const request: Run = { context, attempt, actor, appointment, commission };
+    if (omit !== 'terms') service.seedTerms(request, terms);
+    service.allowRead(actor, 'Orders', request, true);
+    return request;
+  }
+  const request = await assign('C1', 'ledger-analyst', 'first');
+  const sibling = await assign('C2', 'second-analyst', 'sibling');
+  async function suspend() {
+    const change = { action: 'suspend', actor: 'platform', decision: 'suspend-C1' } as const;
+    identity.approveChange(context, request.appointment, change);
+    return platform.change(request.appointment, change);
+  }
+  return { service, request, sibling, suspend, mapping7, skill, terms };
+}
