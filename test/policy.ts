@@ -215,6 +215,18 @@ export class TestPolicy implements Policy {
     return chain.length > 0 && chain.every(ref => this.account(context, ref)?.holds.get(attempt) === amount);
   }
 
+  settle(context: string, chain: readonly string[], attempt: string, held: number, charged: number) {
+    if (!Number.isSafeInteger(charged) || charged < 0 || charged > held ||
+        new Set(chain).size !== chain.length || !this.holds(context, chain, attempt, held)) {
+      throw Error('Invalid settlement');
+    }
+    for (const ref of chain) {
+      const account = this.account(context, ref)!;
+      account.holds.delete(attempt);
+      account.spent += charged;
+    }
+  }
+
   spend(context: string, ref: string, amount: number) {
     const fact = this.programmeGrants.get(JSON.stringify([context, ref]));
     const balance = this.balance(context, ref);

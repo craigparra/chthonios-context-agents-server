@@ -4,6 +4,10 @@ import type {
   Admission, AttemptKey, ExecutionService, Handle, Proposal, Run, Snapshot, Start,
 } from '../src/execution/admission.ts';
 import { validTerms, validText, type ExecutionPolicy, type Terms } from '../src/execution/terms.ts';
+import {
+  actionRecord, finishRecord, reportRecord, totals, units,
+  type Action, type Finish, type Measurement, type Report, type Ticket,
+} from '../src/execution/journal.ts';
 import { setup } from './service.ts';
 
 const key = ({ context, attempt }: AttemptKey) => JSON.stringify([context, attempt]);
@@ -11,7 +15,7 @@ const work = ({ context, commission }: Run) => JSON.stringify([context, commissi
 
 type Authority = Omit<Start, 'startedAt'>;
 type Prepared = { request: Run; start?: Authority; used: number; balances?: readonly unknown[] };
-type Entry = { request: Run; snapshot: Snapshot };
+type Entry = { request: Run; snapshot: Snapshot; settled?: Finish };
 
 export class ExecutionFixture implements ExecutionService {
   readonly identity = setup().service;
@@ -21,6 +25,7 @@ export class ExecutionFixture implements ExecutionService {
   private readers = new Set<string>();
   private proposals = new WeakMap<Proposal, Prepared>();
   private owners = new WeakMap<Handle, Entry>();
+  private tickets = new WeakMap<Ticket, Entry>();
   private entries = new Map<string, Entry>();
   private open = new Map<string, string>();
   private counts = new Map<string, number>();
@@ -74,7 +79,7 @@ export class ExecutionFixture implements ExecutionService {
     ];
     if (!policies.every(p => p !== undefined) || !validTerms(context, issued, terms, policies, now)) return undefined;
     return {
-      ...request, principal, programme: issued.programme, goalRevision: issued.goalRevision, generation,
+      ...request, performer: appointment, principal, programme: issued.programme, goalRevision: issued.goalRevision, generation,
       version: permit.version, evidence: permit.evidence, classRevision, personaRevision,
       termsRevision: terms.revision, policyRevisions: policies.map(policy => policy.revision),
       runtime: process.version, chain, reserved: cap,
@@ -115,12 +120,98 @@ export class ExecutionFixture implements ExecutionService {
         !isDeepStrictEqual(prepared.balances, this.balances(start)) ||
         this.open.has(work(request)) || used !== prepared.used || used >= start.limits.attempts) return denied;
     const handle = Object.freeze({ owner: Symbol() });
-    const entry: Entry = { request, snapshot: { start: { ...start, startedAt }, status: 'running' } };
+    const entry: Entry = { request, snapshot: { actions: [], start: { ...start, startedAt }, status: 'running' } };
     if (!this.policy.reserve(request.context, start.chain, request.attempt, start.reserved)) return denied;
     this.counts.set(work(request), used + 1);
     this.open.set(work(request), key(request));
     this.entries.set(key(request), entry);
     this.owners.set(handle, entry);
     return { kind: 'created', handle, snapshot: structuredClone(entry.snapshot) };
+  }
+
+  private owner(handle: Handle) {
+    const entry = this.owners.get(handle);
+    if (!entry) throw Error('Invalid owner');
+    return entry;
+  }
+
+  confirmLoss(handle: Handle) {
+    const { snapshot } = this.owner(handle);
+    if (snapshot.status !== 'running') throw Error('Already settled');
+    this.owners.delete(handle);
+    snapshot.status = 'unresolved';
+  }
+
+  inspect(actor: string, attempt: AttemptKey) {
+    const snapshot = this.entries.get(key(attempt))?.snapshot;
+    if (!snapshot || !this.canRead(actor, snapshot.start)) throw Error('Inspection denied');
+    return structuredClone(snapshot);
+  }
+
+  begin(handle: Handle, action: Action): Ticket {
+    const entry = this.owner(handle);
+    const { snapshot } = entry;
+    const { actions, start, status } = snapshot;
+    const { context, attempt, chain, reserved, limits } = start;
+    if (status !== 'running' || actions.at(-1)?.pending || actions.some(a => a.failure !== undefined) ||
+        actions.length >= limits.actions ||
+        (action.kind === 'model' && actions.filter(a => a.kind === 'model').length >= limits.turns) ||
+        units(action.maximum) > reserved - totals(actions).charged ||
+        !this.policy.holds(context, chain, attempt, reserved)) throw Error('Dispatch denied');
+    const sequence = actions.length + 1;
+    const ticket = Object.freeze({ context, attempt, sequence });
+    snapshot.actions = [...actions, actionRecord(action, sequence)];
+    this.tickets.set(ticket, entry);
+    return ticket;
+  }
+
+  private lookup(ticket: Ticket) {
+    const snapshot = this.tickets.get(ticket)?.snapshot;
+    const action = snapshot?.actions[ticket.sequence - 1];
+    if (!snapshot || !action) throw Error('Invalid ticket');
+    return { snapshot, action };
+  }
+
+  complete(ticket: Ticket, report: Report) {
+    const { snapshot, action } = this.lookup(ticket);
+    if (snapshot.status !== 'running' || !action.pending || ticket.sequence !== snapshot.actions.length) {
+      throw Error('No outstanding action');
+    }
+    const result = reportRecord(report, action.maximum);
+    if (result.cost !== 'unknown') units(totals(snapshot.actions).measured + result.cost);
+    Object.assign(action, result, { pending: false });
+  }
+
+  appendMeasurement(ticket: Ticket, measurement: Measurement) {
+    const { snapshot, action } = this.lookup(ticket);
+    if (!snapshot.finish || action.cost !== 'unknown' || !validText(measurement.id)) throw Error('Invalid evidence');
+    const item = { id: measurement.id, cost: units(measurement.cost) };
+    const existing = action.measurements.find(m => m.id === item.id);
+    if (existing && !isDeepStrictEqual(item, existing)) throw Error('Conflicting measurement');
+    if (!existing) action.measurements = [...action.measurements, item];
+  }
+
+  finish(handle: Handle, finish: Finish) {
+    const entry = this.owner(handle);
+    const { snapshot, request, settled } = entry;
+    const input = finishRecord(finish);
+    if (settled) {
+      if (!isDeepStrictEqual(settled, input)) throw Error('Conflicting finish');
+      return structuredClone(snapshot);
+    }
+    const { start, actions } = snapshot;
+    if (snapshot.status !== 'running' || (finish.status === 'succeeded' &&
+        actions.some(a => a.pending || a.failure !== undefined))) throw Error('Cannot finish');
+    const charges = totals(actions);
+    const record = {
+      ...input, ...charges, released: start.reserved - charges.charged,
+      performer: start.performer, elapsed: this.policy.now() - start.startedAt,
+    };
+    this.policy.settle(start.context, start.chain, start.attempt, start.reserved, charges.charged);
+    snapshot.finish = record;
+    snapshot.status = input.status;
+    entry.settled = input;
+    this.open.delete(work(request));
+    return structuredClone(snapshot);
   }
 }

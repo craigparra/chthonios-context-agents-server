@@ -1,5 +1,5 @@
 import { registry } from '../src/identity.ts';
-import type { Run } from '../src/execution/admission.ts';
+import { admit, type Run } from '../src/execution/admission.ts';
 import { resourceKey, type ResourceRef, type Terms, type ExecutionPolicy } from '../src/execution/terms.ts';
 import { analyst } from './service.ts';
 import { ExecutionFixture } from './execution-service.ts';
@@ -77,4 +77,11 @@ export async function scenario({
     return platform.change(request.appointment, change);
   }
   return { service, request, sibling, suspend, mapping7, skill, terms };
+}
+
+export async function started(options?: Options) {
+  const fixture = await scenario(options);
+  const admission = await admit(fixture.service, fixture.request);
+  if (admission.kind !== 'created') throw Error('Expected new attempt');
+  return { ...fixture, handle: admission.handle };
 }

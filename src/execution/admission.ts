@@ -1,4 +1,5 @@
 import type { Evidence } from '../authority.ts';
+import type { Journal, Snapshot } from './journal.ts';
 import type { Limits } from './terms.ts';
 
 export type AttemptKey = { context: string; attempt: string };
@@ -6,6 +7,7 @@ export type Run = AttemptKey & { actor: string; appointment: string; commission:
 
 export type Start = Run & {
   principal: string;
+  performer: string;
   programme: string;
   goalRevision: string;
   generation: number;
@@ -22,7 +24,7 @@ export type Start = Run & {
   startedAt: number;
 };
 
-export type Snapshot = { start: Start; status: 'running' };
+export type { Snapshot };
 
 // Both tokens are service-issued capabilities. No client-supplied fields are authoritative.
 export type Proposal = { readonly proposal: symbol };
@@ -32,7 +34,7 @@ export type Admission =
   | { kind: 'existing'; snapshot: Snapshot }
   | { kind: 'denied'; reason: string };
 
-export interface ExecutionService {
+export interface ExecutionService extends Journal {
   prepare(request: Run): Promise<Proposal>;
   claim(proposal: Proposal): Admission;
 }
