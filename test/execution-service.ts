@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { startPermit } from '../src/identity.ts';
 import type {
-  Admission, AttemptKey, Handle, Proposal, Run, Scope, Snapshot, Start,
+  Activation, Admission, AttemptKey, Handle, Proposal, Run, Scope, Snapshot, Start,
 } from '../src/execution/admission.ts';
 import type { Content, ContextService, ReadQuery } from '../src/execution/context.ts';
 import type { Catalogue } from '../src/execution/selection.ts';
@@ -12,13 +12,15 @@ import {
   actionRecord, finishRecord, reportRecord, totals, units,
   type Action, type Finish, type Measurement, type Report, type Ticket,
 } from '../src/execution/journal.ts';
+import type { Handoff } from './dispatch-service.ts';
 import { setup } from './service.ts';
 
 const key = ({ context, attempt }: AttemptKey) => JSON.stringify([context, attempt]);
 const work = ({ context, commission }: Run) => JSON.stringify([context, commission]);
 
 type Authority = Omit<Start, 'startedAt'>;
-type Prepared = { request: Run; start?: Authority; used: number; balances?: readonly unknown[] };
+type Registration = { request: Run; wait: symbol; handoff: Handoff; current(): boolean };
+type Prepared = { request: Run; activation?: Activation; start?: Authority; used: number; balances?: readonly unknown[] };
 function scopeKey(scope: Scope) {
   return 'grant' in scope
     ? JSON.stringify([scope.context, 'grant', scope.grant])
@@ -26,6 +28,7 @@ function scopeKey(scope: Scope) {
 }
 
 type Entry = {
+  wait?: symbol;
   monotonicStart: number;
   controller: AbortController;
   request: Run;
@@ -45,6 +48,8 @@ export class ExecutionFixture implements ContextService {
   private catalogues = new Map<string, Catalogue>();
   private materials = new Map<string, Content>();
   private readers = new Set<string>();
+  readonly handoffs: Handoff[] = [];
+  private activations = new WeakMap<Activation, Registration>();
   private proposals = new WeakMap<Proposal, Prepared>();
   private owners = new WeakMap<Handle, Entry>();
   private tickets = new WeakMap<Ticket, Entry>();
@@ -218,13 +223,33 @@ export class ExecutionFixture implements ContextService {
     return start.chain.map(ref => this.policy.balance(start.context, ref));
   }
 
-  async prepare({ context, attempt, actor, appointment, commission }: Run): Promise<Proposal> {
+  // Only the controlled dispatch fixture registers a synchronous authority check.
+  registerActivation(request: Run, wait: symbol, handoff: Handoff, current: () => boolean) {
+    const terms = this.terms.get(work(request));
+    if (!terms || (terms.trigger !== undefined &&
+        !isDeepStrictEqual(terms.trigger, { ...handoff.notice.resource, context: request.context }))) return;
+    const activation = Object.freeze({ activation: Symbol() });
+    this.activations.set(activation, { request: { ...request }, wait, handoff, current });
+    return activation;
+  }
+
+  async prepare(request: Run): Promise<Proposal> {
+    return this.propose(request);
+  }
+
+  async prepareResume(request: Run, activation: Activation): Promise<Proposal> {
+    if (!this.activations.has(activation)) return Object.freeze({ proposal: Symbol() });
+    return this.propose(request, activation);
+  }
+
+  private propose({ context, attempt, actor, appointment, commission }: Run, activation?: Activation) {
     const proposal = Object.freeze({ proposal: Symbol() });
     if ([context, attempt, actor, appointment, commission].every(validText)) {
       const request = { context, attempt, actor, appointment, commission };
+      if (activation && !isDeepStrictEqual(request, this.activations.get(activation)?.request)) return proposal;
       const start = this.entries.has(key(request)) ? undefined : this.resolve(request);
       this.proposals.set(proposal, {
-        request, start, used: this.attemptsUsed(request), balances: start && this.balances(start),
+        request, activation, start, used: this.attemptsUsed(request), balances: start && this.balances(start),
       });
     }
     return proposal;
@@ -234,10 +259,16 @@ export class ExecutionFixture implements ContextService {
     const denied = { kind: 'denied', reason: 'Admission denied' } as const;
     const prepared = this.proposals.get(proposal);
     if (!prepared) return denied;
-    const { request, start } = prepared;
+    const { request, start, activation } = prepared;
+    const registration = activation && this.activations.get(activation);
+    if (activation && !registration?.current()) {
+      this.activations.delete(activation);
+      return denied;
+    }
     const prior = this.entries.get(key(request));
     if (prior) {
-      if (!isDeepStrictEqual(prior.request, request) || !this.canRead(request.actor, prior.snapshot.start)) return denied;
+      if (prior.wait !== registration?.wait ||
+          !isDeepStrictEqual(prior.request, request) || !this.canRead(request.actor, prior.snapshot.start)) return denied;
       return { kind: 'existing', snapshot: structuredClone(prior.snapshot) };
     }
 
@@ -248,6 +279,7 @@ export class ExecutionFixture implements ContextService {
         this.open.has(work(request)) || used !== prepared.used || used >= start.limits.attempts) return denied;
     const handle = Object.freeze({ owner: Symbol() });
     const entry: Entry = {
+      wait: registration?.wait,
       monotonicStart: performance.now(),
       request, controller: new AbortController(),
       snapshot: { invalidated: false, actions: [], start: { ...start, startedAt }, status: 'running' },
@@ -258,6 +290,7 @@ export class ExecutionFixture implements ContextService {
     this.entries.set(key(request), entry);
     this.owners.set(handle, entry);
     this.index(entry, true);
+    if (registration) this.handoffs.push(structuredClone(registration.handoff));
     return { kind: 'created', handle, snapshot: structuredClone(entry.snapshot) };
   }
 

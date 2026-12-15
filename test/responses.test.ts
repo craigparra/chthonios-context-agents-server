@@ -19,7 +19,10 @@ function select(config: Configuration, event = publication()) {
 
 test('resume bypasses the commit port and service failures remain private', async () => {
   const [effect] = select(configuration());
-  const store = { async commit() { throw Error('private note'); } };
+  const store = {
+    async commit() { throw Error('private note'); },
+    async resolve() { throw Error('private note'); },
+  };
   assert.equal(await respond(store, effect!), 'failed');
   assert.equal(await respond(store, { ...effect!, response: 'resume' }), 'denied');
 });

@@ -3,14 +3,18 @@ import type { ConfigSource } from '../src/dispatch/cache.ts';
 import type { Effect, Notice } from '../src/dispatch/delegation.ts';
 import type { ResponseStore } from '../src/dispatch/responses.ts';
 import { compileConfiguration, type Binding, type Configuration } from '../src/dispatch/subscriptions.ts';
-import { resourceKey, type ResourceRef } from '../src/execution/terms.ts';
+import { resourceKey, validText, type ResourceRef } from '../src/execution/terms.ts';
 import { startPermit } from '../src/identity.ts';
 import type { ExecutionFixture } from './execution-service.ts';
 
+type Grant = { binding: Binding; principal: string; expiresAt: number };
+type Contributors = Map<Effect['contributors'][number], Grant>;
 type Subject = Binding['subject'];
 type Proof = { notice: Notice; subject: Subject; occurrence?: string };
 type Scope = Pick<Binding, 'context' | 'appointment' | 'programme' | 'mandate' | 'subject' | 'commission'>;
 type RecordScope = Scope & { principal: string; notice: Notice; subscriptions: ResourceRef[] };
+export type Handoff = RecordScope & { attempt: string; wait: string };
+type Wait = { id: string; token: symbol; scope: Scope; expected: Expected; attempt: string; active: boolean };
 type Expected = { revision: Notice['resource'] } | { occurrence: string };
 type Opportunity = { id: string; scope: Scope; policy: string; expected: Expected; expiresAt: number };
 
@@ -68,13 +72,14 @@ export class DispatchService implements ResponseStore, ConfigSource {
   readonly execution: ExecutionFixture;
   readonly observations: (RecordScope & { graph: string })[] = [];
   readonly requests: (RecordScope & { opportunity: string; policy: string })[] = [];
+  private waits = new Map<string, Wait>();
   private opportunities = new Map<string, Opportunity>();
   beforeCommit?: () => Promise<void>;
   private configs = new Map<string, ReturnType<typeof compileConfiguration>>();
   private subscriptions = new Map<string, Configuration['subscriptions'][number]>();
   private watchers = new Set<(context: string) => void>();
   private readers = new Set<string>();
-  private grants = new Map<string, { binding: Binding; principal: string; expiresAt: number }>();
+  private grants = new Map<string, Grant>();
   private revisions = new Map<string, Proof[]>();
   private publications = new Map<string, Proof[]>();
 
@@ -138,6 +143,20 @@ export class DispatchService implements ResponseStore, ConfigSource {
     this.opportunities.set(key, structuredClone({ id, scope: scope(target), policy: target.policy, expected, expiresAt }));
   }
 
+  wait(id: string, target: Effect, expected: Expected, attempt: string) {
+    const key = JSON.stringify([target.context, id]);
+    if (!validText(id) || !validText(attempt) || !target.commission || target.response !== 'resume' ||
+        this.waits.has(key)) throw Error('Invalid wait');
+    this.waits.set(key, {
+      ...structuredClone({ id, scope: scope(target), expected, attempt }), active: true, token: Symbol(),
+    });
+  }
+
+  endWait(context: string, id: string) {
+    const wait = this.waits.get(JSON.stringify([context, id]));
+    if (wait) wait.active = false;
+  }
+
   private proof(effect: Effect) {
     const { notice, context, subject } = effect;
     if (notice.context !== context || (notice.graphHint !== undefined && !same(notice.graphHint, subject))) return;
@@ -159,7 +178,7 @@ export class DispatchService implements ResponseStore, ConfigSource {
     return publication ?? candidates[0];
   }
 
-  private authorise(effect: Effect) {
+  private authorise(effect: Effect, previous?: Contributors) {
     const { identity, policy } = this.execution;
     const { appointment, context, programme, mandate, commission, response, notice } = effect;
     const current = identity.agents.get(appointment);
@@ -175,15 +194,44 @@ export class DispatchService implements ResponseStore, ConfigSource {
         !policy.standingMandate(current, programme, mandate)) return;
     const proof = this.proof(effect);
     if (!proof) return;
-    const complete = effect.contributors.some(hit => {
+    const complete: Contributors = new Map();
+    for (const hit of effect.contributors) {
       const b = hit.binding;
       const grant = this.grants.get(JSON.stringify([context, b.grant]));
-      return hit.response === response && same(scope(b), scope(effect)) &&
+      if (!grant || (previous && previous.get(hit) !== grant)) continue;
+      if (hit.response === response && same(scope(b), scope(effect)) &&
         (response !== 'initiate' || b.policy === effect.policy) &&
         b.generation === generation && b.classRevision === currentRevision && compiled.selected(notice, hit) &&
-        grant?.principal === principal && policy.now() < grant.expiresAt && same(grant.binding, b);
+        grant.principal === principal && policy.now() < grant.expiresAt && same(grant.binding, b)) {
+        complete.set(hit, grant);
+      }
+    }
+    if (complete.size) return { principal, graph, proof, complete };
+  }
+
+  private waiting(effect: Effect, previous?: Contributors) {
+    const authority = this.authorise(effect, previous);
+    if (!authority) return;
+    const eligible = [...this.waits.values()].filter(wait => wait.active &&
+      same(wait.scope, scope(effect)) && matches(wait.expected, authority.proof));
+    const [wait] = eligible;
+    if (wait && eligible.length === 1) return { ...authority, wait };
+  }
+
+  async resolve(input: Effect) {
+    const effect = structuredClone(input);
+    const { context, appointment, commission } = effect;
+    if (effect.response !== 'resume' || !commission) return;
+    const selected = this.waiting(effect);
+    if (!selected) return;
+    const { wait, principal, complete } = selected;
+    const request = { context, appointment, commission, actor: principal, attempt: wait.attempt };
+    const handoff = { ...attribution(effect, principal), wait: wait.id, attempt: wait.attempt };
+    const activation = this.execution.registerActivation(request, wait.token, handoff, () => {
+      const current = this.waiting(effect, complete);
+      return current?.wait === wait && current.principal === principal;
     });
-    if (complete) return { principal, graph, proof };
+    if (activation) return { request, activation };
   }
 
   async commit(input: Effect): Promise<'dispatched' | 'denied'> {

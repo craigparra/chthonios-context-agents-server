@@ -26,7 +26,8 @@ export type Start = Run & {
 
 export type { Snapshot };
 
-// Both tokens are service-issued capabilities. No client-supplied fields are authoritative.
+// Service-issued capabilities. No client-supplied fields are authoritative.
+export type Activation = { readonly activation: symbol };
 export type Proposal = { readonly proposal: symbol };
 export type Handle = { readonly owner: symbol };
 export type Admission =
@@ -44,9 +45,14 @@ export interface ExecutionService extends Journal {
   signal(handle: Handle): AbortSignal;
   check(handle: Handle): void;
   prepare(request: Run): Promise<Proposal>;
+  prepareResume?(request: Run, activation: Activation): Promise<Proposal>;
   claim(proposal: Proposal): Admission;
 }
 
-export async function admit(service: ExecutionService, request: Run): Promise<Admission> {
+export async function admit(service: ExecutionService, request: Run, activation?: Activation): Promise<Admission> {
+  if (activation !== undefined) {
+    if (!service.prepareResume) return { kind: 'denied', reason: 'Resume unsupported' };
+    return service.claim(await service.prepareResume(request, activation));
+  }
   return service.claim(await service.prepare(request));
 }

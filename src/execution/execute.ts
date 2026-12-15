@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { admit, type Handle, type Run, type Snapshot, type Start } from './admission.ts';
+import { admit, type Activation, type Handle, type Run, type Snapshot, type Start } from './admission.ts';
 import { contextOps, type ContextService, type Reader } from './context.ts';
 import { guard, type DispatchEffect } from './guard.ts';
 import type { Finish } from './journal.ts';
@@ -188,9 +188,9 @@ async function execute(
 }
 
 export function executor(deps: Dependencies) {
-  async function run(request: Run, signal = new AbortController().signal): Promise<RunResult> {
+  async function run(request: Run, signal = new AbortController().signal, activation?: Activation): Promise<RunResult> {
     const { service } = deps;
-    const admission = await admit(service, request);
+    const admission = await admit(service, request, activation);
     if (admission.kind !== 'created') return admission;
     const { handle, snapshot: { start } } = admission;
     let finishing = false;
