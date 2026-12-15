@@ -320,6 +320,17 @@ export class ExecutionFixture implements ContextService {
     Object.assign(action, result, { pending: false });
   }
 
+  acknowledgeDelivery(handle: Handle) {
+    this.check(handle);
+    // The protocol permits one outstanding response. All successful acquisitions
+    // since the last acknowledgement belong to that response (possibly init).
+    for (const action of this.owner(handle).snapshot.actions) {
+      if (!action.pending && !action.failure && action.acquired && !action.delivered) {
+        action.delivered = action.acquired;
+      }
+    }
+  }
+
   appendMeasurement(ticket: Ticket, measurement: Measurement) {
     const { snapshot, action } = this.lookup(ticket);
     if ((!snapshot.finish && action.failure !== 'cancelled') || action.cost !== 'unknown' || !validText(measurement.id)) throw Error('Invalid evidence');

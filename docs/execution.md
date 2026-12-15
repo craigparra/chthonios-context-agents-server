@@ -58,6 +58,8 @@ The injected clock and absolute deadline use milliseconds in the service's time 
 
 Inject a controlled `reader` for persona and input access and optionally `skills` for descriptions and guidance. Both default to the service when neither is supplied. Each calls the supplied dispatch function synchronously at the actual read. The model adapter dispatches at provider invocation. The parent counts the full UTF-8 prompt, including the decision contract and validated history. Newly restricted material can force a model change before the next generation. Fixed trial settings remain binding. Only delivered input revisions qualify as evidence.
 
+The journal records a validated parent read as `acquired`. The next valid turn request confirms that the worker received its initial context or the preceding resource reply. Only then does the journal record `delivered`. A failed launch, oversized reply or lost connection can leave acquisition on record without confirmed delivery.
+
 ## Process and recovery boundaries
 
 The default launcher forks a fixed trusted worker with an empty environment and private IPC. It validates one sequenced request at a time. Skills and resources supply data. The parent retains model connections, service access and authority checks. Process separation limits failures and requires trusted worker code. The injectable launcher supports fault testing.

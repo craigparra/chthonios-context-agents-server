@@ -77,7 +77,7 @@ export function contextOps(service: ContextService, supervisor: AbortSignal, rea
             context.bytes > context.policy.contextBytes) throw Error('Context denied');
         return { material, context };
       },
-      ({ material }) => ({ cost: 0, delivered: [ref], digests: [material.digest] }));
+      ({ material }) => ({ cost: 0, acquired: [ref], digests: [material.digest] }));
     check(handle);
     return result;
   }

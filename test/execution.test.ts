@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { executor, type Dependencies, type RunResult } from '../src/execution/execute.ts';
@@ -438,4 +439,77 @@ test('lost acknowledgment of a committed result cannot trigger a conflicting fai
   const record = finished(await setup(fixture, [read, answer]).run());
   assert.equal(record.status, 'succeeded');
   assert.deepEqual(attempts, ['succeeded']);
+});
+
+test('transient supervisor setup failure consumes one attempt and releases the entire hold', async () => {
+  const fixture = await scenario();
+  const { request, service } = fixture;
+  const signal = service.signal.bind(service);
+  service.signal = handle => {
+    service.signal = signal;
+    throw Error('Private setup fault');
+  };
+  let launches = 0;
+  const { run } = setup(fixture, [], { launcher() { launches++; return launchWorker(); } });
+  const record = finished(await run());
+  assert.equal(record.finish?.status, 'failed');
+  assert.equal(record.finish.failure, 'setup');
+  assert.equal(record.finish.released, 7);
+  assert.equal(service.policy.balance('orders', 'root')?.held, 0);
+  assert.equal(service.attemptsUsed(request), 1);
+  assert.equal((await run()).kind, 'existing');
+  assert.equal(launches, 0);
+});
+
+test('an oversized read reply is acquired by the parent but never delivered to the worker', async () => {
+  const fixture = await scenario({ terms: { messageBytes: 2400 } });
+  const { service, mapping7 } = fixture;
+  const { read, answer } = ledger(fixture);
+  const { run, standard } = setup(fixture, [read, answer], {
+    reader: { async read(query, signal, dispatch) {
+      const data = await service.read(query, signal, dispatch);
+      return query.purpose === 'read' ? { ...data, text: 'x'.repeat(3200) } : data;
+    } },
+  });
+  const record = finished(await run());
+  assert.equal(record.finish?.status, 'failed');
+  assert.equal(record.finish.failure, 'protocol');
+  assert.equal(standard.doGenerateCalls.length, 1);
+  const action = record.actions.find(a => a.kind === 'read');
+  assert.ok(action);
+  assert.equal(action.delivered, undefined);
+  assert.deepEqual(action.acquired, [mapping7]);
+  assert.match(action.digests![0]!, /^[a-f0-9]{64}$/);
+});
+
+test('worker handoff requires a valid follow-up request for initial material, skills and reads', async () => {
+  const { mapping7 } = await scenario();
+  const fixture = await scenario({ terms: { initial: [mapping7] } });
+  const { load, read, answer } = ledger(fixture);
+  const { run } = setup(fixture, [load, read, answer]);
+  const record = finished(await run());
+  assert.equal(record.status, 'succeeded');
+  const materials = record.actions.filter(a => a.resource);
+  assert.deepEqual(materials.map(a => a.reason), ['persona', 'initial', 'loadSkill', 'read']);
+  for (const action of materials) {
+    assert.deepEqual(action.acquired, [action.resource]);
+    assert.deepEqual(action.delivered, [action.resource]);
+  }
+
+  for (const failure of ['launch', 'worker']) {
+    const failed = await scenario({ terms: { initial: [mapping7] } });
+    const attempt = setup(failed, [], {
+      launcher() {
+        if (failure === 'launch') throw Error('Unavailable');
+        // The fault worker accepts init and exits without acknowledging it.
+        return fork(new URL('./fixtures/execution-child.ts', import.meta.url), ['crash'], {
+          env: {}, execArgv: [], stdio: 'ignore',
+        });
+      },
+    });
+    const failedRecord = finished(await attempt.run());
+    assert.equal(failedRecord.finish?.status, 'failed');
+    assert.equal(failedRecord.finish.failure, failure);
+    assert.deepEqual(failedRecord.actions.filter(a => a.resource).map(a => a.delivered), [undefined, undefined]);
+  }
 });

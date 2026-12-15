@@ -16,6 +16,7 @@ export type Action = {
 export type Report = {
   cost: number | 'unknown';
   reported?: Settings;
+  acquired?: readonly ResourceRef[];
   delivered?: readonly ResourceRef[];
   claimed?: readonly ResourceRef[];
   usage?: { input?: number; output?: number };
@@ -50,6 +51,7 @@ export interface Journal {
   // Call only at dispatch. Work that never left the parent has no charge.
   begin(handle: Handle, action: Action): Ticket;
   complete(ticket: Ticket, report: Report): void;
+  acknowledgeDelivery(handle: Handle): void;
   finish(handle: Handle, finish: Finish): Snapshot;
   inspect(actor: string, key: AttemptKey): Snapshot;
   appendMeasurement(ticket: Ticket, measurement: Measurement): void;
@@ -97,9 +99,10 @@ export function actionRecord(action: Action, sequence: number): ActionRecord {
 }
 
 export function reportRecord(report: Report, maximum: number): Report {
-  const { cost, reported, delivered, claimed, usage, digests, failure } = report;
+  const { cost, reported, acquired, delivered, claimed, usage, digests, failure } = report;
   return {
-    cost, reported: settings(reported), delivered: delivered?.map(reference), claimed: claimed?.map(reference),
+    cost, reported: settings(reported), acquired: acquired?.map(reference),
+    delivered: delivered?.map(reference), claimed: claimed?.map(reference),
     usage: usage && { input: usage.input, output: usage.output }, digests: digests?.slice(),
     failure: cost !== 'unknown' && units(cost) > maximum ? 'overrun' : failure,
   };

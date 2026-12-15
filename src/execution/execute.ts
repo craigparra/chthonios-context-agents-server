@@ -52,12 +52,11 @@ function deadline(start: Start, clock: () => number) {
 }
 
 async function execute(
-  { service, model, now, reader = service, skills = reader, launcher }: Dependencies,
-  handle: Handle, start: Start, caller: AbortSignal,
+  { service, model, reader = service, skills = reader, launcher }: Dependencies,
+  handle: Handle, start: Start, caller: AbortSignal, authority: AbortSignal,
+  timeout: ReturnType<typeof deadline>, settle: (finish: Finish) => Snapshot['status'],
 ) {
   const { messageBytes, outputBytes } = start.limits;
-  const authority = service.signal(handle);
-  const timeout = deadline(start, now);
   const child = new AbortController();
   const signal = AbortSignal.any([authority, caller, timeout.signal, child.signal]);
   const stopChild = () => child.abort();
@@ -76,14 +75,7 @@ async function execute(
   const history: string[] = [];
   let current: string | undefined;
   let failure = 'context';
-  let finishing = false;
   let pending: Promise<Response> | undefined;
-
-  function settle(finish: Finish) {
-    // A lost acknowledgement cannot justify a second, conflicting proposal.
-    finishing = true;
-    return service.finish(handle, finish).status;
-  }
 
   function choose(kind: 'initial' | 'switch' | 'turn', requested?: string) {
     check();
@@ -138,7 +130,10 @@ async function execute(
   async function dispatch(request: Request): Promise<Response> {
     check();
     switch (request.kind) {
-      case 'turn': return turn();
+      case 'turn':
+        // Only the next validated turn confirms receipt of init or a resource reply.
+        service.acknowledgeDelivery(handle);
+        return turn();
       case 'switch': {
         failure = 'switch';
         const { selection } = choose('switch', 'model' in request ? request.model : undefined);
@@ -185,13 +180,10 @@ async function execute(
     // The child can exit while guard is still accounting for a cancelled call.
     await pending?.catch(() => {});
   } catch { /* Retain only the operation category, never private adapter errors. */ }
-  finally { timeout.close(); }
-  if (!finishing) {
-    if (timeout.signal.aborted || timeout.now() >= start.limits.deadline) failure = 'deadline';
-    else if (authority.aborted) failure = 'authority';
-    else if (caller.aborted) failure = 'cancelled';
-    settle({ reporter, status: 'failed', failure });
-  }
+  if (timeout.signal.aborted || timeout.now() >= start.limits.deadline) return 'deadline';
+  if (authority.aborted) return 'authority';
+  if (caller.aborted) return 'cancelled';
+  return failure;
 }
 
 export function executor(deps: Dependencies) {
@@ -200,9 +192,25 @@ export function executor(deps: Dependencies) {
     const admission = await admit(service, request);
     if (admission.kind !== 'created') return admission;
     const { handle, snapshot: { start } } = admission;
+    let finishing = false;
+    function settle(finish: Finish) {
+      // A lost acknowledgement cannot justify a second, conflicting proposal.
+      finishing = true;
+      return service.finish(handle, finish).status;
+    }
+
+    let failure = 'setup';
+    let timeout: ReturnType<typeof deadline> | undefined;
     try {
-      await execute(deps, handle, start, signal);
-    } catch { /* A lost supervisor cannot settle or release its reservation. */ }
+      const authority = service.signal(handle);
+      timeout = deadline(start, deps.now);
+      failure = await execute(deps, handle, start, signal, authority, timeout, settle);
+    } catch { /* An observed setup failure still consumes this attempt. */ }
+    finally { timeout?.close(); }
+    if (!finishing) {
+      try { settle({ reporter, status: 'failed', failure }); }
+      catch { /* A lost supervisor cannot settle or release its reservation. */ }
+    }
     try {
       const snapshot = service.inspect(start.actor, start);
       return { kind: snapshot.finish ? 'finished' : 'existing', snapshot };

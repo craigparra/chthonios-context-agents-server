@@ -41,7 +41,8 @@ test('only exact approved reads become evidence, with separate pinned skill desc
   assert.equal(context.bytes, Buffer.byteLength(JSON.stringify(context.projection)));
   const { actions } = service.inspect(request.actor, request);
   assert.deepEqual(actions.map(a => a.kind), ['context', 'loadSkill', 'loadSkill', 'read']);
-  assert.deepEqual(actions.at(-1)?.delivered, [mapping7]);
+  assert.deepEqual(actions.at(-1)?.acquired, [mapping7]);
+  assert.equal(actions.at(-1)?.delivered, undefined);
   assert.match(actions.at(-1)!.digests![0]!, /^[a-f0-9]{64}$/);
   assert.ok(!JSON.stringify(actions).includes(mapping.text));
 });
