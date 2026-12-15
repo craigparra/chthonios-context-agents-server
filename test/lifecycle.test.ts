@@ -75,9 +75,12 @@ test('adoption preserves the original appointment and its earlier principal bind
 
   service.seedRevision('orders', 'registrar-r1', {
     ...revision,
+    approval: 'approve-registrar',
     agentClass: { ...revision.agentClass, name: 'registrar' },
   });
-  service.seedRevision('orders', 'secretariat-r2', { ...revision, personaVersion: 'secretariat-abcdef' });
+  service.seedRevision('orders', 'secretariat-r2', {
+    ...revision, approval: 'approve-secretariat-r2', personaVersion: 'secretariat-abcdef',
+  });
   service.seedRevision('other', 'secretariat-r3', revision);
   const adopt = { action: 'adopt', actor: 'platform', decision: 'adopt-amendment', revision: 'secretariat-r2' } satisfies Change;
   const foreignRevision = { ...adopt, decision: 'adopt-registrar', revision: 'registrar-r1' };
@@ -120,7 +123,9 @@ test('withdrawal of the adoption decision before commit preserves the current re
   const a = await admin.appoint(request);
   const revision = await service.revision('orders', request.revision);
   assert.ok(revision);
-  service.seedRevision('orders', 'secretariat-r2', { ...revision, personaVersion: 'secretariat-abcdef' });
+  service.seedRevision('orders', 'secretariat-r2', {
+    ...revision, approval: 'approve-secretariat-r2', personaVersion: 'secretariat-abcdef',
+  });
   const adopt = { action: 'adopt', actor: 'platform', decision: 'adopt-amendment', revision: 'secretariat-r2' } satisfies Change;
   service.approveChange('orders', a.id, adopt);
   service.beforeWrite = () => service.withdraw(adopt.decision);
@@ -131,4 +136,22 @@ test('withdrawal of the adoption decision before commit preserves the current re
   const updated = await worker().change(a.id, adopt);
   assert.equal(updated.currentRevision, 'secretariat-r2');
   assert.equal(updated.history.length, 1);
+});
+
+test('adoption rejects an unapproved revision or a contradictory class lifetime', async () => {
+  const { service, worker } = setup();
+  const agent = await worker().appoint(request);
+  const original = await service.revision('orders', request.revision);
+  assert.ok(original);
+  for (const revision of [
+    { ...original, approval: ' ' },
+    { ...original, approval: 'temporary-secretariat', lifetime: 'temporary' as const },
+  ]) {
+    const id = 'secretariat-' + revision.lifetime;
+    service.seedRevision('orders', id, revision);
+    const adopt = { action: 'adopt', actor: 'platform', decision: 'adopt-' + id, revision: id } as const;
+    service.approveChange('orders', agent.id, adopt);
+    await assert.rejects(worker().change(agent.id, adopt), /revision|lifetime/i);
+  }
+  assert.deepEqual(await worker().read(agent.id), agent);
 });

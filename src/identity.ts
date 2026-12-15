@@ -7,22 +7,30 @@ import { transition } from './lifecycle.ts';
 // A revision belongs to a stable class with a fixed lifetime.
 type Ref = { apiVersion: string; namespace: string; kind: string; name: string };
 
-export type Revision = {
+type ClassDefinition = {
   agentClass: Ref;
   lifetime: 'standing' | 'temporary';
   personaVersion: string;
 };
 
-export type Definition = {
-  revision: Revision;
-  programme: string;
-  goalRevision: string;
-  grant: string;
+export type Limits = Readonly<{
   inputs: readonly string[];
   tools: readonly string[];
   term: number;
   budget: number;
   delegation: boolean;
+}>;
+
+export type Revision = Readonly<ClassDefinition & {
+  approval: string;
+  limits: Limits;
+}>;
+
+export type Definition = Limits & {
+  revision: ClassDefinition;
+  programme: string;
+  goalRevision: string;
+  grant: string;
 };
 
 export type Request = {
@@ -174,17 +182,24 @@ function required(...values: string[]) {
   if (!values.every(validIdentity)) throw Error('Missing or invalid identity field');
 }
 
-function validRevision(revision: Revision | undefined): revision is Revision {
+function validClass(revision: ClassDefinition | undefined): revision is ClassDefinition {
   const ref = revision?.agentClass;
   return !!ref &&
     (revision.lifetime === 'standing' || revision.lifetime === 'temporary') &&
     [ref.apiVersion, ref.namespace, ref.kind, ref.name, revision.personaVersion].every(validIdentity);
 }
 
+function validRevision(revision: Revision | undefined): revision is Revision {
+  return validClass(revision) && validIdentity(revision.approval) && validLimits(revision.limits);
+}
+
 function validDefinition(proposal: Definition) {
-  return validRevision(proposal.revision) &&
-    [proposal.programme, proposal.goalRevision, proposal.grant].every(validIdentity) &&
-    Array.isArray(proposal.inputs) && proposal.inputs.every(validIdentity) &&
+  return validClass(proposal.revision) && validLimits(proposal) &&
+    [proposal.programme, proposal.goalRevision, proposal.grant].every(validIdentity);
+}
+
+function validLimits(proposal: Limits) {
+  return !!proposal && Array.isArray(proposal.inputs) && proposal.inputs.every(validIdentity) &&
     Array.isArray(proposal.tools) && proposal.tools.every(validIdentity) &&
     Number.isFinite(proposal.term) && proposal.term >= 0 &&
     Number.isFinite(proposal.budget) && proposal.budget >= 0 &&

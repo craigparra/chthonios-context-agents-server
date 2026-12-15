@@ -144,3 +144,29 @@ test('mandate withdrawal after assignment authorisation prevents the binding wri
   await assert.rejects(issuer.change(a.id, assign), /stale/i);
   assert.deepEqual(await worker().read(a.id), a);
 });
+
+for (const when of ['before assignment', 'after assignment']) {
+  test('a stricter revision adopted ' + when + ' limits work independently of programme grants', async () => {
+    const { service, a, issuer, analystClient } = await temporary();
+    const revision = await service.revision('orders', analyst.revision);
+    assert.ok(revision);
+    const change = assignment('C1');
+    service.approveStart('orders', a.id, a.principal, 'C1', 10);
+    service.approveChange('orders', a.id, change);
+    if (when === 'after assignment') {
+      await issuer.change(a.id, change);
+      assert.equal(await analystClient.eligible(a.id, a.principal, 'C1'), true);
+    }
+    const adopt = { action: 'adopt', actor: 'Orders', decision: 'adopt-r2', revision: 'analyst-r2' } as const;
+    const limits = { inputs: [], tools: [], term: 9, budget: 1, delegation: false };
+    service.seedRevision('orders', adopt.revision, { ...revision, limits, approval: 'approve-analyst-r2' });
+    limits.term = 10;
+    service.approveChange('orders', a.id, adopt);
+    await issuer.change(a.id, adopt);
+    if (when === 'before assignment') await assert.rejects(issuer.change(a.id, change), /authority/i);
+    assert.equal(await analystClient.eligible(a.id, a.principal, 'C1'), false);
+    const approved = await service.revision('orders', adopt.revision);
+    assert.equal(approved?.approval, 'approve-analyst-r2');
+    assert.equal(approved?.limits.term, 9);
+  });
+}

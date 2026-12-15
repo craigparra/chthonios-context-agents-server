@@ -90,7 +90,7 @@ test('a commission must fit one current and unexhausted chain from its own panel
   service.policy.spend('orders', spent.ref, 2);
   issue('cyclic', cycle, { term: 19 });
   issue('wrong-goal', procurementMandate, { goalRevision: 'wrong-goal-r1', term: 19 });
-  issue('expired', expired, { term: 19 });
+  issue('expired', expired, { term: 10 });
   issue('exhausted', spent, { term: 19 });
   issue('combined-permissions', procurementMandate, { inputs: ['orders plan', 'procurement plan'], term: 19 });
   issue('wrong-recipient', procurementMandate, { recipient: 'different-agent', term: 19 });
@@ -100,6 +100,7 @@ test('a commission must fit one current and unexhausted chain from its own panel
   issue('budget-too-large', procurementMandate, { term: 19, budget: 11 });
   issue('valid-procurement', procurementMandate, { term: 19, budget: 10 });
   service.withdraw('orders-mandate');
+  assert.equal(await office.eligible(a.id, a.principal, 'expired'), true);
   service.policy.setTime(10);
   for (const ref of [
     'cyclic', 'wrong-goal', 'expired', 'exhausted', 'combined-permissions', 'wrong-recipient',

@@ -37,6 +37,7 @@ test('the Secretariat cannot appoint itself using its delegation for another off
   assert.ok(revision);
   service.seedRevision('orders', delegatedOffice.revision, {
     ...revision,
+    approval: 'approve-registrar',
     agentClass: { ...revision.agentClass, name: 'registrar' },
   });
   const target = service.approveAppointment('orders', delegatedOffice, 'constitutional-delegation');
@@ -226,4 +227,28 @@ test('defining a standing class requires a constitutional decision for the platf
   assert.equal(await worker().canDefine(constitutional), true);
   assert.equal(service.agents.size, 0);
   assert.equal(service.graphs.size, 0);
+});
+
+test('programme review cannot authorise a registry lookup', async () => {
+  const { service, worker } = setup();
+  const { id: target } = await worker().appoint(analyst);
+  service.policy.approve(
+    { action: 'read', actor: 'Procurement', context: 'orders', target },
+    'programme-review', 'Review only',
+  );
+  await assert.rejects(worker('Procurement').read(target), /authority/i);
+});
+
+test('temporary lifecycle decisions require both lifecycle authority and the appointed programme', async () => {
+  const { service, worker } = setup();
+  const agent = await worker().appoint(analyst);
+  for (const [authority, programme] of [['programme-review', 'Orders'], ['panel-grant', 'Procurement']] as const) {
+    const change = { ...suspend, actor: programme, decision: 'pause-' + programme };
+    service.policy.approve(
+      { action: 'change', actor: programme, context: 'orders', target: agent.id, change },
+      authority, 'Attempted suspension',
+    );
+    await assert.rejects(worker(programme).change(agent.id, change), /authority/i);
+  }
+  assert.deepEqual(await worker().read(agent.id), agent);
 });

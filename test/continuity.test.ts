@@ -365,3 +365,100 @@ test('mutating a returned outcome permit leaves the next check and retirement in
   assert.equal(archived.state, 'archived');
   assert.equal(archived.history.at(-1)?.closure?.outcome, outcome.ref);
 });
+
+test('cancellation of an unused analyst prevents assignment', async () => {
+  const { service, worker } = setup();
+  const agent = await worker().appoint(analyst);
+  service.approveStart(context, agent.id, agent.principal, 'Ledger');
+  const change = { action: 'assign', actor: programme, decision: 'assign-ledger', commission: 'Ledger' } as const;
+  service.approveChange(context, agent.id, change);
+  service.recordOutcome(context, outcomeFor(agent, 'cancelled'));
+  await assert.rejects(worker(programme).change(agent.id, change), /authority/i);
+  assert.deepEqual(await worker().read(agent.id), agent);
+});
+
+test('cancellation blocks starts while an open duty prevents retirement', async () => {
+  const fixture = setup();
+  const { service, worker } = fixture;
+  const agent = await worker().appoint(analyst);
+  const { bound, issued } = await assign(fixture, agent, 'Ledger');
+  const duty = recordFor(agent, issued.mandate, 'duty', 'plan');
+  service.seedItem(agent.graph, duty);
+  const outcome = outcomeFor(bound, 'cancelled', issued.mandate);
+  service.recordOutcome(context, outcome);
+  const retirement = retire('retire-ledger');
+  service.approveChange(context, agent.id, retirement);
+  await assert.rejects(worker().change(agent.id, retirement), /duty/i);
+  const client = worker(agent.principal);
+  assert.equal(await client.eligible(agent.id, agent.principal, issued.ref), false);
+  service.withdraw(outcome.ref);
+  assert.equal(await client.eligible(agent.id, agent.principal, issued.ref), true);
+  service.restore(outcome.ref);
+  service.approveDisposition(context, agent.id, 'board', duty);
+  service.recordDisposition(context, duty, {
+    ref: 'close-plan', action: 'close', actor: 'board', originalDecision: duty.attribution.id,
+  });
+  const archived = await worker().change(agent.id, retirement);
+  assert.equal(archived.history.at(-1)?.closure?.outcome, outcome.ref);
+});
+
+test('archive seals the instance graph while preserving historical review and class memory', async () => {
+  const fixture = setup();
+  const { service, worker } = fixture;
+  const agent = await worker().appoint(request);
+  const finding = recordFor(agent, 'orders-mandate', 'finding', 'receipt');
+  service.seedItem(agent.graph, finding);
+  service.approveReview(context, agent.id, 'board', finding);
+  const archived = await apply(fixture, agent.id, retire('retire-office'));
+  for (const kind of ['duty', 'finding'] as const) {
+    assert.throws(() => service.seedItem(agent.graph, recordFor(agent, 'orders-mandate', kind, 'late')), /archived/i);
+  }
+  assert.deepEqual(await worker().read(agent.id), archived);
+  assert.deepEqual(await worker('board').review(agent.id, programme, 'receipt'), finding);
+  const lesson = { ...finding, owner: service.graphs.get(agent.classGraph)!, content: 'Shared lesson' };
+  service.seedItem(agent.classGraph, lesson);
+  assert.deepEqual(await service.item(agent.classGraph, programme, lesson.reference), lesson);
+});
+
+test('an unrelated outcome cannot mask a cancellation or replace it at retirement', async () => {
+  const fixture = setup();
+  const { service, worker } = fixture;
+  const agent = await worker().appoint(analyst);
+  const { bound, issued } = await assign(fixture, agent, 'Ledger');
+  const outcome = outcomeFor(bound, 'cancelled', issued.mandate);
+  service.recordOutcome(context, outcome);
+  service.recordOutcome(context, { ...outcome, ref: 'other-outcome', commission: 'Billing' });
+  assert.equal(await worker(agent.principal).eligible(agent.id, agent.principal, issued.ref), false);
+  const archived = await apply(fixture, agent.id, retire('close-ledger'));
+  assert.equal(archived.history.at(-1)?.closure?.outcome, outcome.ref);
+});
+
+test('conflicting outcomes block starts and retirement until resolved', async () => {
+  const fixture = setup();
+  const { service, worker } = fixture;
+  const agent = await worker().appoint(analyst);
+  const { bound, issued } = await assign(fixture, agent, 'Ledger');
+  const cancelled = outcomeFor(bound, 'cancelled', issued.mandate);
+  const completed = outcomeFor(bound, 'completed', issued.mandate);
+  service.recordOutcome(context, cancelled);
+  service.recordOutcome(context, completed);
+  assert.equal(await worker(agent.principal).eligible(agent.id, agent.principal, issued.ref), false);
+  const retirement = retire('close-ledger');
+  service.approveChange(context, agent.id, retirement);
+  await assert.rejects(worker().change(agent.id, retirement), /conflicting terminal outcomes/i);
+  service.withdraw(completed.ref);
+  const archived = await worker().change(agent.id, retirement);
+  assert.equal(archived.history.at(-1)?.closure?.outcome, cancelled.ref);
+});
+
+test('restoring an appointment cancellation blocks work assigned during withdrawal', async () => {
+  const fixture = setup();
+  const { service, worker } = fixture;
+  const agent = await worker().appoint(analyst);
+  const cancellation = outcomeFor(agent, 'cancelled');
+  service.recordOutcome(context, cancellation);
+  service.withdraw(cancellation.ref);
+  const { issued } = await assign(fixture, agent, 'Ledger');
+  service.restore(cancellation.ref);
+  assert.equal(await worker(agent.principal).eligible(agent.id, agent.principal, issued.ref), false);
+});

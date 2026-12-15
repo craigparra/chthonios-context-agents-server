@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Commission, Evidence, Permit, Policy, ProgrammeGrant, Query } from '../src/authority.ts';
-import type { Definition, TerminalOutcome } from '../src/identity.ts';
+import type { Appointment, Limits, Revision, TerminalOutcome } from '../src/identity.ts';
 
 type Scope = Pick<Query, 'actor' | 'context' | 'target'>;
 type OversightQuery = Extract<Query, { action: 'review' | 'dispose' }>;
@@ -51,8 +51,6 @@ function permitsAppointment(grant: Extract<Grant, { action: 'appoint' }>, author
     grant.revision.agentClass.name.toLowerCase() !== 'secretariat';
 }
 
-type Limits = Pick<Definition, 'inputs' | 'tools' | 'term' | 'budget' | 'delegation'>;
-
 function coversLimits(allowed: Limits, requested: Limits): boolean {
   return requested.inputs.every((input) => allowed.inputs.includes(input)) &&
     requested.tools.every((tool) => allowed.tools.includes(tool)) &&
@@ -67,6 +65,7 @@ function matchesGrant(allowed: Grant, requested: GrantRequest, authority: string
     const required = allowed.action === 'review' ? 'programme-review' : 'programme-disposition';
     return authority === required && isDeepStrictEqual(scope, requested);
   }
+  if (allowed.action === 'read' && authority !== 'registry-oversight') return false;
   if (allowed.action === 'disposition' && authority !== 'programme-disposition') return false;
   if (allowed.action === 'accept' && authority !== 'programme-acceptance') return false;
   if (allowed.action !== 'define' || requested.action !== 'define') {
@@ -97,6 +96,8 @@ function validWork(work: ProgrammeGrant | Commission) {
 }
 
 export class TestPolicy implements Policy {
+  private revision: (context: string, id: string) => Revision | undefined;
+  private outcomes = new Map<string, Set<string>>();
   private facts = new Map<string, Fact>();
   private programmeGrants = new Map<string, ProgrammeFact>();
   private commissions = new Map<string, CommissionFact>();
@@ -105,6 +106,32 @@ export class TestPolicy implements Policy {
   private ruleRevisions = new Map<string, string>();
   private time = 0;
   private order = 0;
+
+  constructor(revision: (context: string, id: string) => Revision | undefined) {
+    this.revision = revision;
+  }
+
+  // Check both cancellation of the appointment and outcomes of the exact commission.
+  // A withdrawn cancellation can be restored after assignment.
+  private *effectiveOutcomes(current: Appointment, commission?: string) {
+    const { context, id: target, request: { programme } } = current;
+    if (!programme) return;
+    for (const work of commission ? [undefined, commission] : [undefined]) {
+      const mandate = work && this.commission(context, work)?.mandate;
+      const key = JSON.stringify([context, target, programme, work, mandate]);
+      for (const ref of this.outcomes.get(key) ?? []) {
+        const permit = this.checkOutcome({ action: 'outcome', context, target, current, actor: programme, ref });
+        if (!permit || (!work && permit.evidence.outcome?.status !== 'cancelled')) continue;
+        yield ref;
+      }
+    }
+  }
+
+  outcome(current: Appointment) {
+    const [selected, conflict] = this.effectiveOutcomes(current, current.commission);
+    if (conflict !== undefined) throw Error('Conflicting terminal outcomes');
+    return selected;
+  }
 
   version(context: string) {
     return this.versions.get(context) ?? 0;
@@ -176,13 +203,17 @@ export class TestPolicy implements Policy {
     return structuredClone(this.commissions.get(JSON.stringify([context, ref]))?.commission);
   }
 
-  currentCommission(context: string, ref: string, recipient: string): Commission | undefined {
+  private currentCommission(context: string, ref: string, current: Appointment): Commission | undefined {
+    const recipient = current.id;
+    const revision = this.revision(context, current.currentRevision);
+    if (!revision) return undefined;
+    if (!this.effectiveOutcomes(current, ref).next().done) return undefined;
     const issued = this.commissions.get(JSON.stringify([context, ref]));
     if (!issued || issued.withdrawn || this.time < issued.issuedAt) return undefined;
     const { commission } = issued;
     if (
       !validWork(commission) || commission.recipient !== recipient || commission.budget <= 0 ||
-      this.time >= commission.term
+      this.time >= commission.term || !coversLimits(revision.limits, commission)
     ) return undefined;
 
     const seen = new Set<string>();
@@ -245,6 +276,13 @@ export class TestPolicy implements Policy {
         : {}),
       ...(grant.action === 'outcome' ? { outcome: structuredClone(grant.outcome) } : {}),
     };
+    if (grant.action === 'outcome') {
+      const { programme, commission, mandate } = grant.outcome;
+      const scope = JSON.stringify([grant.context, grant.target, programme, commission, mandate]);
+      const refs = this.outcomes.get(scope) ?? new Set<string>();
+      refs.add(id);
+      this.outcomes.set(scope, refs);
+    }
     this.facts.set(key, { grant: structuredClone(grant), evidence, withdrawn: false, expiresAt });
     this.advance(grant.context);
   }
@@ -290,7 +328,7 @@ export class TestPolicy implements Policy {
     if (query.action === 'start') {
       const { context, commission: ref, target, actor, principal } = query;
       const issued = this.commissions.get(JSON.stringify([context, ref]));
-      if (!issued || principal !== actor || !bound(principal) || !this.currentCommission(context, ref, target)) {
+      if (!issued || principal !== actor || !bound(principal) || !this.currentCommission(context, ref, query.current)) {
         return undefined;
       }
       return {
@@ -325,15 +363,13 @@ export class TestPolicy implements Policy {
       ) {
         return undefined;
       }
-      if (
-        original.grant.revision.lifetime === 'standing' &&
-        (fact.evidence.authority !== 'constitution' || query.actor !== 'platform')
-      ) {
-        return undefined;
-      }
+      const platform = fact.evidence.authority === 'constitution' && query.actor === 'platform';
+      const panel = fact.evidence.authority === 'panel-grant' &&
+        original.grant.revision.lifetime === 'temporary' && query.actor === original.evidence.programme;
+      if (query.change.action !== 'assign' && !platform && !panel) return undefined;
       if (query.change.action === 'bind' && !bound(query.change.principal)) return undefined;
       if (query.change.action === 'assign') {
-        const issued = this.currentCommission(query.context, query.change.commission, query.target);
+        const issued = this.currentCommission(query.context, query.change.commission, query.current);
         if (
           fact.evidence.authority !== 'programme-assignment' ||
           original.grant.revision.lifetime !== 'temporary' ||

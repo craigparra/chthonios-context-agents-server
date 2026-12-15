@@ -23,8 +23,7 @@ export class TestService implements IdentityStore {
   private graphScopes = new Map<string, string>();
   private items = new Map<string, GraphItem>();
   private duties = new Map<string, Map<string, DutyDisposition | undefined>>();
-  private outcomes = new Map<string, string>();
-  readonly policy = new TestPolicy();
+  readonly policy = new TestPolicy((context, id) => this.revisions.get(JSON.stringify([context, id])));
   beforeWrite: ((record: Appointment) => void) | undefined;
   interrupt = false;
 
@@ -94,7 +93,6 @@ export class TestService implements IdentityStore {
   recordOutcome(context: string, outcome: TerminalOutcome) {
     const { target, actor } = outcome;
     this.policy.approve({ action: 'outcome', context, target, actor, outcome }, 'programme-outcome', 'Approved outcome');
-    this.outcomes.set(JSON.stringify([context, target]), outcome.ref);
   }
 
   async closure(id: string) {
@@ -109,7 +107,7 @@ export class TestService implements IdentityStore {
         ...(disposition ? { disposition: structuredClone(disposition) } : {}),
       };
     });
-    const outcome = this.outcomes.get(JSON.stringify([record.context, id]));
+    const outcome = this.policy.outcome(record);
     return {
       version: this.policy.version(record.context),
       ...(outcome ? { outcome } : {}),
@@ -152,6 +150,7 @@ export class TestService implements IdentityStore {
 
   seedItem(graph: string, record: GraphItem) {
     if (this.graphs.get(graph) !== record.owner) throw Error('Wrong graph owner');
+    if (this.agents.get(record.owner)?.state === 'archived') throw Error('Archived instance graph');
     const context = this.graphScopes.get(graph);
     if (context === undefined) throw Error('Unknown graph scope');
     const key = JSON.stringify([graph, record.programme, record.reference]);
@@ -253,6 +252,11 @@ export function setup() {
           name,
         },
         lifetime: name === 'secretariat' ? 'standing' : 'temporary',
+        approval: 'approve-' + name + '-r1',
+        limits: {
+          inputs: ['orders plan', 'procurement plan'], tools: ['review plan'],
+          term: Number.MAX_SAFE_INTEGER, budget: 100, delegation: false,
+        },
         personaVersion: name + '-0123456789ab',
       });
     }

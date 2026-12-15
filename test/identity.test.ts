@@ -58,6 +58,8 @@ test('the slot survives a revision, a new principal and retirement', async () =>
       name: 'Secretariat',
     },
     lifetime: 'standing',
+    approval: 'approve-secretariat-r2',
+    limits: { inputs: [], tools: [], term: 30, budget: 10, delegation: false },
     personaVersion: 'secretariat-aaaaaaaaaaaa',
   });
   const retire = { action: 'retire', decision: 'retired', actor: 'platform' } as const;
@@ -87,9 +89,9 @@ test('partial allocation is ineligible and resumes without replacing a graph', a
   service.approveStart('orders', pending.id, analyst.principal, 'C1');
   assert.equal(await worker(analyst.principal).eligible(pending.id, analyst.principal, 'C1'), false);
   assert.equal(service.graphs.get(pending.graph), pending.id);
-  const reinstate = { action: 'reinstate', actor: 'panel', decision: 'invalid' } as const;
+  const reinstate = { action: 'reinstate', actor: 'Orders', decision: 'invalid' } as const;
   service.approveChange('orders', pending.id, reinstate);
-  await assert.rejects(worker('panel').change(pending.id, reinstate), /inactive/i);
+  await assert.rejects(worker('Orders').change(pending.id, reinstate), /inactive/i);
   const recovered = await worker().appoint(analyst);
   assert.equal(recovered.id, pending.id);
   assert.equal(recovered.graph, pending.graph);
@@ -111,9 +113,9 @@ test('two classes and three agents retain five graphs and a history of principal
   assert.equal(ledger.classGraph, billing.classGraph);
   assert.notEqual(ledger.classGraph, coordinator.classGraph);
   service.approveStart('orders', ledger.id, ledger.principal, 'C1');
-  const suspend = { action: 'suspend', actor: 'panel', decision: 's1' } as const;
+  const suspend = { action: 'suspend', actor: 'Orders', decision: 's1' } as const;
   service.approveChange('orders', ledger.id, suspend);
-  const panel = worker('panel');
+  const panel = worker('Orders');
   const ledgerAssignment = { action: 'assign', actor: 'Orders', decision: 'assign-ledger', commission: 'C1' } as const;
   service.approveChange('orders', ledger.id, ledgerAssignment);
   await worker('Orders').change(ledger.id, ledgerAssignment);
@@ -121,12 +123,12 @@ test('two classes and three agents retain five graphs and a history of principal
   assert.equal(suspended.state, 'suspended');
   assert.equal(await worker(ledger.principal).eligible(ledger.id, ledger.principal, 'C1'), false);
   assert.equal((await worker().appoint(analyst)).state, 'suspended');
-  const reinstate = { action: 'reinstate', actor: 'panel', decision: 'r1' } as const;
+  const reinstate = { action: 'reinstate', actor: 'Orders', decision: 'r1' } as const;
   service.approveChange('orders', ledger.id, reinstate);
   assert.equal((await panel.change(ledger.id, reinstate)).state, 'active');
   const bind = {
     action: 'bind',
-    actor: 'panel',
+    actor: 'Orders',
     decision: 'b1',
     principal: 'billing-2',
   } as const;
@@ -146,7 +148,7 @@ test('two classes and three agents retain five graphs and a history of principal
   assert.equal(await restarted.eligible(billing.id, rotated.principal, 'C2'), true);
   assert.equal(await restarted.eligible(billing.id, rotated.principal, 'C2'), true);
   for (const instance of [ledger, rotated]) {
-    const retire = { action: 'retire', actor: 'panel', decision: 'close-' + instance.id } as const;
+    const retire = { action: 'retire', actor: 'Orders', decision: 'close-' + instance.id } as const;
     service.approveChange('orders', instance.id, retire);
     const commission = instance.id === ledger.id ? 'C1' : 'C2';
     const issued = service.policy.commission('orders', commission);
@@ -158,7 +160,7 @@ test('two classes and three agents retain five graphs and a history of principal
     await panel.change(instance.id, retire);
     assert.equal((await worker().read(instance.id))?.state, 'archived');
     assert.equal(await worker(instance.principal).eligible(instance.id, instance.principal, commission), false);
-    const reopen = { action: 'reinstate', actor: 'panel', decision: 'reopen-' + instance.id } as const;
+    const reopen = { action: 'reinstate', actor: 'Orders', decision: 'reopen-' + instance.id } as const;
     service.approveChange('orders', instance.id, reopen);
     await assert.rejects(panel.change(instance.id, reopen), /inactive/i);
   }
@@ -264,6 +266,7 @@ test('same class name in another namespace has its own standing slot', async () 
   assert.ok(revision);
   service.seedRevision('orders', 'billing-secretariat-r1', {
     ...revision,
+    approval: 'approve-billing-secretariat',
     agentClass: { ...revision.agentClass, namespace: 'billing' },
   });
   const otherClass = {
