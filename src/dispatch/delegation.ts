@@ -45,7 +45,7 @@ function project(event: Publication): Notice {
   const occurrence = apiVersion === 'iac.chthonios.org/v1' && kind === 'Event' ? spec.time : undefined;
   return {
     context, source, id, type, verb, correlation, cause, timestamp, resourceId,
-    resource: { apiVersion, namespace, kind, name, revision },
+    resource: { apiVersion, kind, name, ...(namespace && { namespace }), ...(revision && { revision }) },
     resourceKey: namespace && revision ? resourceKey({ context, apiVersion, namespace, kind, name, revision }) : undefined,
     graphHint: hint(annotations['iac.chthonios.org/parent-resource'], statement ? spec.context : undefined),
     occurrenceTime: typeof occurrence === 'number' && Number.isSafeInteger(occurrence) ? occurrence : undefined,

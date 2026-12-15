@@ -15,12 +15,22 @@ type Scope = Pick<Binding, 'context' | 'appointment' | 'programme' | 'mandate' |
 type RecordScope = Scope & { principal: string; notice: Notice; subscriptions: ResourceRef[] };
 export type Handoff = RecordScope & { attempt: string; wait: string };
 type Wait = { id: string; token: symbol; scope: Scope; expected: Expected; attempt: string; active: boolean };
-type Expected = { revision: Notice['resource'] } | { occurrence: string };
+type Expected = { revision: Notice['resource']; resourceId?: string } | { occurrence: string };
 type Opportunity = { id: string; scope: Scope; policy: string; expected: Expected; expiresAt: number };
 
-function matches(expected: Expected, proof: Proof) {
-  return 'occurrence' in expected ? expected.occurrence === proof.occurrence :
-    !!expected.revision.revision && same(expected.revision, proof.notice.resource);
+// A JSON round trip omits undefined optional fields.
+function defined(value: object) {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined));
+}
+
+function sameResource(a: Notice['resource'], b: Notice['resource']) {
+  return same(defined(a), defined(b));
+}
+
+function pin(expected: Expected, { notice }: Effect): Expected {
+  if ('occurrence' in expected || notice.resourceId === undefined) return expected;
+  if (expected.resourceId !== undefined && expected.resourceId !== notice.resourceId) throw Error('Conflicting identity');
+  return { ...expected, resourceId: notice.resourceId };
 }
 
 function scope({ context, appointment, programme, mandate, subject, commission }: Scope): Scope {
@@ -56,13 +66,15 @@ function attribution(effect: Effect, principal: string): RecordScope {
 
 function register(records: Map<string, Proof[]>, key: string, proof: Proof) {
   const known = records.get(key) ?? [];
-  if (!known.some(existing => same(existing, proof))) known.push(structuredClone(proof));
+  const canonical = (p: Proof) => ({ ...p, notice: { ...defined(p.notice), resource: defined(p.notice.resource) } });
+  const incoming = canonical(proof);
+  if (!known.some(existing => same(canonical(existing), incoming))) known.push(structuredClone(proof));
   records.set(key, known);
 }
 
 function agrees({ subject, notice }: Effect, proof: Proof) {
   const trusted = proof.notice;
-  return same(proof.subject, subject) && same(trusted.resource, notice.resource) &&
+  return same(proof.subject, subject) && sameResource(trusted.resource, notice.resource) &&
     (trusted.graphHint === undefined || same(trusted.graphHint, subject)) &&
     (!trusted.resourceId || !notice.resourceId || trusted.resourceId === notice.resourceId) &&
     trusted.occurrenceTime === notice.occurrenceTime;
@@ -82,6 +94,7 @@ export class DispatchService implements ResponseStore, ConfigSource {
   private grants = new Map<string, Grant>();
   private revisions = new Map<string, Proof[]>();
   private publications = new Map<string, Proof[]>();
+  private incarnations = new Map<string, Set<string>>();
 
   constructor(execution: ExecutionFixture) {
     this.execution = execution;
@@ -128,19 +141,39 @@ export class DispatchService implements ResponseStore, ConfigSource {
     this.grants.delete(JSON.stringify([context, grant]));
   }
 
+  private remember(notice: Notice) {
+    if (!notice.resource.revision || !notice.resourceId) return;
+    const key = revisionKey(notice);
+    const ids = this.incarnations.get(key) ?? new Set<string>();
+    ids.add(notice.resourceId);
+    this.incarnations.set(key, ids);
+  }
+
+  private matches(expected: Expected, proof: Proof) {
+    if ('occurrence' in expected) return expected.occurrence === proof.occurrence;
+    const { notice } = proof;
+    if (!expected.revision.revision || !sameResource(expected.revision, notice.resource)) return false;
+    if (expected.resourceId !== undefined) return expected.resourceId === notice.resourceId;
+    return (this.incarnations.get(revisionKey(notice))?.size ?? 0) <= 1;
+  }
+
   trustRevision(notice: Notice, subject: Subject) {
     if (!notice.resource.revision) throw Error('Missing revision');
+    this.remember(notice);
     register(this.revisions, revisionKey(notice), { notice, subject });
   }
 
   trustPublication(notice: Notice, subject: Subject, occurrence: string) {
+    this.remember(notice);
     register(this.publications, publicationKey(notice), { notice, subject, occurrence });
   }
 
   offer(id: string, target: Effect, expected: Expected, expiresAt: number) {
     const key = JSON.stringify([target.context, id]);
     if (!target.policy || this.opportunities.has(key)) throw Error('Invalid opportunity');
-    this.opportunities.set(key, structuredClone({ id, scope: scope(target), policy: target.policy, expected, expiresAt }));
+    this.opportunities.set(key, structuredClone({
+      id, scope: scope(target), policy: target.policy, expected: pin(expected, target), expiresAt,
+    }));
   }
 
   wait(id: string, target: Effect, expected: Expected, attempt: string) {
@@ -148,7 +181,7 @@ export class DispatchService implements ResponseStore, ConfigSource {
     if (!validText(id) || !validText(attempt) || !target.commission || target.response !== 'resume' ||
         this.waits.has(key)) throw Error('Invalid wait');
     this.waits.set(key, {
-      ...structuredClone({ id, scope: scope(target), expected, attempt }), active: true, token: Symbol(),
+      ...structuredClone({ id, scope: scope(target), expected: pin(expected, target), attempt }), active: true, token: Symbol(),
     });
   }
 
@@ -174,8 +207,15 @@ export class DispatchService implements ResponseStore, ConfigSource {
     const id = notice.resourceId ?? publication?.notice.resourceId;
     const candidates = revisions.filter(r => !id || !r.notice.resourceId || r.notice.resourceId === id);
     if (!candidates.length || !candidates.every(r => agrees(effect, r))) return;
-    if (!id && !publication && new Set(candidates.map(r => r.notice.resourceId)).size > 1) return;
-    return publication ?? candidates[0];
+    const ids = this.incarnations.get(key);
+    if (id && ids && !ids.has(id)) return;
+    if (!id && ids && (ids.size > 1 || candidates.some(r => !r.notice.resourceId))) return publication;
+    // Only independent evidence can supply a pinned ID. Prefer a specific proof
+    // over an anonymous one regardless of registration order.
+    const revision = candidates.find(r => r.notice.resourceId) ?? candidates[0]!;
+    if (!publication) return revision;
+    if (publication.notice.resourceId) return publication;
+    return { ...publication, notice: { ...publication.notice, resourceId: revision.notice.resourceId } };
   }
 
   private authorise(effect: Effect, previous?: Contributors) {
@@ -213,7 +253,7 @@ export class DispatchService implements ResponseStore, ConfigSource {
     const authority = this.authorise(effect, previous);
     if (!authority) return;
     const eligible = [...this.waits.values()].filter(wait => wait.active &&
-      same(wait.scope, scope(effect)) && matches(wait.expected, authority.proof));
+      same(wait.scope, scope(effect)) && this.matches(wait.expected, authority.proof));
     const [wait] = eligible;
     if (wait && eligible.length === 1) return { ...authority, wait };
   }
@@ -248,7 +288,7 @@ export class DispatchService implements ResponseStore, ConfigSource {
     } else if (effect.response === 'initiate') {
       const now = this.execution.policy.now();
       const eligible = [...this.opportunities.values()].filter(o => o.policy === effect.policy &&
-        same(o.scope, scope(effect)) && now < o.expiresAt && matches(o.expected, proof));
+        same(o.scope, scope(effect)) && now < o.expiresAt && this.matches(o.expected, proof));
       const [opportunity] = eligible;
       if (!opportunity || eligible.length !== 1 ||
           this.requests.some(r => r.context === effect.context && r.opportunity === opportunity.id)) return 'denied';

@@ -131,12 +131,16 @@ export function readPublication(rawHeaders: readonly string[], body: Uint8Array,
   h.compare(prefix + 'kind', resource.kind);
   h.compare(prefix + 'namespace', resource.metadata.namespace);
   h.compare(prefix + 'name', resource.metadata.name);
-  if ('id' in resource) h.compare(prefix + 'resource-id', resource.id);
+  let resourceId = h.get(prefix + 'resource-id');
+  if ('id' in resource) {
+    if (!validText(resource.id)) throw new InputError(400);
+    h.compare(prefix + 'resource-id', resource.id);
+    resourceId = resource.id;
+  }
 
   const event: Publication = { context: sender.context, source, id, type, verb, resource };
   const correlation = h.get('ce-cid') ?? h.get('x-chth-correlation-id');
   const cause = h.get('x-chth-causation-id');
-  const resourceId = h.get(prefix + 'resource-id');
   const timestamp = h.get(prefix + 'timestamp');
   h.compare('x-chth-correlation-id', correlation);
   if (cause === id) throw new InputError(400);

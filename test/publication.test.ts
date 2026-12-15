@@ -101,3 +101,12 @@ test('require one unwrapped UTF-8 JSON object with unique decoded keys at every 
     reject(400, required, bad);
   }
 });
+
+test('a broker preserves an opaque JSON resource ID and malformed IDs reject the publication', () => {
+  for (const headers of [required, [...required, 'x-chth-iac-event-resource-id', '001']]) {
+    assert.equal(readPublication(headers, json({ ...resource, id: '001' }), verify).resourceId, '001');
+    for (const id of [null, false, 1, {}, ['001'], '', ' ', '\ud800']) {
+      reject(400, headers, json({ ...resource, id }));
+    }
+  }
+});

@@ -283,3 +283,36 @@ test('a grant shared by two routes cannot move an activation to a different appr
   assert.equal(service.claim(proposal).kind, 'denied');
   assert.equal(service.attemptsUsed(request), 0);
 });
+
+for (const order of ['old first', 'replacement first']) {
+  test(`only the pinned incarnation can resolve and claim the wait (${order})`, async () => {
+    const { store, request, update, service } = await setup();
+    const old = { ...update, notice: { ...update.notice, resourceId: 'old' } };
+    const replacement = { ...update, notice: { ...update.notice, id: 'new-post', resourceId: 'new' } };
+    const proofs = [old, replacement];
+    if (order === 'replacement first') proofs.reverse();
+    for (const proof of proofs) store.trustRevision(proof.notice, proof.subject);
+    store.wait('new', replacement, { revision: replacement.notice.resource }, request.attempt);
+    assert.equal(await store.resolve(old), undefined);
+    const resolved = await store.resolve(replacement);
+    assert.ok(resolved);
+    const proposal = await service.prepareResume(request, resolved.activation);
+    store.wait('old', old, { revision: old.notice.resource }, 'another-attempt');
+    assert.equal(service.claim(proposal).kind, 'created');
+    assert.deepEqual(service.handoffs.map(h => [h.wait, h.notice.resourceId]), [['new', 'new']]);
+  });
+}
+
+test('a newly ambiguous unpinned revision blocks claim even when the sender supplies an ID', async () => {
+  const { store, request, update, service } = await setup();
+  store.wait('anonymous', update, { revision: update.notice.resource }, request.attempt);
+  const old = { ...update, notice: { ...update.notice, resourceId: 'old' } };
+  store.trustRevision(old.notice, old.subject);
+  const resolved = await store.resolve(old);
+  assert.ok(resolved);
+  const proposal = await service.prepareResume(request, resolved.activation);
+  store.trustRevision({ ...old.notice, resourceId: 'new' }, old.subject);
+  assert.equal(service.claim(proposal).kind, 'denied');
+  assert.equal(service.attemptsUsed(request), 0);
+  assert.deepEqual(service.handoffs, []);
+});

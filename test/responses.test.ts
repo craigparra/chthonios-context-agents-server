@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { delegate, type Effect } from '../src/dispatch/delegation.ts';
 import { respond } from '../src/dispatch/responses.ts';
+import { readPublication } from '../src/dispatch/publication.ts';
 import { compile, type Configuration } from '../src/dispatch/subscriptions.ts';
-import { configuration, publication } from './dispatch-fixture.ts';
+import { configuration, publication, sample } from './dispatch-fixture.ts';
 import { panels, scenario } from './execution-fixture.ts';
 import { ExecutionFixture } from './execution-service.ts';
 import { DispatchService } from './dispatch-service.ts';
@@ -325,4 +326,98 @@ test('two incarnations in the same graph still require disambiguation, repeated 
   store.trustPublication(anonymous.notice, subject, 'completed');
   store.trustPublication(structuredClone(anonymous.notice), subject, 'completed');
   assert.equal(await respond(store, anonymous), 'dispatched');
+});
+
+test('a broker resource ID must agree with the independently trusted revision', async () => {
+  const { store, config, observe } = await setup();
+  store.trustRevision(observe.notice, observe.subject);
+  const { rawHeaders, body, verify } = sample();
+  const broker = rawHeaders.slice(0, rawHeaders.indexOf('ce-cid'));
+  for (const id of ['other', 'first-incarnation']) {
+    const bytes = Buffer.from(JSON.stringify({ ...JSON.parse(body.toString()), id }));
+    const [effect] = select(config, readPublication(broker, bytes, verify));
+    assert.equal(await respond(store, effect!), id === 'other' ? 'denied' : 'dispatched');
+  }
+  assert.deepEqual(store.observations.map(o => o.notice.resourceId), ['first-incarnation']);
+});
+
+test('an unversioned Event accepts a JSON round-tripped publication proof', async () => {
+  const { store, config, event } = await setup();
+  delete (event.resource.metadata.annotations as Record<string, string>)['iac.chthonios.org/revision'];
+  const [effect] = select(config, event);
+  store.trustPublication(JSON.parse(JSON.stringify(effect!.notice)), effect!.subject, 'first');
+  assert.equal(await respond(store, effect!), 'dispatched');
+  effect!.notice.resource.revision = undefined;
+  store.trustPublication(effect!.notice, effect!.subject, 'first');
+  assert.equal(await respond(store, effect!), 'dispatched');
+});
+
+test('global revision proofs and opportunities agree when an absent namespace is omitted', async () => {
+  const { store, config, event } = await setup(false, commissioning);
+  config.sources[0]!.catalogue[0]!.namespaced = false;
+  config.revision++;
+  store.replace(config);
+  delete event.resource.metadata.namespace;
+  const request = select(config, event).find(e => e.response === 'initiate')!;
+  const proof = JSON.parse(JSON.stringify(request.notice));
+  store.trustRevision(proof, request.subject);
+  store.offer('review', request, { revision: { ...request.notice.resource, namespace: undefined } }, 100);
+  assert.equal(await respond(store, request), 'dispatched');
+});
+
+for (const order of ['old first', 'replacement first']) {
+  test(`a delayed publication cannot consume the replacement's commissioning opportunity (${order})`, async () => {
+    const { store, effects } = await setup(false, commissioning);
+    const old = effects.find(e => e.response === 'initiate')!;
+    const replacement = { ...old, notice: { ...old.notice, id: 'new', resourceId: 'second-incarnation' } };
+    const proofs = [old, replacement];
+    if (order === 'replacement first') proofs.reverse();
+    for (const proof of proofs) store.trustRevision(proof.notice, proof.subject);
+    store.offer('review-new', replacement, { revision: replacement.notice.resource }, 100);
+    assert.equal(await respond(store, old), 'denied');
+    assert.equal(await respond(store, replacement), 'dispatched');
+    assert.deepEqual(store.requests.map(r => r.notice.resourceId), ['second-incarnation']);
+  });
+}
+
+test('a sender cannot substantiate a pinned identity with an anonymous revision proof', async () => {
+  const { store, effects } = await setup(false, commissioning);
+  const request = effects.find(e => e.response === 'initiate')!;
+  store.offer('review', request, { revision: request.notice.resource }, 100);
+  store.trustRevision({ ...request.notice, resourceId: undefined }, request.subject);
+  assert.equal(await respond(store, request), 'denied');
+  store.trustRevision(request.notice, request.subject);
+  assert.equal(await respond(store, request), 'dispatched');
+});
+
+test('an unpinned opportunity cannot select between two publication records reusing a revision', async () => {
+  const { store, effects } = await setup(false, commissioning);
+  const request = effects.find(e => e.response === 'initiate')!;
+  const { notice, subject } = request;
+  store.offer('review', { ...request, notice: { ...notice, resourceId: undefined } }, { revision: notice.resource }, 100);
+  store.trustPublication(notice, subject, 'old');
+  store.trustPublication({ ...notice, id: 'new', resourceId: 'second-incarnation' }, subject, 'new');
+  assert.equal(await respond(store, request), 'denied');
+  store.offer('review-old', request, { occurrence: 'old' }, 100);
+  assert.equal(await respond(store, request), 'dispatched');
+  assert.deepEqual(store.requests.map(r => r.opportunity), ['review-old']);
+});
+
+test('a catalogue scope change invalidates a previously selected namespaced Event', async () => {
+  const { store, observe, config } = await setup();
+  store.trustRevision(observe.notice, observe.subject);
+  config.sources[0]!.catalogue[0]!.namespaced = false;
+  config.revision++;
+  store.replace(config);
+  assert.equal(await respond(store, observe), 'denied');
+  assert.equal(store.observations.length, 0);
+});
+
+test('an anonymous notice cannot choose between identified and unidentified revision proofs', async () => {
+  const { store, observe } = await setup();
+  const anonymous = { ...observe, notice: { ...observe.notice, resourceId: undefined } };
+  store.trustRevision(anonymous.notice, observe.subject);
+  store.trustRevision(observe.notice, observe.subject);
+  assert.equal(await respond(store, anonymous), 'denied');
+  assert.equal(await respond(store, observe), 'dispatched');
 });

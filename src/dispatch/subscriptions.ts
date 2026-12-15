@@ -11,7 +11,7 @@ const response = z.enum(['observe', 'resume', 'initiate']);
 const plain = z.custom<Record<string, unknown>>(value =>
   !!value && typeof value === 'object' &&
   (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null) &&
-  !Object.hasOwn(value, '__proto__'));
+  !Object.hasOwn(value, '__proto__') && Reflect.ownKeys(value).length === Object.keys(value).length);
 
 function record<T extends z.ZodType>(schema: T) {
   return plain.pipe(z.record(text, schema));
@@ -124,8 +124,9 @@ function conditions(match: Match, limits: MatchLimits): Candidate['accepts'] {
   return resource => predicates.every(([path, expected]) => valueAt(resource, path) === expected);
 }
 
-function bucket(context: string, source: string, type: string, { apiVersion, kind }: z.infer<typeof pair>, verb: string) {
-  return JSON.stringify([context, source, type, apiVersion, kind, verb]);
+function bucket(context: string, source: string, type: string, { apiVersion, kind }: z.infer<typeof pair>,
+  verb: string, namespaced: boolean) {
+  return JSON.stringify([context, source, type, apiVersion, kind, verb, namespaced]);
 }
 
 function unique<T>(items: T[], key: (item: T) => string) {
@@ -157,13 +158,15 @@ function interests(config: Configuration, limits: MatchLimits) {
     if (definition.lifetime === 'temporary' && (!b.commission || b.commission !== agent.commission ||
         b.programme !== agent.programme)) continue;
     if ((b.response === 'resume' && !b.commission) || (b.response === 'initiate' && !b.policy)) continue;
-    const list = byClass.get(b.classRevision) ?? [];
+    const key = JSON.stringify([b.classRevision, b.response]);
+    const list = byClass.get(key) ?? [];
     list.push(b);
-    byClass.set(b.classRevision, list);
+    byClass.set(key, list);
   }
 
   // Compare the whole approved revision, including labels and predicates, before joining any grants.
-  const active = new Map<Subscription, Set<Binding>>();
+  // Share each class's binding list across approvals until the bucket has capacity.
+  const active = new Map<Subscription, Set<Binding[]>>();
   for (const approval of config.approvals) {
     conditions(approval.subscription.resource.spec.match, limits);
     const current = subscriptions.get(identity(approval.subscription));
@@ -174,10 +177,10 @@ function interests(config: Configuration, limits: MatchLimits) {
     const { metadata, spec: { response } } = current.resource;
     if (definition.namespace !== metadata.namespace || approval.level !== requiredLevel[response.type] ||
         !labels.every(([k, v]) => Object.hasOwn(metadata.labels, k) && metadata.labels[k] === v)) continue;
-    const selected = active.get(current) ?? new Set<Binding>();
-    for (const b of byClass.get(approval.classRevision) ?? []) {
-      if (b.response === response.type) selected.add(b);
-    }
+    const group = byClass.get(JSON.stringify([approval.classRevision, response.type]));
+    if (!group) continue;
+    const selected = active.get(current) ?? new Set<Binding[]>();
+    selected.add(group);
     active.set(current, selected);
   }
   return active;
@@ -203,8 +206,8 @@ function permissions(context: string, source: Source) {
   return (match: Match, type: string) => {
     const native = nativeType(match.apiVersion, match.kind);
     const entry = catalogue.get(native);
-    return entry?.apiVersion === match.apiVersion && entry.kind === match.kind &&
-      permitted.has(JSON.stringify([type, native]));
+    if (entry?.apiVersion === match.apiVersion && entry.kind === match.kind &&
+        permitted.has(JSON.stringify([type, native]))) return entry;
   };
 }
 
@@ -225,17 +228,22 @@ export function compileConfiguration(config: Configuration, limits: MatchLimits)
     const subscription = { context, apiVersion, kind, namespace, name, revision };
     const accepts = conditions(match, limits);
     const selected = active.get(current);
-    if (!selected?.size) continue;
+    if (!selected) continue;
+    let count = 0;
+    for (const group of selected) count += group.length;
     const type = match.ceType ?? nativeType(match.apiVersion, match.kind);
     for (const { source, permits } of allowed) {
-      if (!permits(match, type)) continue;
+      const entry = permits(match, type);
+      if (!entry) continue;
       for (const verb of new Set(match.verbs)) {
-        const key = bucket(context, source, type, match, verb);
+        const key = bucket(context, source, type, match, verb, entry.namespaced);
         const candidates = buckets.get(key) ?? [];
-        if (candidates.length + selected.size > limits.candidates) invalid();
-        for (const binding of selected) {
-          const order = JSON.stringify([namespace, name, binding.id]);
-          candidates.push({ order, match, accepts, hit: { subscription, response: response.type, binding } });
+        if (candidates.length + count > limits.candidates) invalid();
+        for (const group of selected) {
+          for (const binding of group) {
+            const order = JSON.stringify([namespace, name, binding.id]);
+            candidates.push({ order, match, accepts, hit: { subscription, response: response.type, binding } });
+          }
         }
         buckets.set(key, candidates);
       }
@@ -246,7 +254,8 @@ export function compileConfiguration(config: Configuration, limits: MatchLimits)
   }
   const index: Index = {
     match({ context, source, type, resource, verb }) {
-      const candidates = buckets.get(bucket(context, source, type, resource, verb)) ?? [];
+      const key = bucket(context, source, type, resource, verb, resource.metadata.namespace !== undefined);
+      const candidates = buckets.get(key) ?? [];
       const hits = candidates.filter(c => c.accepts(resource)).map(c => structuredClone(c.hit));
       return { hits, examined: candidates.length };
     },
@@ -256,7 +265,8 @@ export function compileConfiguration(config: Configuration, limits: MatchLimits)
     resource: Pick<Publication['resource'], 'apiVersion' | 'kind'> & { namespace?: string; name: string };
   }, hit: Hit) {
     const { context, source, type, resource, verb } = event;
-    const candidates = buckets.get(bucket(context, source, type, resource, verb)) ?? [];
+    const key = bucket(context, source, type, resource, verb, resource.namespace !== undefined);
+    const candidates = buckets.get(key) ?? [];
     return candidates.some(c => (c.match.name === undefined || c.match.name === resource.name) &&
       (c.match.namespace === undefined || c.match.namespace === resource.namespace) && isDeepStrictEqual(c.hit, hit));
   }

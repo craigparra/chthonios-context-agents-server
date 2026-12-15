@@ -23,7 +23,7 @@ const model = decisions([]);
 const server = dispatchServer({
   verify, contexts: ['orders'], source: store, store,
   clock: {
-    now: Date.now,
+    now: () => performance.now(),
     every(ms, tick) {
       const timer = setInterval(tick, ms);
       return () => clearInterval(timer);
@@ -74,7 +74,7 @@ For a native publication, reverse the API group labels and append the version an
 Direct publishers should allowlist these optional fields. Broker delivery can omit them.
 
 - `ce-cid` and `x-chth-correlation-id` must agree. Correlation never identifies an activation.
-- Under `x-chth-iac-event-`, `id` and `verb` must agree with the publication. `api-version`, `kind`, `namespace`, `name` and any shared `resource-id` must agree with the resource. For global resources **omit** `x-chth-iac-event-namespace` entirely, just as JSON omits the namespace. An empty header is invalid.
+- Under `x-chth-iac-event-`, `id` and `verb` must agree with the publication. `api-version`, `kind`, `namespace`, `name` and any shared `resource-id` must agree with the resource. A top-level JSON `id` must be a nonempty string. It identifies the resource even when a broker omits the header. For global resources **omit** `x-chth-iac-event-namespace` entirely, just as JSON omits the namespace. An empty header is invalid.
 - `x-chth-iac-event-timestamp` is publication time in epoch milliseconds. Event `spec.time` is occurrence time.
 
 Use the publisher's own authentication. Never inherit caller credentials, IAM headers, passphrases, groups, execution context or results. Publish only resources the receiver may process. Rejections return 400 for malformed or conflicting data, 401 for missing or invalid credentials, 403 for unauthorised sources or types, 413 for excess body bytes or 415 for unsupported media.
@@ -119,6 +119,8 @@ Use a shared controlled service for `source`, `store` and execution authority, a
 
 The service checks the active appointment generation, class revision, current subscription and binding, principal access, mandate and response grant at commit or atomic claim. A parent annotation, Statement context or namespace alone cannot prove scope. Require independent evidence for that qualified resource revision or a trusted source and publication record tying the occurrence to its subject. Missing or ambiguous proof prevents the effect.
 
+When registering a wait or commissioning opportunity, pin any known resource ID alongside the expected revision. A sender-supplied ID must agree with independent evidence. If multiple resources have reused that revision at the same qualified name, require a verified ID matching the pin or a specific trusted occurrence.
+
 | Response | Revision approval | Effect under its own grant |
 | --- | --- | --- |
 | `observe` | Configuration authority | Record scoped references and occurrence metadata in the appointment's graph. Repeating a POST can record another observation. |
@@ -131,7 +133,7 @@ Only resumption can invoke a model. After admission, commission and mandate chec
 
 Use positive safe integers for all limits. `bodyBytes` caps the body. `limits.depth` counts field path segments including `spec`, `predicates` caps additional conditions per match and `candidates` caps subscription and binding pairs per context, source, type, API version, kind and verb bucket. `pending` bounds queued publications, `dispatches` bounds concurrent publications, `attempts` bounds concurrent executor calls and `maxEffects` caps distinct effects per POST.
 
-`start()` loads configuration for each listed context before listening. Supply a change watcher and a clock with millisecond `now()` and cancellable `every()`. Set `refreshMs` below `ttlMs` and at most 2,147,483,647. Only complete, validated snapshots replace the current configuration. Older revisions and failed refreshes cannot extend its lifetime. Expiry runs from the start of a load. Each POST captures one snapshot and dispatch checks expiry again before matching.
+`start()` loads configuration for each listed context before listening. Supply a change watcher and a clock with monotonic millisecond `now()` and cancellable `every()`. Set `refreshMs` below `ttlMs` and at most 2,147,483,647. Only complete, validated snapshots replace the current configuration. Older revisions and failed refreshes cannot extend its lifetime. Expiry runs from the start of a load. Each POST captures one snapshot and dispatch checks expiry again before matching.
 
 `counts()` returns a local snapshot of counters saturating at `Number.MAX_SAFE_INTEGER`.
 

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { Worker } from 'node:worker_threads';
 import test from 'node:test';
 import { compile, type Configuration } from '../src/dispatch/subscriptions.ts';
 import { configuration, publication } from './dispatch-fixture.ts';
@@ -319,4 +321,42 @@ test('validate every match record, including the independent approval copies', (
   const stale = configuration();
   stale.approvals[0]!.subscription.resource.spec.match.fields = { 'spec.*': true };
   assert.throws(() => compile(stale, limits));
+});
+
+test('native and explicit routing require the catalogue scope for each source', () => {
+  const event = publication();
+  const global = publication();
+  delete global.resource.metadata.namespace;
+  for (const type of [event.type, review]) {
+    const config = configuration();
+    config.subscriptions[0]!.resource.spec.match.ceType = type;
+    const other = structuredClone(config.sources[0]!);
+    other.source = 'urn:global';
+    other.catalogue[0]!.namespaced = false;
+    config.sources.push(other);
+    const index = compile(approve(config), limits);
+    for (const source of [event.source, other.source]) {
+      const counts = [event, global].map(e => index.match({ ...e, type, source }).hits.length);
+      assert.deepEqual(counts, source === event.source ? [1, 0] : [0, 1]);
+    }
+  }
+});
+
+test('a non-enumerable predicate cannot silently broaden an approved match', () => {
+  for (const key of ['labels', 'annotations', 'fields'] as const) {
+    const config = configuration();
+    for (const sub of [config.subscriptions[0]!, config.approvals[0]!.subscription]) {
+      sub.resource.spec.match[key] = Object.defineProperty({}, key === 'fields' ? 'spec.reason' : 'required',
+        { value: 'restricted', enumerable: false });
+    }
+    assert.throws(() => compile(config, limits));
+  }
+});
+
+test('oversized routing fails within a bounded heap before allocating nine million pairs', async () => {
+  const worker = new Worker(new URL('./fixtures/oversized-routing.ts', import.meta.url), {
+    resourceLimits: { maxOldGenerationSizeMb: 96 },
+  });
+  const [code] = await once(worker, 'exit');
+  assert.equal(code, 0);
 });
