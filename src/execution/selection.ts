@@ -34,6 +34,7 @@ export function selectModel(
     Number.isSafeInteger(c.contextBytes) && c.contextBytes >= context.bytes &&
     Number.isSafeInteger(c.maximum) && c.maximum >= 0 && c.maximum <= remaining &&
     (trial?.model === undefined || c.model === trial.model) &&
+    Array.isArray(c.reasoning) && c.reasoning.every(validText) &&
     (trial?.reasoning === undefined || c.reasoning.includes(trial.reasoning)));
   const { current } = context;
   const preferred = requested ?? current ?? policy.preferred;

@@ -145,3 +145,13 @@ test('a caller cannot reduce context bytes below the approved projection to bypa
   const policy = { ...context.policy, catalogue: context.policy.catalogue.map(c => ({ ...c, contextBytes: 2 })) };
   assert.equal(selectModel(policy, { ...context, bytes: 1 }, 7, 0).kind, 'constraint');
 });
+
+test('a fixed reasoning setting requires exact membership in a valid catalogue array', async () => {
+  const { service, handle } = await started({ terms: { trial: { reasoning: 'lo' } } });
+  const context = await contextOps(service, new AbortController().signal).assemble(handle);
+  const { policy } = context;
+  for (const malformed of ['low', ['lo', ' '], ['lo', 1], null]) {
+    const catalogue = policy.catalogue.map(c => ({ ...c, reasoning: malformed as readonly string[] }));
+    assert.equal(selectModel({ ...policy, catalogue }, context, 7, 0).kind, 'constraint');
+  }
+});
