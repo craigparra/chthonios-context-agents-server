@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { compile, type Configuration, type Index, type MatchLimits } from './subscriptions.ts';
+import { compileConfiguration, type Configuration, type Index, type MatchLimits } from './subscriptions.ts';
 
 export interface ConfigSource {
   load(context: string): Promise<Configuration>;
@@ -62,15 +62,13 @@ export function routeCache(source: ConfigSource, contexts: readonly string[], li
     try {
       const loaded = await source.load(context);
       if (closed || request < slot.completed) return;
-      if (loaded.context !== context) return;
-      // compile validates and detaches via schema parsing. Cloning first could
-      // erase an invalid prototype and silently discard selector conditions.
-      const index = Object.freeze(compile(loaded, limits));
-      const config = structuredClone(loaded);
+      const { config, index } = compileConfiguration(loaded, limits);
+      if (config.context !== context) return;
       const { revision } = config;
       const current = slot.current;
       if (current && revision < current.snapshot.revision) return;
       if (current && revision === current.snapshot.revision && !isDeepStrictEqual(config, current.config)) return;
+      Object.freeze(index);
       slot.current = { config, snapshot: Object.freeze({ context, revision, expiresAt, index }) };
     } catch {
       // A failed load or compilation leaves the original expiry intact.

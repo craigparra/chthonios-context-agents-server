@@ -197,3 +197,21 @@ test('inherited selector conditions cannot disappear during cloning and broaden 
   assert.equal(cache.capture('orders'), 'missing');
   cache.close();
 });
+
+test('a non-enumerable selector cannot activate an unchanged revision or renew expiry', async () => {
+  const { cache, state } = fixture();
+  const disabled = configuration();
+  delete disabled.classes[0]!.subscriptionSelector;
+  state.load = async () => disabled;
+  await cache.start();
+  assert.equal(capture(cache).index.match(publication()).hits.length, 0);
+  state.now = 10;
+  const enabled = configuration();
+  Object.defineProperty(enabled.classes[0]!, 'subscriptionSelector', { enumerable: false });
+  state.load = async () => enabled;
+  await cache.refresh('orders');
+  const current = capture(cache);
+  assert.equal(current.index.match(publication()).hits.length, 0);
+  assert.equal(current.expiresAt, 100);
+  cache.close();
+});

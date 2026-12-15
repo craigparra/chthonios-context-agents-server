@@ -209,6 +209,10 @@ function permissions(context: string, source: Source) {
 }
 
 export function compile(config: Configuration, limits: MatchLimits): Index {
+  return compileConfiguration(config, limits).index;
+}
+
+export function compileConfiguration(config: Configuration, limits: MatchLimits) {
   const parsed = configuration.safeParse(config);
   if (!parsed.success || !bounds.safeParse(limits).success) invalid();
   const { context, subscriptions, sources } = parsed.data;
@@ -240,11 +244,12 @@ export function compile(config: Configuration, limits: MatchLimits): Index {
   for (const list of buckets.values()) {
     list.sort((a, b) => a.order < b.order ? -1 : a.order > b.order ? 1 : 0);
   }
-  return {
+  const index: Index = {
     match({ context, source, type, resource, verb }) {
       const candidates = buckets.get(bucket(context, source, type, resource, verb)) ?? [];
       const hits = candidates.filter(c => c.accepts(resource)).map(c => structuredClone(c.hit));
       return { hits, examined: candidates.length };
     },
   };
+  return { config: parsed.data, index };
 }
