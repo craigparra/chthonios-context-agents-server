@@ -196,6 +196,7 @@ export class ExecutionFixture implements ExecutionService {
     const { snapshot, request, settled } = entry;
     const input = finishRecord(finish);
     if (settled) {
+      if (!this.canRead(request.actor, snapshot.start)) throw Error('Inspection denied');
       if (!isDeepStrictEqual(settled, input)) throw Error('Conflicting finish');
       return structuredClone(snapshot);
     }

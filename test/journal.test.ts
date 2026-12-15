@@ -41,6 +41,8 @@ test('five of ten units settle once even after repeated late evidence and confli
   service.allowRead('auditor', 'Orders', request, true);
   service.allowRead(request.actor, 'Orders', request, false);
   assert.throws(() => service.inspect(request.actor, request));
+  assert.throws(() => service.finish(handle, failure));
+  assert.deepEqual(service.policy.balance('orders', 'root'), root);
   assert.equal((await admit(service, request)).kind, 'denied');
   assert.deepEqual(service.inspect('auditor', request), repeated);
 });
