@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { parseUnique } from '../json.ts';
 import type { Projection } from './context.ts';
 import { validText } from './terms.ts';
 
@@ -52,19 +53,10 @@ export type Response = z.infer<typeof response>;
 
 function invalid(): never { throw Error('Invalid execution message'); }
 
-// JSON.parse silently overwrites duplicate members. Count name delimiters
-// outside strings and compare with the number of surviving object fields.
 function decode<T>(raw: string, schema: z.ZodType<T>): T {
   try {
-    let fields = 0;
-    const value = JSON.parse(raw, (_key, item) => {
-      if (item && typeof item === 'object' && !Array.isArray(item)) fields += Object.keys(item).length;
-      return item;
-    });
-    for (const [token] of raw.matchAll(/"(?:[^"\\]|\\.)*"|:/g)) if (token === ':') fields--;
-    if (fields === 0) return schema.parse(value);
-  } catch { /* Never include private input in diagnostics. */ }
-  return invalid();
+    return schema.parse(parseUnique(raw));
+  } catch { return invalid(); }
 }
 
 export function parseDecision(raw: string): Decision {

@@ -1,0 +1,71 @@
+import { readPublication, type Publication, type Source, type Verify } from '../src/dispatch/publication.ts';
+
+export function source(): Source {
+  const event = { apiVersion: 'iac.chthonios.org/v1', kind: 'Event' };
+  const statement = { apiVersion: 'context.chthonios.org/v1', kind: 'Statement' };
+  const mapping = { apiVersion: 'context.chthonios.org/v1', kind: 'Mapping' };
+  return {
+    context: 'orders', source: 'urn:chthonios:orders',
+    catalogue: [
+      ...[event, statement, mapping].map(pair => ({ ...pair, namespaced: true })),
+      { apiVersion: 'iac.chthonios.org/v1', kind: 'Namespace', namespaced: false },
+    ],
+    native: ['org.chthonios.iac.v1.Event', 'org.chthonios.context.v1.Statement',
+      'org.chthonios.context.v1.Mapping', 'org.chthonios.iac.v1.Namespace'],
+    workflows: { 'org.chthonios.context.evidence.review': [event, statement, mapping] },
+  };
+}
+
+export function sample(): { rawHeaders: string[]; body: Buffer; verify: Verify } {
+  return {
+    verify: credential => credential === 'Bearer synthetic' ? [source()] : undefined,
+    rawHeaders: [
+      'Authorization', 'Bearer synthetic',
+      'Content-Type', 'application/json',
+      'ce-specversion', '1.0',
+      'ce-source', 'urn:chthonios:orders',
+      'ce-id', '7f45dd62-6854-4c4a-9247-79df9894bc91',
+      'ce-type', 'org.chthonios.iac.v1.Event',
+      'ce-verb', 'create',
+      'ce-cid', '43df9687-aca3-4c1a-b699-4a49ba74dc34',
+      'x-chth-correlation-id', '43df9687-aca3-4c1a-b699-4a49ba74dc34',
+      'x-chth-iac-event-id', '7f45dd62-6854-4c4a-9247-79df9894bc91',
+      'x-chth-iac-event-timestamp', '1797379200000',
+      'x-chth-iac-event-api-version', 'iac.chthonios.org/v1',
+      'x-chth-iac-event-kind', 'Event',
+      'x-chth-iac-event-namespace', 'orders',
+      'x-chth-iac-event-name', 'ingest-completed-7fa291',
+      'x-chth-iac-event-verb', 'create',
+    ],
+    body: Buffer.from(JSON.stringify({
+      apiVersion: 'iac.chthonios.org/v1',
+      kind: 'Event',
+      metadata: {
+        namespace: 'orders',
+        name: 'ingest-completed-7fa291',
+        annotations: {
+          'iac.chthonios.org/parent-resource': 'prov.chthonios.org/v1/orders/Entity/corpus',
+          'iac.chthonios.org/revision': '1',
+          'context.chthonios.org/protocol': '1',
+          'context.chthonios.org/process': 'ingest',
+          'context.chthonios.org/transition': 'completed',
+          'context.chthonios.org/workflow': 'ingest-7fa291'
+        }
+      },
+      spec: {
+        type: 'Normal',
+        reason: 'IngestCompleted',
+        action: 'ingest',
+        reporter: 'chthonios-context-agents',
+        time: 1797379200000,
+        note: 'Completed ingestion of the Orders corpus.',
+        context: { statementsCreated: 1247 }
+      }
+    })),
+  };
+}
+
+export function publication(): Publication {
+  const { rawHeaders, body, verify } = sample();
+  return readPublication(rawHeaders, body, verify);
+}
