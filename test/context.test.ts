@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { admit } from '../src/execution/admission.ts';
-import { contextOps } from '../src/execution/context.ts';
+import { contextOps, type Reader } from '../src/execution/context.ts';
 import { selectModel } from '../src/execution/selection.ts';
 import type { Terms } from '../src/execution/terms.ts';
 import { scenario, started } from './execution-fixture.ts';
@@ -59,6 +59,7 @@ test('trigger and initial references resolve only once, before handoff', async (
 test('withdrawal during setup blocks the actual read', async () => {
   const { service, handle, suspend, mapping7, request } = await started();
   const ops = contextOps(service, new AbortController().signal, {
+    revision: service.revision,
     async read(query, signal, dispatch) {
       if (query.purpose === 'read') await suspend();
       return service.read(query, signal, dispatch);
@@ -72,6 +73,7 @@ test('withdrawal during setup blocks the actual read', async () => {
 test('bounded reads reject a substituted revision and oversized context before delivery', async () => {
   const { service, handle, request, mapping7 } = await started();
   const ops = contextOps(service, new AbortController().signal, {
+    revision: service.revision,
     async read(query, signal, dispatch) {
       const data = await service.read(query, signal, dispatch);
       return query.purpose === 'read' ? { ...data, ref: { ...data.ref, revision: '8' } } : data;
@@ -155,4 +157,24 @@ test('a fixed reasoning setting requires exact membership in a valid catalogue a
     const catalogue = policy.catalogue.map(c => ({ ...c, reasoning: malformed as readonly string[] }));
     assert.equal(selectModel({ ...policy, catalogue }, context, 7, 0).kind, 'constraint');
   }
+});
+
+test('a commission cannot authorise an unpinned reader', async () => {
+  const { service, request } = await scenario({ terms: { readerRevision: '' } });
+  assert.equal((await admit(service, request)).kind, 'denied');
+});
+
+test('reader revision is rechecked at the actual mapping read', async () => {
+  const { service, handle, request, mapping7 } = await started();
+  const reader = {
+    revision: 'reader-r1',
+    async read(query, signal, dispatch) {
+      if (query.purpose === 'read') reader.revision = 'reader-r2';
+      return service.read(query, signal, dispatch);
+    },
+  } satisfies Reader;
+  const ops = contextOps(service, new AbortController().signal, reader);
+  await ops.assemble(handle);
+  await assert.rejects(ops.readInput(handle, 'readMapping', mapping7));
+  assert.equal(service.inspect(request.actor, request).actions.some(a => a.kind === 'read'), false);
 });

@@ -62,7 +62,10 @@ test('racing Ledger clients share one supervised attempt, measured calls, findin
   assert.equal(reporter, 'agent-server');
   assert.equal(charged, 6);
   assert.ok(record.actions.some(a => a.kind === 'loadSkill'));
-  assert.ok(record.actions.some(a => a.kind === 'read'));
+  const mapping = record.actions.find(a => a.kind === 'read');
+  assert.equal(mapping?.tool, 'readMapping');
+  assert.equal(mapping.toolRevision, 'reader-r1');
+  assert.equal(mapping.resource?.revision, '7');
   const calls = record.actions.filter(a => a.kind === 'model');
   assert.equal(calls[0]?.requested?.model, 'standard');
   assert.equal(calls[0]?.requested?.reasoning, 'low');
@@ -185,6 +188,7 @@ test('real deadline stops a non-cooperating initial reader even with a frozen se
   const fixture = await scenario({ terms: { deadline: 30 } });
   let signal: AbortSignal | undefined;
   const record = finished(await setup(fixture, [], { reader: {
+    revision: fixture.service.revision,
     read: (_, abort, dispatch) => dispatch(() => {
       signal = abort;
       return new Promise(() => {});
@@ -193,6 +197,8 @@ test('real deadline stops a non-cooperating initial reader even with a frozen se
   assert.equal(signal?.aborted, true);
   assert.equal(record.finish?.status, 'failed');
   assert.equal(record.finish.failure, 'deadline');
+  assert.equal(fixture.service.policy.now(), record.start.startedAt);
+  assert.ok(record.finish.elapsed >= 30);
   assert.equal(record.actions[0]?.pending, false);
 });
 
@@ -238,7 +244,7 @@ test('same Secretariat, independent simultaneous grants, mapping names, historie
       const first = ledger(orders);
       const second = ledger(procurement);
       const a = setup(orders, [first.read, first.answer], {
-        reader: { async read(query, signal, dispatch) {
+        reader: { revision: service.revision, async read(query, signal, dispatch) {
           if (query.purpose !== 'read') return service.read(query, signal, dispatch);
           const data = timing === 'after' ? await service.read(query, signal, dispatch) : undefined;
           ready.resolve();
@@ -247,7 +253,7 @@ test('same Secretariat, independent simultaneous grants, mapping names, historie
         } },
       });
       const b = setup(procurement, [second.read, second.answer], {
-        reader: { async read(query, signal, dispatch) {
+        reader: { revision: service.revision, async read(query, signal, dispatch) {
           if (query.purpose === 'read') {
             await ready.promise;
             service.identity.withdraw('root');
@@ -466,7 +472,7 @@ test('an oversized read reply is acquired by the parent but never delivered to t
   const { service, mapping7 } = fixture;
   const { read, answer } = ledger(fixture);
   const { run, standard } = setup(fixture, [read, answer], {
-    reader: { async read(query, signal, dispatch) {
+    reader: { revision: service.revision, async read(query, signal, dispatch) {
       const data = await service.read(query, signal, dispatch);
       return query.purpose === 'read' ? { ...data, text: 'x'.repeat(3200) } : data;
     } },
@@ -512,4 +518,105 @@ test('worker handoff requires a valid follow-up request for initial material, sk
     assert.equal(failedRecord.finish.failure, failure);
     assert.deepEqual(failedRecord.actions.filter(a => a.resource).map(a => a.delivered), [undefined, undefined]);
   }
+});
+
+for (const status of ['succeeded', 'failed'] as const) {
+  test('a pre-commit error reconciles the same ' + status + ' finish without relaunch', async () => {
+    const fixture = await scenario({ terms: { cap: 5 } });
+    const { service, request } = fixture;
+    const { read, answer } = ledger(fixture);
+    const finish = service.finish.bind(service);
+    const proposals: unknown[] = [];
+    service.finish = (handle, input) => {
+      proposals.push(structuredClone(input));
+      if (proposals.length === 1) throw Error('Pre-commit failure');
+      return finish(handle, input);
+    };
+    let launches = 0;
+    const { run, standard } = setup(fixture, [read, answer], {
+      launcher() {
+        launches++;
+        if (status === 'failed') throw Error('Launch failed');
+        return launchWorker();
+      },
+    });
+    const record = finished(await run());
+    assert.equal(record.status, status);
+    if (record.finish?.status === 'failed') assert.equal(record.finish.failure, 'launch');
+    assert.equal(proposals.length, 2);
+    assert.deepEqual(proposals[0], proposals[1]);
+    assert.equal(launches, 1);
+    assert.equal(standard.doGenerateCalls.length, status === 'succeeded' ? 2 : 0);
+    assert.equal(service.policy.balance('orders', 'root')?.held, 0);
+    assert.equal(service.policy.balance('orders', 'root')?.spent, status === 'succeeded' ? 4 : 0);
+    const retry = { ...request, attempt: 'retry' };
+    service.allowRead(request.actor, 'Orders', retry, true);
+    assert.equal(finished(await setup({ service, request: retry }, [read, answer]).run()).status, 'succeeded');
+  });
+}
+
+test('a persistent settlement error is bounded and keeps the reservation', async () => {
+  const fixture = await scenario();
+  const { service } = fixture;
+  let proposals = 0;
+  service.finish = () => { proposals++; throw Error('Unavailable'); };
+  const result = await setup(fixture, [], { launcher() { throw Error('Launch failed'); } }).run();
+  assert.equal(result.kind, 'existing');
+  assert.equal(result.snapshot.status, 'running');
+  assert.equal(proposals, 2);
+  assert.equal(service.policy.balance('orders', 'root')?.held, 7);
+});
+
+test('cancellation before settlement reconciliation prevents successful delivery', async () => {
+  const fixture = await scenario();
+  const { service } = fixture;
+  const { read, answer } = ledger(fixture);
+  const controller = new AbortController();
+  const finish = service.finish.bind(service);
+  service.finish = () => {
+    service.finish = finish;
+    controller.abort();
+    throw Error('Pre-commit failure');
+  };
+  const record = finished(await setup(fixture, [read, answer]).run(controller.signal));
+  assert.equal(record.finish?.status, 'failed');
+  assert.equal(record.finish.failure, 'cancelled');
+  assert.equal(record.finish.charged, 4);
+});
+
+test('an unapproved reader revision cannot receive initial or requested inputs', async () => {
+  const { mapping7 } = await scenario();
+  const fixture = await scenario({ terms: { initial: [mapping7] } });
+  const { service } = fixture;
+  const { read, answer } = ledger(fixture);
+  let reads = 0;
+  const record = finished(await setup(fixture, [read, answer], {
+    reader: {
+      revision: 'reader-r2',
+      async read(query, signal, dispatch) {
+        reads++;
+        return service.read(query, signal, dispatch);
+      },
+    },
+  }).run());
+  assert.equal(record.status, 'failed');
+  assert.equal(reads, 0);
+  assert.equal(record.actions.length, 0);
+});
+
+test('settlement after a pre-commit error neither requires nor grants result access', async () => {
+  const fixture = await scenario();
+  const { service, request } = fixture;
+  const { read, answer } = ledger(fixture);
+  const finish = service.finish.bind(service);
+  service.finish = () => {
+    service.finish = finish;
+    service.allowRead(request.actor, 'Orders', request, false);
+    throw Error('Pre-commit failure');
+  };
+  const result = await setup(fixture, [read, answer]).run();
+  assert.equal(result.kind, 'denied');
+  assert.equal(service.policy.balance('orders', 'root')?.held, 0);
+  service.allowRead(request.actor, 'Orders', request, true);
+  assert.equal(service.inspect(request.actor, request).status, 'succeeded');
 });

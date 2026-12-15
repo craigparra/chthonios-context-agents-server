@@ -3,7 +3,7 @@ import test from 'node:test';
 import { registry, type Change } from '../src/identity.ts';
 import { admit } from '../src/execution/admission.ts';
 import { guard } from '../src/execution/guard.ts';
-import { started } from './execution-fixture.ts';
+import { panels, started } from './execution-fixture.ts';
 
 const success = { status: 'succeeded', reporter: 'agent-server', result: { answer: 'yes', evidence: [] } } as const;
 const read = { kind: 'read', maximum: 3, tool: 'readMapping' } as const;
@@ -43,6 +43,12 @@ const interruptions: Record<string, (run: Running) => void | Promise<void>> = {
       commission: 'C1', mandate: 'root', ref: 'outcome', status: 'completed',
     });
     service.identity.withdraw('outcome');
+  },
+  cancellation({ service, request }) {
+    service.identity.recordOutcome('orders', {
+      actor: 'Orders', programme: 'Orders', target: request.appointment, ref: 'cancel', status: 'cancelled',
+    });
+    service.identity.withdraw('cancel');
   },
   deadline({ service, terms }) {
     service.policy.setTime(terms.deadline);
@@ -216,4 +222,26 @@ test('queued action keeps the initial cap and mapping revision through adapter f
   assert.equal(record.actions[0]!.resource!.revision, '7');
   assert.equal(record.actions[0]!.cost, 0);
   assert.equal(record.finish!.charged, 0);
+});
+
+test('a standing commission outcome blocks Orders reads and admission while Procurement continues', async () => {
+  const { service, orders, procurement } = await panels();
+  const left = await admit(service, orders.request);
+  const right = await admit(service, procurement.request);
+  assert.equal(left.kind, 'created');
+  assert.equal(right.kind, 'created');
+  const { context, appointment, commission } = orders.request;
+  service.identity.recordOutcome(context, {
+    actor: 'Orders', programme: 'Orders', target: appointment, commission, mandate: 'root',
+    ref: 'orders-complete', status: 'completed',
+  });
+  assert.throws(() => service.begin(left.handle, { ...read, resource: orders.mapping7 }));
+  assert.equal(service.finish(left.handle, success).status, 'failed');
+  assert.equal((await admit(service, { ...orders.request, attempt: 'second' })).kind, 'denied');
+
+  const ticket = service.begin(right.handle, { ...read, resource: procurement.mapping7 });
+  service.complete(ticket, { cost: 1 });
+  assert.equal(service.finish(right.handle, success).status, 'succeeded');
+  service.identity.withdraw('orders-complete');
+  assert.equal((await admit(service, { ...orders.request, attempt: 'third' })).kind, 'created');
 });

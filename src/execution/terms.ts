@@ -30,6 +30,7 @@ export type Limits = Readonly<{
 
 export type Terms = Limits & Readonly<{
   revision: string;
+  readerRevision: string;
   task: string;
   result: 'finding-with-evidence';
   inputs: readonly ResourceRef[];
@@ -55,8 +56,8 @@ export function validTerms(
     .every(n => Number.isSafeInteger(n) && n > 0) &&
     Number.isSafeInteger(cap) && cap >= 0 && cap <= issued.budget &&
     deadline > now && deadline <= issued.term &&
-    validText(terms.task) && validText(terms.revision) && terms.result === 'finding-with-evidence' &&
-    list(terms.models) && Array.isArray(terms.inputs) && Array.isArray(terms.initial) &&
+    validText(terms.task) && validText(terms.revision) && validText(terms.readerRevision) &&
+    terms.result === 'finding-with-evidence' && list(terms.models) && Array.isArray(terms.inputs) && Array.isArray(terms.initial) &&
     terms.inputs.every(ref => pinned(ref) && issued.inputs.includes(resourceKey(ref))) &&
     [...terms.initial, ...(terms.trigger === undefined ? [] : [terms.trigger])].every(ref =>
       pinned(ref) && terms.inputs.some(input => resourceKey(input) === resourceKey(ref))) &&

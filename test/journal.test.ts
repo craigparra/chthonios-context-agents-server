@@ -140,8 +140,12 @@ test('success preserves a detached result, performer and unknown cost after deli
 
 test('the journal keeps supplied prompts and unexpected adapter fields out of stored actions', async () => {
   const { service, handle } = await started();
-  const supplied = { ...turn, prompt: 'private', requested: { model: 'standard', secret: 'private' } };
+  const selected = { model: 'standard', provider: 'scripted', location: 'AU', revision: 'class-r2', secret: 'private' };
+  const supplied = { ...turn, selected, prompt: 'private', requested: { model: 'standard', secret: 'private' } };
   const ticket = service.begin(handle, supplied);
   service.complete(ticket, { cost: 0, reported: supplied.requested });
-  assert.equal(JSON.stringify(service.finish(handle, failure)).includes('private'), false);
+  const record = service.finish(handle, failure);
+  assert.equal(record.actions[0]?.selected?.location, 'AU');
+  assert.equal(record.actions[0]?.selected?.revision, 'class-r2');
+  assert.equal(JSON.stringify(record).includes('private'), false);
 });

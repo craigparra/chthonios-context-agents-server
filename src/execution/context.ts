@@ -11,6 +11,7 @@ export type Content = {
 };
 export type Material = Content & { purpose: Purpose; bytes: number; digest: string };
 export interface Reader {
+  readonly revision: string;
   read(query: ReadQuery, signal: AbortSignal, dispatch: DispatchEffect): Promise<Content>;
 }
 
@@ -57,9 +58,18 @@ export function contextOps(service: ContextService, supervisor: AbortSignal, rea
     const { purpose, ref, tool, limit } = query;
     const skill = purpose === 'describeSkill' || purpose === 'loadSkill';
     const kind = skill ? 'loadSkill' : purpose === 'read' ? 'read' : 'context';
-    const result = await deferred(handle, { kind, resource: ref, maximum: 0, tool, offered, reason: purpose },
+    const toolRevision = skill ? undefined : service.settings(handle).terms.readerRevision;
+    function checkReader() {
+      if (!skill && (!validText(toolRevision) || reader.revision !== toolRevision)) throw Error('Reader revision denied');
+    }
+    checkReader();
+    const result = await deferred(handle,
+      { kind, resource: ref, maximum: 0, tool, toolRevision, offered, reason: purpose },
       async (signal, dispatch) => {
-        const data = await reader.read(structuredClone(query), signal, dispatch);
+        const data = await reader.read(structuredClone(query), signal, effect => {
+          checkReader();
+          return dispatch(effect);
+        });
         if (resourceKey(data.ref) !== resourceKey(ref) || !validText(data.text) ||
             !['public', 'restricted'].includes(data.sensitivity) ||
             !Array.isArray(data.locations) || !data.locations.every(validText)) throw Error('Invalid material');

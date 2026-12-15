@@ -67,6 +67,7 @@ async function execute(
     return dispatch(effect);
   };
   const ops = contextOps(service, signal, {
+    get revision() { return reader.revision; },
     read(query, abort, dispatch) {
       const adapter = query.purpose === 'loadSkill' || query.purpose === 'describeSkill' ? skills : reader;
       return adapter.read(query, abort, atDispatch(dispatch));
@@ -193,14 +194,27 @@ export function executor(deps: Dependencies) {
     if (admission.kind !== 'created') return admission;
     const { handle, snapshot: { start } } = admission;
     let finishing = false;
+    let timeout: ReturnType<typeof deadline> | undefined;
     function settle(finish: Finish) {
-      // A lost acknowledgement cannot justify a second, conflicting proposal.
       finishing = true;
-      return service.finish(handle, finish).status;
+      try {
+        return service.finish(handle, finish).status;
+      } catch {
+        // Reconcile a lost acknowledgement before repeating this exact write once.
+        const status = service.status(handle);
+        if (status !== 'running') return status;
+        if (finish.status === 'succeeded') {
+          timeout?.check();
+          if (timeout?.signal.aborted || signal.aborted) {
+            service.invalidate({ context: start.context, grant: start.commission },
+              timeout?.signal.aborted ? 'deadline' : 'cancelled');
+          }
+        }
+        return service.finish(handle, finish).status;
+      }
     }
 
     let failure = 'setup';
-    let timeout: ReturnType<typeof deadline> | undefined;
     try {
       const authority = service.signal(handle);
       timeout = deadline(start, deps.now);

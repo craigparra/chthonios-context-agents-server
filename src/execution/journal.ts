@@ -7,10 +7,11 @@ export type Action = {
   kind: 'model' | 'read' | 'loadSkill' | 'select' | 'context';
   maximum: number;
   requested?: Settings;
-  selected?: Settings;
+  selected?: Settings & { location: string; revision: string };
   reason?: string;
   resource?: ResourceRef;
   tool?: string;
+  toolRevision?: string;
   offered?: readonly ResourceRef[];
 };
 export type Report = {
@@ -52,6 +53,8 @@ export interface Journal {
   begin(handle: Handle, action: Action): Ticket;
   complete(ticket: Ticket, report: Report): void;
   acknowledgeDelivery(handle: Handle): void;
+  // The original owner can reconcile a write without access to its result.
+  status(handle: Handle): Snapshot['status'];
   finish(handle: Handle, finish: Finish): Snapshot;
   inspect(actor: string, key: AttemptKey): Snapshot;
   appendMeasurement(ticket: Ticket, measurement: Measurement): void;
@@ -90,10 +93,11 @@ function reference({ context, apiVersion, namespace, kind, name, revision }: Res
 }
 
 export function actionRecord(action: Action, sequence: number): ActionRecord {
-  const { kind, maximum, requested, selected, reason, resource, tool, offered } = action;
+  const { kind, maximum, requested, selected, reason, resource, tool, toolRevision, offered } = action;
   return {
-    kind, maximum, requested: settings(requested), selected: settings(selected), reason,
-    resource: resource && reference(resource), tool, offered: offered?.map(reference),
+    kind, maximum, requested: settings(requested), reason,
+    selected: selected && { ...settings(selected), location: selected.location, revision: selected.revision },
+    resource: resource && reference(resource), tool, toolRevision, offered: offered?.map(reference),
     sequence, pending: true, cost: 'unknown', measurements: [],
   };
 }

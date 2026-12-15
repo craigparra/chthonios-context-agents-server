@@ -29,6 +29,7 @@ export async function scenario({
     kind: 'Skill', name: 'chth-ctx-research', revision: '1',
   };
   const terms: Terms = {
+    readerRevision: 'reader-r1',
     revision: 'ledger-r1', task: 'Does Ledger read the order number?', result: 'finding-with-evidence',
     inputs: [mapping7], initial: [], skills: [skill], models: ['standard', 'local'],
     attempts: 2, cap: 7, deadline: 10000, turns: 8, actions: 16,

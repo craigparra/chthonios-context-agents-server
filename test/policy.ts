@@ -116,11 +116,12 @@ export class TestPolicy implements Policy {
   // Check both cancellation of the appointment and outcomes of the exact commission.
   // A withdrawn cancellation can be restored after assignment.
   private *effectiveOutcomes(current: Appointment, commission?: string) {
-    const { context, id: target, request: { programme } } = current;
-    if (!programme) return;
+    const { context, id: target } = current;
     for (const work of commission ? [undefined, commission] : [undefined]) {
-      const mandate = work && this.commission(context, work)?.mandate;
-      const key = JSON.stringify([context, target, programme, work, mandate]);
+      const issued = work ? this.commission(context, work) : undefined;
+      const programme = work ? issued?.programme : current.request.programme;
+      if (!programme) continue;
+      const key = JSON.stringify([context, target, programme, work, issued?.mandate]);
       for (const ref of this.outcomes.get(key) ?? []) {
         const permit = this.checkOutcome({ action: 'outcome', context, target, current, actor: programme, ref });
         if (!permit || (!work && permit.evidence.outcome?.status !== 'cancelled')) continue;

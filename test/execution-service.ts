@@ -26,6 +26,7 @@ function scopeKey(scope: Scope) {
 }
 
 type Entry = {
+  monotonicStart: number;
   controller: AbortController;
   request: Run;
   snapshot: Snapshot;
@@ -36,6 +37,7 @@ type Entry = {
 const digest = (input: Finish) => createHash('sha256').update(JSON.stringify(input)).digest('hex');
 
 export class ExecutionFixture implements ContextService {
+  readonly revision = 'reader-r1';
   readonly identity = setup().service;
   readonly policy = this.identity.policy;
   private terms = new Map<string, Terms>();
@@ -246,6 +248,7 @@ export class ExecutionFixture implements ContextService {
         this.open.has(work(request)) || used !== prepared.used || used >= start.limits.attempts) return denied;
     const handle = Object.freeze({ owner: Symbol() });
     const entry: Entry = {
+      monotonicStart: performance.now(),
       request, controller: new AbortController(),
       snapshot: { invalidated: false, actions: [], start: { ...start, startedAt }, status: 'running' },
     };
@@ -262,6 +265,10 @@ export class ExecutionFixture implements ContextService {
     const entry = this.owners.get(handle);
     if (!entry) throw Error('Invalid owner');
     return entry;
+  }
+
+  status(handle: Handle) {
+    return this.owner(handle).snapshot.status;
   }
 
   confirmLoss(handle: Handle) {
@@ -361,7 +368,7 @@ export class ExecutionFixture implements ContextService {
     const charges = totals(actions);
     const record = {
       ...input, ...charges, released: start.reserved - charges.charged,
-      performer: start.performer, elapsed: this.policy.now() - start.startedAt,
+      performer: start.performer, elapsed: performance.now() - entry.monotonicStart,
     };
     this.policy.settle(start.context, start.chain, start.attempt, start.reserved, charges.charged);
     snapshot.finish = record;

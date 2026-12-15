@@ -8,7 +8,7 @@ The internal operation in [execute.ts](../src/execution/execute.ts) runs one att
 | `existing` | The authorised caller receives the recorded snapshot. Running and unresolved starts retain their holds. |
 | `finished` | The new attempt has settled. Check `snapshot.finish.status` before using its result. |
 
-A retry with the same ID retrieves the same attempt. An intentional retry requires a new ID, authority, budget and a remaining attempt. A launch failure consumes the start. Only one attempt may be open for a commission. Independent commissions can run concurrently for one standing appointment.
+A retry with the same ID retrieves the same attempt. An intentional retry requires a new ID, authority, budget and a remaining attempt. A launch failure consumes the start. Only one attempt may be open for a commission. Independent commissions can run concurrently for one standing appointment. A terminal outcome stops the matching commission and blocks fresh starts for it. Other commissions continue.
 
 ## Run Ledger offline
 
@@ -54,14 +54,18 @@ The example needs no credentials, network access or live model. The service is a
 
 The service atomically claims the start and reserves the cap against the commission and each ancestor. The parent uses the handle's remaining balance for model selection. Model charges are bounded at dispatch. Every protected action, including a free context read or a recorded selection, consumes one action. Only actual generation calls consume turns. Unknown costs retain their maximum charge. Late measurements append evidence without changing settlement.
 
-The injected clock and absolute deadline use milliseconds in the service's time domain. A separate elapsed-time timer bounds the attempt even if the clock stalls. The parent checks authority at actual dispatch, before sending protected data to the child and before committing success. A withdrawal remains effective for that attempt even if immediately restored. Cancellation can withhold an in-flight response but cannot recall a request already sent.
+The injected clock and absolute deadline use milliseconds in the service's time domain. A separate elapsed-time timer bounds the attempt even if the clock stalls. The service measures `finish.elapsed` in monotonic milliseconds from admission. The parent checks authority at actual dispatch, before sending protected data to the child and before committing success. A withdrawal remains effective for that attempt even if immediately restored. Cancellation can withhold an in-flight response but cannot recall a request already sent.
 
-Inject a controlled `reader` for persona and input access and optionally `skills` for descriptions and guidance. Both default to the service when neither is supplied. Each calls the supplied dispatch function synchronously at the actual read. The model adapter dispatches at provider invocation. The parent counts the full UTF-8 prompt, including the decision contract and validated history. Newly restricted material can force a model change before the next generation. Fixed trial settings remain binding. Only delivered input revisions qualify as evidence.
+Inject a controlled `reader` for persona and input access and optionally `skills` for descriptions and guidance. Both default to the service when neither is supplied. Each reader calls the supplied dispatch function synchronously at the actual read. The commission pins the persona and input reader through `terms.readerRevision`. The parent checks the adapter’s `revision` before calling it and at dispatch. The journal records `toolRevision` separately from the material’s revision.
+
+The model adapter dispatches at provider invocation. The parent counts the full UTF-8 prompt, including the decision contract and validated history. The selected settings record the processing location and selection policy revision. Newly restricted material can force a model change before the next generation. Fixed trial settings remain binding. Only delivered input revisions qualify as evidence.
 
 The journal records a validated parent read as `acquired`. The next valid turn request confirms that the worker received its initial context or the preceding resource reply. Only then does the journal record `delivered`. A failed launch, oversized reply or lost connection can leave acquisition on record without confirmed delivery.
 
 ## Process and recovery boundaries
 
 The default launcher forks a fixed trusted worker with an empty environment and private IPC. It validates one sequenced request at a time. Skills and resources supply data. The parent retains model connections, service access and authority checks. Process separation limits failures and requires trusted worker code. The injectable launcher supports fault testing.
+
+If a finish write throws, the original owner checks the recorded status using its handle. If the attempt is still running, the owner repeats the identical finish proposal once. No worker or action runs again. An open attempt keeps its reservation. Reading the result still requires inspection rights.
 
 An observed child failure ends the attempt and the supervisor reaps the child. If the supervising client disappears without establishing the outcome, the service keeps the start unresolved and the reservation held. A replacement client with inspection rights can read that record. It cannot release the hold, relaunch the worker or start another attempt for that commission. The fixture demonstrates replacement clients sharing one service in memory. Recovery after service loss and resolution of abandoned starts remain outside this implementation.
