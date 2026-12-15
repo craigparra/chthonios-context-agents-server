@@ -59,6 +59,7 @@ export class TestPolicy implements Policy {
   }
 
   setTime(time: number) {
+    if (!Number.isFinite(time)) throw Error('Expected a finite clock value');
     if (time === this.time) return;
     this.time = time;
     for (const context of this.versions.keys()) this.advance(context);
@@ -75,6 +76,9 @@ export class TestPolicy implements Policy {
   }
 
   approve(grant: Grant, authority: string, reason: string, expiresAt?: number) {
+    if (expiresAt !== undefined && !Number.isFinite(expiresAt)) {
+      throw Error('Expected a finite expiry');
+    }
     const id = decisionId(grant);
     const key = JSON.stringify([grant.context, id]);
     if (this.facts.has(key)) throw Error('Decision is immutable');

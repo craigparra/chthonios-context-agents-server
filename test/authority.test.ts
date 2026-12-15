@@ -152,3 +152,35 @@ test('a panel lifecycle grant cannot suspend or retire a standing officer', asyn
   }
   assert.deepEqual(await worker().read(standing.id), standing);
 });
+
+test('nonfinite clock values cannot revive an expired start grant', async () => {
+  const { service, worker } = setup();
+  const { id, principal } = await worker().appoint(request);
+  service.approveStart('orders', id, principal, 'C1', 1);
+  const client = worker(principal);
+  assert.equal(await client.eligible(id, principal, 'C1'), true);
+  service.policy.setTime(1);
+  assert.equal(await client.eligible(id, principal, 'C1'), false);
+
+  const version = service.policy.version('orders');
+  for (const time of [NaN, Infinity, -Infinity]) {
+    assert.throws(() => service.policy.setTime(time), /finite clock/i);
+    assert.equal(await client.eligible(id, principal, 'C1'), false);
+    assert.equal(service.policy.version('orders'), version);
+  }
+});
+
+test('nonfinite expiry cannot register a start grant', async () => {
+  const { service, worker } = setup();
+  const { id, principal } = await worker().appoint(request);
+  const client = worker(principal);
+  const version = service.policy.version('orders');
+  for (const expiry of [NaN, Infinity, -Infinity]) {
+    assert.throws(() => service.approveStart('orders', id, principal, 'C1', expiry), /finite expiry/i);
+    assert.equal(await client.eligible(id, principal, 'C1'), false);
+    assert.equal(service.policy.version('orders'), version);
+  }
+
+  service.approveStart('orders', id, principal, 'C1', 1);
+  assert.equal(await client.eligible(id, principal, 'C1'), true);
+});
