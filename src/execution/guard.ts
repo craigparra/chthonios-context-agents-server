@@ -11,11 +11,12 @@ export function guard(service: ExecutionService, supervisor: AbortSignal) {
 
   // Adapters with asynchronous setup must call dispatch at the actual read or send.
   async function deferred<T>(
-    handle: Handle, action: Action,
+    handle: Handle, requested: Action,
     prepare: (signal: AbortSignal, dispatch: DispatchEffect) => Promise<T>,
     report?: (value: T) => Report,
   ): Promise<T> {
     check(handle);
+    const action = structuredClone(requested);
     const signal = AbortSignal.any([supervisor, service.signal(handle)]);
     let closed = false;
     let ticket: Ticket | undefined;

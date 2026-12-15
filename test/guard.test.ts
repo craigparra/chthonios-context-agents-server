@@ -197,3 +197,23 @@ test('a synchronous adapter failure during cancellation closes its ticket', asyn
   assert.equal(record.actions[0]!.pending, false);
   await new Promise<void>(resolve => setImmediate(resolve));
 });
+
+test('queued action keeps the initial cap and mapping revision through adapter failure', async () => {
+  const { service, handle, mapping7 } = await started();
+  const { deferred } = guard(service, new AbortController().signal);
+  const queue = Promise.withResolvers<void>();
+  const action = { ...read, maximum: 0, resource: { ...mapping7 } };
+  const result = deferred(handle, action, async (_, dispatch) => {
+    await queue.promise;
+    return dispatch(() => { throw Error('adapter failure'); });
+  });
+  action.maximum = 3;
+  action.resource.revision = '8';
+  queue.resolve();
+  await assert.rejects(result, /adapter failure/);
+  const record = service.finish(handle, { status: 'failed', reporter: 'agent-server', failure: 'adapter' });
+  assert.equal(record.actions[0]!.maximum, 0);
+  assert.equal(record.actions[0]!.resource!.revision, '7');
+  assert.equal(record.actions[0]!.cost, 0);
+  assert.equal(record.finish!.charged, 0);
+});
