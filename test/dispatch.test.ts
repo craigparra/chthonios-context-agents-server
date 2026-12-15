@@ -347,3 +347,53 @@ test('shutdown during Fastify startup closes even a late bind', async () => {
   await Promise.all([stopping, assert.rejects(started)]);
   assert.equal(server.app.server.listening, false);
 });
+
+test('throwing watch and timer cleanup still closes the listener and drains work before reporting both errors', async t => {
+  const { store } = await observationFixture();
+  const { options } = setup(store);
+  const barrier = holdCommit(store);
+  const watchError = Error('unsubscribe failed');
+  const timerError = Error('timer cleanup failed');
+  let unwatched = 0;
+  let cancelled = 0;
+  options.source = {
+    load: context => store.load(context),
+    watch: () => () => { unwatched++; throw watchError; },
+  };
+  options.clock.every = () => () => { cancelled++; throw timerError; };
+  const server = dispatchServer(options);
+  t.after(() => {
+    barrier.release();
+    if (server.app.server.listening) server.app.server.close();
+  });
+  assert.equal(await post(await server.start()), 202);
+  await duringDispatch(server, barrier.reached);
+  const closing = server.close();
+  const result = closing.catch(error => error);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual([unwatched, cancelled], [1, 1]);
+  assert.equal(await Promise.race([result, Promise.resolve('pending')]), 'pending');
+  barrier.release();
+  const error = await result;
+  assert.equal(server.app.server.listening, false);
+  assert.equal(store.observations.length, 1);
+  assert.ok(error instanceof AggregateError);
+  assert.deepEqual(error.errors, [watchError, timerError]);
+  await assert.rejects(server.close(), e => e === error);
+  assert.deepEqual([unwatched, cancelled], [1, 1]);
+});
+
+test('failed startup preserves the startup error alongside a shutdown failure', async () => {
+  const { store } = await observationFixture();
+  const { options } = setup(store);
+  const startup = Error('startup failed');
+  const cleanup = Error('timer cleanup failed');
+  options.clock.every = () => () => { throw cleanup; };
+  const server = dispatchServer(options);
+  server.app.addHook('onReady', async () => { throw startup; });
+  const error = await server.start().catch(reason => reason);
+  assert.equal(server.app.server.listening, false);
+  assert.ok(error instanceof AggregateError);
+  assert.deepEqual(error.errors, [startup, cleanup]);
+  await assert.rejects(server.close(), e => e === cleanup);
+});

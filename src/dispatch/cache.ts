@@ -110,8 +110,12 @@ export function routeCache(source: ConfigSource, contexts: readonly string[], li
         delete slot.queued;
       }
       slots.clear();
-      unwatch?.();
-      cancel?.();
+      const errors: unknown[] = [];
+      for (const release of [unwatch, cancel]) {
+        try { release?.(); } catch (error) { errors.push(error); }
+      }
+      if (errors.length === 1) throw errors[0];
+      if (errors.length) throw new AggregateError(errors, 'Route cache cleanup failed');
     },
   };
 }

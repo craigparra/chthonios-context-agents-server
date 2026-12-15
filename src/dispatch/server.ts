@@ -49,7 +49,11 @@ export function dispatchServer(options: Options): {
       if (shutdown) throw Error('Dispatch server closed');
       return url;
     } catch (error) {
-      await close();
+      try {
+        await close();
+      } catch (cleanup) {
+        throw new AggregateError([error, cleanup], 'Dispatch server startup and cleanup failed');
+      }
       throw error;
     }
   }
@@ -59,12 +63,18 @@ export function dispatchServer(options: Options): {
     return startup ??= open();
   }
 
-  async function stop() {
-    const drained = sink.close();
-    cache.close();
+  async function stopListener() {
     // Fastify can still bind after close if a listen is in progress.
     await listening?.catch(() => {});
-    await Promise.all([app.close(), drained]);
+    await app.close();
+  }
+
+  async function stop() {
+    const steps = [sink.close, cache.close, stopListener];
+    const results = await Promise.allSettled(steps.map(async release => release()));
+    const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+    if (errors.length === 1) throw errors[0];
+    if (errors.length) throw new AggregateError(errors, 'Dispatch server cleanup failed');
   }
 
   function close() {
