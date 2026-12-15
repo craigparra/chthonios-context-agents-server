@@ -1,3 +1,4 @@
+import type { Configuration } from '../src/dispatch/subscriptions.ts';
 import { readPublication, type Publication, type Source, type Verify } from '../src/dispatch/publication.ts';
 
 export function source(): Source {
@@ -68,4 +69,47 @@ export function sample(): { rawHeaders: string[]; body: Buffer; verify: Verify }
 export function publication(): Publication {
   const { rawHeaders, body, verify } = sample();
   return readPublication(rawHeaders, body, verify);
+}
+
+export function configuration(): Configuration {
+  const labels = { role: 'evidence-analyst', status: 'active' };
+  const subscription: Configuration['subscriptions'][number] = {
+    revision: 'sub-r1',
+    resource: {
+      apiVersion: 'agent.chthonios.org/v1', kind: 'AgentSubscription',
+      metadata: { namespace: 'agent-system', name: 'observe-ingest-completion', labels: { ...labels } },
+      spec: {
+        match: {
+          apiVersion: 'iac.chthonios.org/v1', kind: 'Event', verbs: ['create'],
+          annotations: {
+            'context.chthonios.org/protocol': '1',
+            'context.chthonios.org/process': 'ingest',
+            'context.chthonios.org/transition': 'completed',
+          },
+        },
+        response: { type: 'observe' },
+      },
+    },
+  };
+  return {
+    context: 'orders', revision: 1, sources: [source()],
+    classes: [{
+      revision: 'analyst-r1', namespace: 'agent-system', lifetime: 'standing',
+      subscriptionSelector: { matchLabels: labels },
+    }],
+    subscriptions: [subscription],
+    approvals: [{
+      context: 'orders', classRevision: 'analyst-r1', level: 'configuration',
+      subscription: structuredClone(subscription),
+    }],
+    appointments: [{
+      context: 'orders', id: 'analyst', currentRevision: 'analyst-r1', state: 'active', generation: 1,
+    }],
+    bindings: [{
+      context: 'orders', id: 'binding', revision: 'binding-r1', appointment: 'analyst', generation: 1,
+      classRevision: 'analyst-r1', programme: 'Orders', mandate: 'orders-mandate',
+      subject: { apiVersion: 'prov.chthonios.org/v1', namespace: 'orders', kind: 'Entity', name: 'corpus' },
+      response: 'observe', grant: 'observation-grant',
+    }],
+  };
 }
