@@ -19,6 +19,7 @@ export type Snapshot = Readonly<{
 }>;
 
 export interface Cache {
+  now(): number;
   start(): Promise<void>;
   refresh(context: string): Promise<void>;
   capture(context: string): Snapshot | 'missing' | 'expired';
@@ -95,6 +96,7 @@ export function routeCache(source: ConfigSource, contexts: readonly string[], li
       return startup;
     },
     refresh,
+    now: () => clock.now(),
     capture(context) {
       const snapshot = slots.get(context)?.current?.snapshot;
       if (!snapshot) return 'missing';
