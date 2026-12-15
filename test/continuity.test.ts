@@ -342,3 +342,26 @@ test('an outcome permit must still describe the assigned commission', async () =
   await assert.rejects(inconsistent.change(agent.id, retirement), /outcome/i);
   assert.equal((await worker().change(agent.id, retirement)).state, 'archived');
 });
+
+test('mutating a returned outcome permit leaves the next check and retirement intact', async () => {
+  const fixture = setup();
+  const { service, worker } = fixture;
+  const agent = await worker().appoint(analyst);
+  const { bound, issued } = await assign(fixture, agent, 'Ledger', 10);
+  const outcome = outcomeFor(bound, 'completed', issued.mandate);
+  service.recordOutcome(context, outcome);
+  const retirement = retire('retire-ledger');
+  service.approveChange(context, agent.id, retirement);
+  const query = {
+    action: 'outcome', actor: retirement.actor, context, target: agent.id, current: bound, ref: outcome.ref,
+  } as const;
+  const returned = service.policy.check(query);
+  assert.ok(returned?.evidence.outcome);
+  Object.assign(returned.evidence.outcome, { status: 'expired' });
+  assert.equal(returned.evidence.outcome.status, 'expired');
+  assert.equal(service.policy.check(query)?.evidence.outcome?.status, 'completed');
+
+  const archived = await worker().change(agent.id, retirement);
+  assert.equal(archived.state, 'archived');
+  assert.equal(archived.history.at(-1)?.closure?.outcome, outcome.ref);
+});

@@ -277,7 +277,10 @@ export class TestPolicy implements Policy {
     }
     // The approval being checked belongs to the recorded issuer. The permit
     // identifies the caller asking to rely on it for this retirement.
-    return { version: this.version(context), evidence: { ...fact.evidence, actor: query.actor } };
+    return {
+      version: this.version(context),
+      evidence: { ...structuredClone(fact.evidence), actor: query.actor },
+    };
   }
 
   check(query: Query): Permit | undefined {
