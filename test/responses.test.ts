@@ -274,3 +274,52 @@ test('a response grant has its own exclusive expiry even under a live mandate', 
   service.policy.setTime(10);
   assert.equal(await respond(store, observe), 'denied');
 });
+
+for (const order of ['old first', 'replacement first']) {
+  test(`a reused revision needs an unambiguous incarnation or trusted publication (${order})`, async () => {
+    const { store, observe } = await setup();
+    const { notice, subject } = observe;
+    const other = { ...subject, namespace: 'procurement' };
+    const old = { ...notice, graphHint: other };
+    const replacement = { ...notice, id: 'replacement-post', resourceId: 'second-incarnation' };
+    const proofs = [old, replacement];
+    if (order === 'replacement first') proofs.reverse();
+    for (const proof of proofs) store.trustRevision(proof, proof.graphHint!);
+    const delayed = { ...notice, resourceId: undefined, graphHint: undefined };
+    const send = (notice: Effect['notice']) => respond(store, { ...observe, notice });
+    assert.equal(await send(delayed), 'denied');
+    assert.equal(await send({ ...delayed, graphHint: subject }), 'denied');
+    assert.equal(await send(notice), 'denied');
+    assert.equal(await send(replacement), 'dispatched');
+    store.trustPublication(old, other, 'old');
+    store.trustPublication(replacement, subject, 'new');
+    assert.equal(await send(delayed), 'denied');
+    assert.equal(await send({ ...delayed, id: 'replacement-post' }), 'dispatched');
+    assert.equal(store.observations.length, 2);
+  });
+
+  test(`conflicting publication proofs cannot replace each other (${order})`, async () => {
+    const { store, observe } = await setup();
+    const { notice, subject } = observe;
+    store.trustRevision(notice, subject);
+    const occurrences = ['old', 'new'];
+    if (order === 'replacement first') occurrences.reverse();
+    for (const occurrence of occurrences) store.trustPublication(notice, subject, occurrence);
+    assert.equal(await respond(store, observe), 'denied');
+    assert.equal(store.observations.length, 0);
+  });
+}
+
+test('two incarnations in the same graph still require disambiguation, repeated proofs do not', async () => {
+  const { store, observe } = await setup();
+  const { notice, subject } = observe;
+  const anonymous = { ...observe, notice: { ...notice, resourceId: undefined, graphHint: undefined } };
+  store.trustRevision(notice, subject);
+  store.trustRevision(structuredClone(notice), subject);
+  assert.equal(await respond(store, anonymous), 'dispatched');
+  store.trustRevision({ ...notice, resourceId: 'replacement' }, subject);
+  assert.equal(await respond(store, anonymous), 'denied');
+  store.trustPublication(anonymous.notice, subject, 'completed');
+  store.trustPublication(structuredClone(anonymous.notice), subject, 'completed');
+  assert.equal(await respond(store, anonymous), 'dispatched');
+});

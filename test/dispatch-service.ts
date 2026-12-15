@@ -50,6 +50,12 @@ function attribution(effect: Effect, principal: string): RecordScope {
   return { ...scope(effect), principal, notice, subscriptions: [...references.values()] };
 }
 
+function register(records: Map<string, Proof[]>, key: string, proof: Proof) {
+  const known = records.get(key) ?? [];
+  if (!known.some(existing => same(existing, proof))) known.push(structuredClone(proof));
+  records.set(key, known);
+}
+
 function agrees({ subject, notice }: Effect, proof: Proof) {
   const trusted = proof.notice;
   return same(proof.subject, subject) && same(trusted.resource, notice.resource) &&
@@ -69,8 +75,8 @@ export class DispatchService implements ResponseStore, ConfigSource {
   private watchers = new Set<(context: string) => void>();
   private readers = new Set<string>();
   private grants = new Map<string, { binding: Binding; principal: string; expiresAt: number }>();
-  private revisions = new Map<string, Proof>();
-  private publications = new Map<string, Proof>();
+  private revisions = new Map<string, Proof[]>();
+  private publications = new Map<string, Proof[]>();
 
   constructor(execution: ExecutionFixture) {
     this.execution = execution;
@@ -119,11 +125,11 @@ export class DispatchService implements ResponseStore, ConfigSource {
 
   trustRevision(notice: Notice, subject: Subject) {
     if (!notice.resource.revision) throw Error('Missing revision');
-    this.revisions.set(revisionKey(notice), structuredClone({ notice, subject }));
+    register(this.revisions, revisionKey(notice), { notice, subject });
   }
 
   trustPublication(notice: Notice, subject: Subject, occurrence: string) {
-    this.publications.set(publicationKey(notice), structuredClone({ notice, subject, occurrence }));
+    register(this.publications, publicationKey(notice), { notice, subject, occurrence });
   }
 
   offer(id: string, target: Effect, expected: Expected, expiresAt: number) {
@@ -135,15 +141,22 @@ export class DispatchService implements ResponseStore, ConfigSource {
   private proof(effect: Effect) {
     const { notice, context, subject } = effect;
     if (notice.context !== context || (notice.graphHint !== undefined && !same(notice.graphHint, subject))) return;
-    const revision = this.revisions.get(revisionKey(notice));
-    const publication = this.publications.get(publicationKey(notice));
-    if (notice.resourceKey !== undefined && notice.resourceKey !== revisionKey(notice)) return;
-    // Both records, when present, constrain the same occurrence.
-    if (revision && !agrees(effect, revision)) return;
-    if (publication && (!agrees(effect, publication) || publication.notice.type !== notice.type ||
-        publication.notice.verb !== notice.verb || (revision?.notice.resourceId && publication.notice.resourceId &&
-          revision.notice.resourceId !== publication.notice.resourceId))) return;
-    return publication ?? revision;
+    const key = revisionKey(notice);
+    if (notice.resourceKey !== undefined && notice.resourceKey !== key) return;
+    const publications = this.publications.get(publicationKey(notice)) ?? [];
+    const [publication] = publications;
+    if (publications.length > 1 || (publication && (!agrees(effect, publication) ||
+        publication.notice.type !== notice.type || publication.notice.verb !== notice.verb))) return;
+
+    // A name and revision can be reused after deletion. Never let the desired graph
+    // or a supplied parent hint choose between otherwise indistinguishable records.
+    const revisions = this.revisions.get(key);
+    if (!revisions) return publication;
+    const id = notice.resourceId ?? publication?.notice.resourceId;
+    const candidates = revisions.filter(r => !id || !r.notice.resourceId || r.notice.resourceId === id);
+    if (!candidates.length || !candidates.every(r => agrees(effect, r))) return;
+    if (!id && !publication && new Set(candidates.map(r => r.notice.resourceId)).size > 1) return;
+    return publication ?? candidates[0];
   }
 
   private authorise(effect: Effect) {
