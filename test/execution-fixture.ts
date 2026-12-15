@@ -8,13 +8,15 @@ type Options = {
   service?: ExecutionFixture;
   context?: string;
   terms?: Partial<Terms>;
+  restricted?: boolean;
+  rootPolicy?: Partial<ExecutionPolicy>;
   omit?: 'terms' | 'class' | 'grant';
 };
 
 export type Fixture = Awaited<ReturnType<typeof scenario>>;
 
 export async function scenario({
-  service = new ExecutionFixture(), context = 'orders', terms: overrides, omit,
+  service = new ExecutionFixture(), context = 'orders', terms: overrides, omit, restricted, rootPolicy,
 }: Options = {}) {
   const { identity, policy } = service;
   const platform = registry(identity, context, 'platform', policy);
@@ -42,13 +44,29 @@ export async function scenario({
     ...identity.currentRevision(context, 'analyst-r1')!, approval: 'ledger-approval',
     limits: { ...limits, delegation: false },
   });
+  const { agentClass, personaVersion } = identity.currentRevision(context, revision)!;
+  const persona = { ...agentClass, kind: 'Persona', context, revision: personaVersion };
+  const common = { sensitivity: 'public', locations: ['AU'] } as const;
+  service.seedMaterial({ ...common, ref: persona, text: 'You are the Ledger analyst for Orders.' });
+  service.seedMaterial({ ...common, ref: skill, text: 'Research evidence in an approved source.' }, true);
+  service.seedMaterial({ ...common, ref: skill, text: 'Cite the exact mapping revision you read.' });
+  service.seedMaterial({ ...common, ref: mapping7, text: 'Ledger reads order number → orderNumber.',
+    sensitivity: restricted ? 'restricted' : 'public' });
+  const capability = { sensitivity: 'public' as const, location: 'AU', tools: true, contextBytes: 32768, maximum: 2, reasoning: ['low'] };
+  service.seedCatalogue(context, revision, {
+    preferred: 'standard', catalogue: [
+      { ...capability, model: 'standard', provider: 'scripted' },
+      { ...capability, model: 'local', provider: 'local', sensitivity: 'restricted' },
+    ],
+  });
   if (omit !== 'class') service.seedPolicy(context, 'class', revision, execution);
   const bounds = { ...limits, programme: 'Orders', goalRevision: 'orders-goal-r1', mandate: 'root', issuer: 'Orders' };
   for (const ref of ['root', 'delegate']) {
     policy.seedProgrammeGrant(context, {
       ...bounds, ref, recipient: 'Orders', delegation: true, ...(ref === 'delegate' ? { parent: 'root' } : {}),
     });
-    if (omit !== 'grant' || ref !== 'root') service.seedPolicy(context, 'grant', ref, execution);
+    if (omit !== 'grant' || ref !== 'root') service.seedPolicy(context, 'grant', ref,
+      ref === 'root' ? { ...execution, ...rootPolicy } : execution);
   }
 
   async function assign(commission: string, actor: string, attempt: string) {

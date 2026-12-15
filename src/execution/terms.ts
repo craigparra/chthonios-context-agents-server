@@ -62,6 +62,8 @@ export function validTerms(
       pinned(ref) && terms.inputs.some(input => resourceKey(input) === resourceKey(ref))) &&
     Array.isArray(terms.skills) && terms.skills.every(pinned) &&
     (terms.trial === undefined || (terms.trial != null &&
+      typeof terms.trial === 'object' && Object.getPrototypeOf(terms.trial) === Object.prototype &&
+      Object.keys(terms.trial).every(key => key === 'model' || key === 'reasoning') &&
       (terms.trial.model === undefined || validText(terms.trial.model)) &&
       (terms.trial.reasoning === undefined || validText(terms.trial.reasoning)))) &&
     policies.length >= 2 && policies.every(policy =>

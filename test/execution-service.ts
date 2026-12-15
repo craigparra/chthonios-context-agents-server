@@ -2,9 +2,12 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { startPermit } from '../src/identity.ts';
 import type {
-  Admission, AttemptKey, ExecutionService, Handle, Proposal, Run, Scope, Snapshot, Start,
+  Admission, AttemptKey, Handle, Proposal, Run, Scope, Snapshot, Start,
 } from '../src/execution/admission.ts';
-import { validTerms, validText, type ExecutionPolicy, type Terms } from '../src/execution/terms.ts';
+import type { Content, ContextService, ReadQuery } from '../src/execution/context.ts';
+import type { Catalogue } from '../src/execution/selection.ts';
+import type { DispatchEffect } from '../src/execution/guard.ts';
+import { resourceKey, validTerms, validText, type ExecutionPolicy, type Terms } from '../src/execution/terms.ts';
 import {
   actionRecord, finishRecord, reportRecord, totals, units,
   type Action, type Finish, type Measurement, type Report, type Ticket,
@@ -32,11 +35,13 @@ type Entry = {
 
 const digest = (input: Finish) => createHash('sha256').update(JSON.stringify(input)).digest('hex');
 
-export class ExecutionFixture implements ExecutionService {
+export class ExecutionFixture implements ContextService {
   readonly identity = setup().service;
   readonly policy = this.identity.policy;
   private terms = new Map<string, Terms>();
   private policies = new Map<string, ExecutionPolicy>();
+  private catalogues = new Map<string, Catalogue>();
+  private materials = new Map<string, Content>();
   private readers = new Set<string>();
   private proposals = new WeakMap<Proposal, Prepared>();
   private owners = new WeakMap<Handle, Entry>();
@@ -123,6 +128,42 @@ export class ExecutionFixture implements ExecutionService {
     this.policy.advance(context);
   }
 
+  seedCatalogue(context: string, revision: string, catalogue: Catalogue) {
+    const id = JSON.stringify([context, revision]);
+    if (this.catalogues.has(id)) throw Error('Immutable catalogue');
+    this.catalogues.set(id, structuredClone(catalogue));
+  }
+
+  seedMaterial(content: Content, description = false) {
+    const id = JSON.stringify([resourceKey(content.ref), description]);
+    if (this.materials.has(id)) throw Error('Immutable material');
+    this.materials.set(id, structuredClone(content));
+  }
+
+  async read({ ref, purpose, limit }: ReadQuery, _signal: AbortSignal, dispatch: DispatchEffect) {
+    return dispatch(() => {
+      const data = this.materials.get(JSON.stringify([resourceKey(ref), purpose === 'describeSkill']));
+      if (!data || Buffer.byteLength(data.text) > limit) throw Error('Unavailable material');
+      return structuredClone(data);
+    });
+  }
+
+  settings(handle: Handle) {
+    this.check(handle);
+    const { request, snapshot: { start } } = this.owner(handle);
+    const { context, classRevision, personaRevision, chain, appointment, commission } = start;
+    const catalogue = this.catalogues.get(JSON.stringify([context, classRevision]));
+    if (!catalogue) throw Error('Missing catalogue');
+    const { agentClass } = this.identity.currentRevision(context, classRevision)!;
+    const current = this.identity.agents.get(appointment)!;
+    const { tools } = this.policy.currentCommission(context, commission, current, 0)!.commission;
+    return structuredClone({
+      terms: this.terms.get(work(request))!, tools, catalogue,
+      persona: { ...agentClass, kind: 'Persona', context, revision: personaRevision },
+      policies: this.executionPolicies(context, classRevision, chain).map(p => p!),
+    });
+  }
+
   allowRead(actor: string, programme: string, attempt: AttemptKey, allowed: boolean) {
     const scope = JSON.stringify([actor, programme, key(attempt)]);
     if (allowed) this.readers.add(scope);
@@ -135,6 +176,13 @@ export class ExecutionFixture implements ExecutionService {
 
   attemptsUsed(request: Run) {
     return this.counts.get(work(request)) ?? 0;
+  }
+
+  private executionPolicies(context: string, classRevision: string, chain: readonly string[]) {
+    return [
+      this.policies.get(JSON.stringify([context, 'class', classRevision])),
+      ...chain.slice(1).map(ref => this.policies.get(JSON.stringify([context, 'grant', ref]))),
+    ];
   }
 
   private resolve(request: Run, ongoing = false, now = this.policy.now()): Authority | undefined {
@@ -153,10 +201,7 @@ export class ExecutionFixture implements ExecutionService {
     if (!chain || !revision || revision.personaVersion !== personaRevision ||
         !Number.isSafeInteger(revision.limits.budget) || !Number.isSafeInteger(generation) || generation < 0 ||
         (ongoing && !this.policy.holds(context, chain, attempt, cap))) return undefined;
-    const policies = [
-      this.policies.get(JSON.stringify([context, 'class', classRevision])),
-      ...chain.slice(1).map(ref => this.policies.get(JSON.stringify([context, 'grant', ref]))),
-    ];
+    const policies = this.executionPolicies(context, classRevision, chain);
     if (!policies.every(p => p !== undefined) || !validTerms(context, issued, terms, policies, now)) return undefined;
     return {
       ...request, performer: appointment, principal, programme: issued.programme, goalRevision: issued.goalRevision, generation,
