@@ -1,3 +1,5 @@
+import { DispatchService } from './dispatch-service.ts';
+import { panels } from './execution-fixture.ts';
 import type { Configuration } from '../src/dispatch/subscriptions.ts';
 import { readPublication, type Publication, type Source, type Verify } from '../src/dispatch/publication.ts';
 
@@ -112,4 +114,28 @@ export function configuration(): Configuration {
       response: 'observe', grant: 'observation-grant',
     }],
   };
+}
+
+// Independent scope evidence for the example Event, supplied before any POST.
+export async function observationFixture() {
+  const { service, orders } = await panels();
+  const { appointment, actor, context } = orders.request;
+  const { generation, currentRevision, state } = service.identity.agents.get(appointment)!;
+  const config = configuration();
+  config.appointments = [{ id: appointment, context, generation, currentRevision, state }];
+  config.classes[0]!.revision = currentRevision;
+  config.approvals[0]!.classRevision = currentRevision;
+  const binding = config.bindings[0]!;
+  Object.assign(binding, { appointment, classRevision: currentRevision, mandate: 'root', generation });
+  const store = new DispatchService(service);
+  store.replace(config);
+  store.access(binding, actor, true);
+  store.grant(binding, actor);
+  store.trustRevision({
+    context, source: 'urn:chthonios:orders', id: '7f45dd62-6854-4c4a-9247-79df9894bc91',
+    type: 'org.chthonios.iac.v1.Event', verb: 'create', occurrenceTime: 1797379200000,
+    resource: { apiVersion: 'iac.chthonios.org/v1', kind: 'Event', namespace: 'orders',
+      name: 'ingest-completed-7fa291', revision: '1' },
+  }, binding.subject);
+  return { service, store, config, binding, actor };
 }
