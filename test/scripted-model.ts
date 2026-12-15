@@ -20,3 +20,14 @@ export function completion(text: string, patch: Partial<Result> = {}): Result {
 export function scriptedModel(doGenerate: NonNullable<Script>['doGenerate'], modelId = 'standard') {
   return new MockLanguageModelV4({ provider: modelId === 'local' ? 'local' : 'scripted', modelId, doGenerate });
 }
+
+// A switch continues at the next decision in the parent's transcript.
+export function decisions(steps: object[], modelId = 'standard') {
+  return scriptedModel(async ({ prompt }) => {
+    const message = prompt.find(m => m.role === 'user')?.content[0];
+    if (message?.type !== 'text') throw Error('Missing prompt');
+    const index = JSON.parse(message.text).history.length;
+    if (!steps[index]) throw Error('Script exhausted');
+    return completion(JSON.stringify(steps[index]));
+  }, modelId);
+}

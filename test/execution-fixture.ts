@@ -103,3 +103,54 @@ export async function started(options?: Options) {
   if (admission.kind !== 'created') throw Error('Expected new attempt');
   return { ...fixture, handle: admission.handle };
 }
+
+// One standing appointment serving two programmes in the same server context.
+export async function panels() {
+  const { service, terms, mapping7, skill } = await scenario();
+  const { identity, policy } = service;
+  const { context } = mapping7;
+  const other = { ...mapping7, namespace: 'procurement' };
+  const limits = { tools: ['readMapping'], term: 20000, budget: 10, delegation: false };
+  const revision = 'research-secretariat-r1';
+  const original = identity.currentRevision(context, 'secretariat-r1')!;
+  identity.seedRevision(context, revision, {
+    ...original, approval: 'research-approval',
+    limits: { ...limits, inputs: [mapping7, other].map(resourceKey) },
+  });
+  const appointmentRequest = {
+    revision, appointer: 'platform', principal: 'secretariat', overseer: 'board',
+    requestId: 'appoint-secretariat', decision: 'approve-secretariat',
+  };
+  const appointment = identity.approveAppointment(context, appointmentRequest, 'constitution');
+  const actor = appointmentRequest.principal;
+  policy.bind(context, appointment, actor);
+  await registry(identity, context, 'platform', policy).appoint(appointmentRequest);
+  const common = { sensitivity: 'public', locations: ['AU'] } as const;
+  service.seedMaterial({ ...common, text: 'Find the cited mapping.',
+    ref: { ...original.agentClass, kind: 'Persona', context, revision: original.personaVersion } });
+  service.seedMaterial({ ...common, ref: other, text: 'Ledger reads purchase number → purchaseNumber.' });
+  const execution = {
+    ...common, revision, models: ['standard'], providers: ['scripted'], skills: [skill],
+  };
+  service.seedPolicy(context, 'class', revision, execution);
+  service.seedCatalogue(context, revision, {
+    preferred: 'standard', catalogue: [{ model: 'standard', provider: 'scripted', sensitivity: 'public',
+      location: 'AU', tools: true, contextBytes: 32768, maximum: 2, reasoning: [] }],
+  });
+  function issue(programme: string, input: ResourceRef, mandate: string) {
+    const commission = programme + '-review';
+    const bounds = { ...limits, inputs: [resourceKey(input)], programme, mandate, issuer: programme,
+      goalRevision: programme.toLowerCase() + '-goal-r1' };
+    if (programme === 'Procurement') {
+      policy.seedProgrammeGrant(context, { ...bounds, ref: mandate, recipient: programme, delegation: true });
+      service.seedPolicy(context, 'grant', mandate, execution);
+    }
+    policy.seedCommission(context, { ...bounds, ref: commission, grant: mandate, recipient: appointment });
+    const request = { context, actor, appointment, commission, attempt: commission + '-1' };
+    service.seedTerms(request, { ...terms, task: 'Inspect the mapping for ' + programme, inputs: [input] });
+    service.allowRead(actor, programme, request, true);
+    return { service, request, skill, mapping7: input };
+  }
+  return { service, orders: issue('Orders', mapping7, 'root'),
+    procurement: issue('Procurement', other, 'procurement-root') };
+}

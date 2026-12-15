@@ -1,0 +1,214 @@
+import { createHash } from 'node:crypto';
+import { admit, type Handle, type Run, type Snapshot, type Start } from './admission.ts';
+import { contextOps, type ContextService, type Reader } from './context.ts';
+import { guard, type DispatchEffect } from './guard.ts';
+import type { Finish } from './journal.ts';
+import { modelReport, promptBytes, type ModelAdapter } from './model.ts';
+import { parseDecision, type Request, type Response } from './protocol.ts';
+import { selectModel } from './selection.ts';
+import { supervise, type Launcher } from './supervisor.ts';
+import { resourceKey } from './terms.ts';
+
+export type Dependencies = {
+  service: ContextService & { remaining(handle: Handle): number };
+  model: ModelAdapter;
+  now(): number;
+  reader?: Reader;
+  skills?: Reader;
+  launcher?: Launcher;
+};
+export type RunResult =
+  | { kind: 'denied'; reason: string }
+  | { kind: 'existing' | 'finished'; snapshot: Snapshot };
+
+const reporter = 'agent-server';
+
+// The policy clock can jump or stand still. Bound elapsed time independently,
+// including queued effects immediately before the timer callback gets to run.
+function deadline(start: Start, clock: () => number) {
+  const controller = new AbortController();
+  const end = start.limits.deadline;
+  function now() {
+    try {
+      const value = clock();
+      if (Number.isSafeInteger(value)) return value;
+    } catch { /* Without a valid time there is no authority to continue. */ }
+    controller.abort();
+    return end;
+  }
+  const until = performance.now() + Math.max(0, end - Math.max(now(), start.startedAt));
+  let timer: NodeJS.Timeout | undefined;
+  function check() {
+    const left = Math.min(end - now(), until - performance.now());
+    if (!(left > 0)) controller.abort();
+    return left;
+  }
+  function arm() {
+    const left = check();
+    if (left > 0) timer = setTimeout(arm, Math.min(2 ** 31 - 1, Math.ceil(left)));
+  }
+  arm();
+  return { signal: controller.signal, check, now, close: () => clearTimeout(timer) };
+}
+
+async function execute(
+  { service, model, now, reader = service, skills = reader, launcher }: Dependencies,
+  handle: Handle, start: Start, caller: AbortSignal,
+) {
+  const { messageBytes, outputBytes } = start.limits;
+  const authority = service.signal(handle);
+  const timeout = deadline(start, now);
+  const child = new AbortController();
+  const signal = AbortSignal.any([authority, caller, timeout.signal, child.signal]);
+  const stopChild = () => child.abort();
+  const gate = guard(service, signal);
+  const check = () => { timeout.check(); gate.check(handle); };
+  const atDispatch = (dispatch: DispatchEffect): DispatchEffect => effect => {
+    check();
+    return dispatch(effect);
+  };
+  const ops = contextOps(service, signal, {
+    read(query, abort, dispatch) {
+      const adapter = query.purpose === 'loadSkill' || query.purpose === 'describeSkill' ? skills : reader;
+      return adapter.read(query, abort, atDispatch(dispatch));
+    },
+  });
+  const history: string[] = [];
+  let current: string | undefined;
+  let failure = 'context';
+  let finishing = false;
+  let pending: Promise<Response> | undefined;
+
+  function settle(finish: Finish) {
+    // A lost acknowledgement cannot justify a second, conflicting proposal.
+    finishing = true;
+    return service.finish(handle, finish).status;
+  }
+
+  function choose(kind: 'initial' | 'switch' | 'turn', requested?: string) {
+    check();
+    const context = ops.current(handle);
+    context.current = current;
+    context.bytes = promptBytes(context, history);
+    const { policy } = context;
+    const selection = selectModel(policy, context, service.remaining(handle), timeout.now(), requested);
+    const settings = { ...policy.trial, ...(requested && { model: requested }) };
+    if (kind !== 'turn' || selection.kind === 'constraint') {
+      const ticket = service.begin(handle, {
+        kind: 'select', maximum: 0, requested: settings, reason: selection.reason,
+        selected: selection.kind === 'selected' ? selection : undefined,
+      });
+      service.complete(ticket, { cost: 0 });
+    }
+    if (selection.kind === 'constraint') {
+      failure = 'model-constraint';
+      throw Error('Model unavailable');
+    }
+    if (kind !== 'turn') current = selection.model;
+    return { selection, context };
+  }
+
+  async function turn(): Promise<Response> {
+    failure = 'model';
+    const { selection, context } = choose('turn');
+    if (selection.reason === 'reselect') return { kind: 'reselect' };
+    const requested = { model: selection.model, reasoning: selection.reasoning };
+    const input = { selection, context, history: [...history], outputBytes };
+    const maximum = model.maximumCharge(input);
+    if (maximum > selection.maximum) throw Error('Charge exceeds policy');
+    const reply = await gate.deferred(handle, {
+      kind: 'model', maximum, reason: selection.reason, requested, selected: selection,
+    }, (abort, dispatch) => model.generate(input, abort, atDispatch(dispatch)), value => {
+      const report = modelReport(value);
+      if (report.failure) return report;
+      try {
+        if (Buffer.byteLength(value.text) <= outputBytes) {
+          const decision = parseDecision(value.text);
+          if (decision.kind === 'answer') report.claimed = decision.evidence;
+          return report;
+        }
+      } catch { /* Reject malformed candidates while retaining reported usage. */ }
+      failure = 'invalid-output';
+      return { ...report, failure };
+    });
+    history.push(reply.text);
+    return { kind: 'ok', text: reply.text };
+  }
+
+  async function dispatch(request: Request): Promise<Response> {
+    check();
+    switch (request.kind) {
+      case 'turn': return turn();
+      case 'switch': {
+        failure = 'switch';
+        const { selection } = choose('switch', 'model' in request ? request.model : undefined);
+        return { kind: 'ok', model: selection.model };
+      }
+      case 'describeSkill':
+      case 'loadSkill':
+      case 'read': {
+        failure = 'resource';
+        const material = request.kind === 'read' ? await ops.readInput(handle, request.tool, request.ref)
+          : await ops[request.kind](handle, request.ref);
+        return { kind: 'ok', text: material.text };
+      }
+      case 'stop':
+        failure = 'stopped';
+        return { kind: 'cancel' };
+      case 'answer': {
+        failure = 'invalid-output';
+        const { delivered, projection } = ops.current(handle);
+        const { answer, evidence } = request;
+        const result = { answer, evidence };
+        const raw = JSON.stringify(result);
+        const refs = new Set(delivered.map(resourceKey));
+        if (projection.result !== 'finding-with-evidence' || Buffer.byteLength(raw) > outputBytes ||
+            !evidence.every(ref => refs.has(resourceKey(ref)))) throw Error('Invalid finding');
+        const reference = JSON.stringify([start.context, start.programme, start.attempt, 'finding']);
+        const digest = createHash('sha256').update(raw).digest('hex');
+        check();
+        const status = settle({ reporter, status: 'succeeded', result, outputs: [{ reference, digest }] });
+        return { kind: status === 'succeeded' ? 'end' : 'cancel' };
+      }
+    }
+  }
+
+  try {
+    const { projection, policy } = await ops.assemble(handle);
+    choose('initial');
+    const exit = await supervise({ projection, messageBytes, fixedModel: policy.trial?.model },
+      (request, abort) => {
+        abort.addEventListener('abort', stopChild, { once: true });
+        return pending = dispatch(request);
+      }, signal, launcher, check);
+    if (exit !== 'dispatch' && exit !== 'cancelled') failure = exit;
+    // The child can exit while guard is still accounting for a cancelled call.
+    await pending?.catch(() => {});
+  } catch { /* Retain only the operation category, never private adapter errors. */ }
+  finally { timeout.close(); }
+  if (!finishing) {
+    if (timeout.signal.aborted || timeout.now() >= start.limits.deadline) failure = 'deadline';
+    else if (authority.aborted) failure = 'authority';
+    else if (caller.aborted) failure = 'cancelled';
+    settle({ reporter, status: 'failed', failure });
+  }
+}
+
+export function executor(deps: Dependencies) {
+  async function run(request: Run, signal = new AbortController().signal): Promise<RunResult> {
+    const { service } = deps;
+    const admission = await admit(service, request);
+    if (admission.kind !== 'created') return admission;
+    const { handle, snapshot: { start } } = admission;
+    try {
+      await execute(deps, handle, start, signal);
+    } catch { /* A lost supervisor cannot settle or release its reservation. */ }
+    try {
+      const snapshot = service.inspect(start.actor, start);
+      return { kind: snapshot.finish ? 'finished' : 'existing', snapshot };
+    } catch {
+      return { kind: 'denied', reason: 'Inspection denied' };
+    }
+  }
+  return { run };
+}

@@ -280,6 +280,12 @@ export class ExecutionFixture implements ContextService {
     return structuredClone(snapshot);
   }
 
+  remaining(handle: Handle) {
+    this.check(handle);
+    const { start, actions } = this.owner(handle).snapshot;
+    return start.reserved - totals(actions).charged;
+  }
+
   begin(handle: Handle, action: Action): Ticket {
     const entry = this.owner(handle);
     const { snapshot } = entry;

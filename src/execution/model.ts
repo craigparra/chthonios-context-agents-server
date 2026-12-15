@@ -78,7 +78,7 @@ function measured(result: Result, request: ReturnType<typeof prepare>): Reply {
   const model = result.response?.modelId;
   const input = count(result.usage?.inputTokens?.total);
   const output = count(result.usage?.outputTokens?.total);
-  const reported = model && /^[a-zA-Z0-9._:/-]{1,128}$/.test(model) ? { model } : {};
+  const reported = typeof model === 'string' && /^[a-zA-Z0-9._:/-]{1,128}$/.test(model) ? { model } : {};
   const cost = input === undefined || output === undefined ? undefined : price(input, output);
   const parts = result.content.filter(part => part.type !== 'reasoning');
   const part = parts[0];
