@@ -4,6 +4,7 @@ import {
   registry,
   type Appointment,
   type Change,
+  type GraphItem,
   type IdentityStore,
   type Request,
   type Revision,
@@ -18,6 +19,7 @@ export class TestService implements IdentityStore {
   private revisions = new Map<string, Revision>();
   private classLifetimes = new Map<string, Revision['lifetime']>();
   private graphScopes = new Map<string, string>();
+  private items = new Map<string, GraphItem>();
   readonly policy = new TestPolicy();
   beforeWrite: ((record: Appointment) => void) | undefined;
   interrupt = false;
@@ -42,6 +44,15 @@ export class TestService implements IdentityStore {
     this.policy.approve({ action: 'read', context, actor, target }, 'registry-oversight', 'Approved lookup');
   }
 
+  approveReview(context: string, target: string, actor: string, record: GraphItem) {
+    const { programme, reference: item, mandate } = record;
+    this.policy.approve(
+      { action: 'review', context, actor, target, programme, item, mandate },
+      'programme-review',
+      'Approved evidence review',
+    );
+  }
+
   approveChange(context: string, target: string, change: Change) {
     const authority = change.actor === 'platform' ? 'constitution' : 'panel-grant';
     const reason = change.action === 'suspend' ? 'Approved suspension' : 'Approved lifecycle change';
@@ -49,20 +60,42 @@ export class TestService implements IdentityStore {
   }
 
   approveStart(context: string, target: string, principal: string, commission: string, expiresAt?: number) {
-    this.policy.approve(
-      { action: 'start', context, actor: principal, target, principal, commission },
-      'commission-grant',
-      'Approved start',
-      expiresAt,
-    );
+    if (expiresAt !== undefined && !Number.isFinite(expiresAt)) throw Error('Expected a finite expiry');
+    const registered = this.agents.get(target);
+    if (registered?.context !== context || registered.principal !== principal) throw Error('Wrong principal');
+    if (this.policy.commission(context, commission)) throw Error('Commission is immutable');
+    const mandate = JSON.stringify(['fixture-mandate', target, commission]);
+    const bounds = {
+      programme: 'Orders', goalRevision: 'orders-goal-r1', mandate,
+      inputs: [], tools: [], term: expiresAt ?? Number.MAX_SAFE_INTEGER, budget: 1,
+    };
+    this.policy.seedProgrammeGrant(context, {
+      ...bounds, ref: mandate, issuer: 'Orders', recipient: 'Orders', delegation: true,
+    });
+    this.policy.seedCommission(context, {
+      ...bounds, ref: commission, issuer: 'Orders', recipient: target, grant: mandate, delegation: false,
+    });
   }
 
-  withdraw(id: string) {
-    this.policy.setWithdrawn(id, true);
+  withdraw(id: string, context = 'orders') {
+    this.policy.setWithdrawn(id, true, context);
   }
 
-  restore(id: string) {
-    this.policy.setWithdrawn(id, false);
+  restore(id: string, context = 'orders') {
+    this.policy.setWithdrawn(id, false, context);
+  }
+
+  seedItem(graph: string, record: GraphItem) {
+    if (!this.graphs.has(graph) || this.graphs.get(graph) !== record.owner) throw Error('Wrong graph owner');
+    const key = JSON.stringify([graph, record.programme, record.reference]);
+    if (this.items.has(key)) throw Error('Graph item is immutable');
+    this.items.set(key, structuredClone(record));
+  }
+
+  async item(graph: string, programme: string, item: string) {
+    const record = this.items.get(JSON.stringify([graph, programme, item]));
+    if (record && this.graphs.get(graph) === record.owner) return structuredClone(record);
+    return undefined;
   }
 
   seedRevision(context: string, id: string, revision: Revision) {

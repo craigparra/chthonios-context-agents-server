@@ -1,12 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { Evidence, Permit, Policy, Query } from '../src/authority.ts';
+import type { Commission, Evidence, Permit, Policy, ProgrammeGrant, Query } from '../src/authority.ts';
 import type { Definition } from '../src/identity.ts';
 
 type Scope = Pick<Query, 'actor' | 'context' | 'target'>;
-type Grant =
-  | Extract<Query, { action: 'appoint' | 'define' | 'read' }>
-  | (Scope & Pick<Extract<Query, { action: 'change' }>, 'action' | 'change'>)
-  | (Scope & Pick<Extract<Query, { action: 'start' }>, 'action' | 'principal' | 'commission'>);
+type ReviewQuery = Extract<Query, { action: 'review' }>;
+type GrantRequest =
+  | Extract<Query, { action: 'appoint' | 'define' | 'read' | 'review' }>
+  | (Scope & Pick<Extract<Query, { action: 'change' }>, 'action' | 'change'>);
+type Grant = Exclude<GrantRequest, ReviewQuery> | (ReviewQuery & { mandate: string });
 
 type Fact = {
   grant: Grant;
@@ -15,25 +16,22 @@ type Fact = {
   expiresAt?: number;
 };
 
-function inputs(query: Query): Grant {
-  switch (query.action) {
-    case 'change':
-    case 'start': {
-      const { current: _current, ...grant } = query;
-      return grant;
-    }
-    default:
-      return query;
-  }
-}
+type ProgrammeFact = { grant: ProgrammeGrant; issuedAt: number; spent: number; withdrawn: boolean };
+type CommissionFact = {
+  commission: Commission;
+  issuedAt: number;
+  order: number;
+  ruleRevision: string;
+  withdrawn: boolean;
+};
 
-function decisionId(grant: Grant): string {
+function decisionId(grant: GrantRequest): string {
   switch (grant.action) {
     case 'appoint': return grant.request.decision;
     case 'define': return grant.proposal.grant;
     case 'change': return grant.change.decision;
     case 'read': return JSON.stringify(['read', grant.target, grant.actor]);
-    case 'start': return JSON.stringify(['start', grant.target, grant.actor, grant.commission]);
+    case 'review': return JSON.stringify(['review', grant.target, grant.actor, grant.programme, grant.item]);
   }
 }
 
@@ -55,7 +53,11 @@ function coversLimits(allowed: Limits, requested: Limits): boolean {
     (!requested.delegation || allowed.delegation === true);
 }
 
-function matchesGrant(allowed: Grant, requested: Grant, authority: string): boolean {
+function matchesGrant(allowed: Grant, requested: GrantRequest, authority: string): boolean {
+  if (allowed.action === 'review') {
+    const { mandate: _mandate, ...scope } = allowed;
+    return isDeepStrictEqual(scope, requested);
+  }
   if (allowed.action !== 'define' || requested.action !== 'define') {
     return isDeepStrictEqual(allowed, requested);
   }
@@ -73,8 +75,20 @@ function matchesGrant(allowed: Grant, requested: Grant, authority: string): bool
     coversLimits(bounds, proposal);
 }
 
+function validWork(work: ProgrammeGrant | Commission) {
+  return [work.ref, work.issuer, work.recipient, work.mandate, work.programme, work.goalRevision].every(
+    (value) => typeof value === 'string' && !!value.trim() && value.isWellFormed(),
+  ) &&
+    Array.isArray(work.inputs) && work.inputs.every((input) => typeof input === 'string' && !!input.trim()) &&
+    Array.isArray(work.tools) && work.tools.every((tool) => typeof tool === 'string' && !!tool.trim()) &&
+    Number.isFinite(work.term) && Number.isFinite(work.budget) && work.budget >= 0 &&
+    typeof work.delegation === 'boolean';
+}
+
 export class TestPolicy implements Policy {
   private facts = new Map<string, Fact>();
+  private programmeGrants = new Map<string, ProgrammeFact>();
+  private commissions = new Map<string, CommissionFact>();
   private bindings = new Set<string>();
   private versions = new Map<string, number>();
   private ruleRevisions = new Map<string, string>();
@@ -112,13 +126,85 @@ export class TestPolicy implements Policy {
     this.advance(context);
   }
 
+  private newKey(context: string, ref: string) {
+    const key = JSON.stringify([context, ref]);
+    if (this.facts.has(key) || this.programmeGrants.has(key) || this.commissions.has(key)) {
+      throw Error('Decision is immutable');
+    }
+    return key;
+  }
+
+  seedProgrammeGrant(context: string, grant: ProgrammeGrant) {
+    this.programmeGrants.set(this.newKey(context, grant.ref), {
+      grant: structuredClone(grant), issuedAt: this.time, spent: 0, withdrawn: false,
+    });
+    this.advance(context);
+  }
+
+  spend(context: string, ref: string, amount: number) {
+    const fact = this.programmeGrants.get(JSON.stringify([context, ref]));
+    if (!fact || !Number.isFinite(amount) || amount < 0 || !Number.isFinite(fact.spent + amount)) {
+      throw Error('Invalid programme expenditure');
+    }
+    fact.spent += amount;
+    this.advance(context);
+  }
+
+  seedCommission(context: string, commission: Commission) {
+    this.commissions.set(this.newKey(context, commission.ref), {
+      commission: structuredClone(commission),
+      issuedAt: this.time,
+      order: ++this.order,
+      ruleRevision: this.ruleRevisions.get(context) ?? 'constitution-r1',
+      withdrawn: false,
+    });
+    this.advance(context);
+  }
+
+  commission(context: string, ref: string) {
+    return structuredClone(this.commissions.get(JSON.stringify([context, ref]))?.commission);
+  }
+
+  currentCommission(context: string, ref: string, recipient: string): Commission | undefined {
+    const issued = this.commissions.get(JSON.stringify([context, ref]));
+    if (!issued || issued.withdrawn || this.time < issued.issuedAt) return undefined;
+    const { commission } = issued;
+    if (
+      !validWork(commission) || commission.recipient !== recipient || commission.budget <= 0 ||
+      this.time >= commission.term
+    ) return undefined;
+
+    const seen = new Set<string>();
+    let next = commission.grant;
+    let child: ProgrammeGrant | Commission = commission;
+    while (next) {
+      if (seen.has(next)) return undefined;
+      seen.add(next);
+      const fact = this.programmeGrants.get(JSON.stringify([context, next]));
+      if (!fact || fact.withdrawn || this.time < fact.issuedAt) return undefined;
+      const { grant } = fact;
+      if (
+        !validWork(grant) || grant.recipient !== child.issuer ||
+        grant.programme !== commission.programme || grant.goalRevision !== commission.goalRevision ||
+        grant.mandate !== commission.mandate || !grant.delegation ||
+        this.time >= grant.term || commission.budget > grant.budget - fact.spent ||
+        !coversLimits(grant, child)
+      ) return undefined;
+      if (grant.parent === undefined) {
+        return grant.ref === commission.mandate ? structuredClone(commission) : undefined;
+      }
+      child = grant;
+      next = grant.parent;
+    }
+    return undefined;
+  }
+
   approve(grant: Grant, authority: string, reason: string, expiresAt?: number) {
     if (expiresAt !== undefined && !Number.isFinite(expiresAt)) {
       throw Error('Expected a finite expiry');
     }
     const id = decisionId(grant);
-    const key = JSON.stringify([grant.context, id]);
-    if (this.facts.has(key)) throw Error('Decision is immutable');
+    const key = this.newKey(grant.context, id);
     const evidence: Evidence = {
       id,
       actor: grant.actor,
@@ -129,22 +215,44 @@ export class TestPolicy implements Policy {
       reason,
       effectiveTime: this.time,
       order: ++this.order,
+      ...(grant.action === 'review'
+        ? { review: { programme: grant.programme, item: grant.item, mandate: grant.mandate } }
+        : {}),
     };
     this.facts.set(key, { grant: structuredClone(grant), evidence, withdrawn: false, expiresAt });
     this.advance(grant.context);
   }
 
-  setWithdrawn(id: string, withdrawn: boolean) {
-    const matches = [...this.facts.values()].filter((fact) => fact.evidence.id === id);
-    if (matches.length !== 1) throw Error('Expected one decision for withdrawal');
-    const [fact] = matches;
-    if (!fact || fact.withdrawn === withdrawn) return;
+  setWithdrawn(id: string, withdrawn: boolean, context = 'orders') {
+    const key = JSON.stringify([context, id]);
+    const fact = this.facts.get(key) ?? this.programmeGrants.get(key) ?? this.commissions.get(key);
+    if (!fact) throw Error('Unknown decision for withdrawal');
+    if (fact.withdrawn === withdrawn) return;
     fact.withdrawn = withdrawn;
-    this.advance(fact.grant.context);
+    this.advance(context);
   }
 
   check(query: Query): Permit | undefined {
-    const grant = inputs(query);
+    const bound = (principal: string) =>
+      this.bindings.has(JSON.stringify([query.context, query.target, principal]));
+    if (query.action === 'start') {
+      const { context, commission: ref, target, actor, principal } = query;
+      const issued = this.commissions.get(JSON.stringify([context, ref]));
+      if (!issued || principal !== actor || !bound(principal) || !this.currentCommission(context, ref, target)) {
+        return undefined;
+      }
+      return {
+        version: this.version(context),
+        evidence: {
+          id: ref, actor, action: 'start', target, authority: issued.commission.mandate,
+          reason: 'Approved commission', ruleRevision: issued.ruleRevision,
+          effectiveTime: issued.issuedAt, order: issued.order,
+        },
+      };
+    }
+    const grant = query.action === 'change'
+      ? { action: query.action, actor: query.actor, context: query.context, target: query.target, change: query.change }
+      : query;
     const fact = this.facts.get(JSON.stringify([query.context, decisionId(grant)]));
     if (
       !fact || fact.withdrawn ||
@@ -154,8 +262,6 @@ export class TestPolicy implements Policy {
     ) {
       return undefined;
     }
-    const bound = (principal: string) =>
-      this.bindings.has(JSON.stringify([query.context, query.target, principal]));
     if (query.action === 'appoint' &&
       (!permitsAppointment(query, fact.evidence.authority) || !bound(query.request.principal))) {
       return undefined;
@@ -177,7 +283,6 @@ export class TestPolicy implements Policy {
       }
       if (query.change.action === 'bind' && !bound(query.change.principal)) return undefined;
     }
-    if (query.action === 'start' && !bound(query.principal)) return undefined;
     return { version: this.version(query.context), evidence: structuredClone(fact.evidence) };
   }
 }

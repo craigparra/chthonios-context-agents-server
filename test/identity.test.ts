@@ -127,6 +127,7 @@ test('two classes and three agents retain five graphs and a history of principal
     decision: 'b1',
     principal: 'billing-2',
   } as const;
+  service.approveStart('orders', billing.id, billing.principal, 'C2');
   service.approveChange('orders', billing.id, bind);
   await assert.rejects(panel.change(billing.id, bind), /authority/i);
   service.policy.bind('orders', billing.id, bind.principal);
@@ -134,8 +135,6 @@ test('two classes and three agents retain five graphs and a history of principal
   assert.equal(rotated.request.principal, 'billing-analyst');
   assert.equal(rotated.principal, 'billing-2');
   assert.deepEqual(await worker().appoint(billingAnalyst), rotated);
-  service.approveStart('orders', billing.id, billing.principal, 'C2');
-  service.approveStart('orders', billing.id, rotated.principal, 'C2');
   assert.equal(await worker(billing.principal).eligible(billing.id, billing.principal, 'C2'), false);
   assert.equal(await worker(rotated.principal).eligible(billing.id, rotated.principal, 'C2'), true);
   for (const instance of [ledger, rotated]) {
@@ -155,7 +154,7 @@ test('two classes and three agents retain five graphs and a history of principal
 
 test('a denied decision leaves no appointment or graph and cannot update another worker’s records', async () => {
   const { service, worker } = setup();
-  const denied = registry(service, 'orders', 'platform', { check: () => undefined });
+  const denied = registry(service, 'orders', 'platform', { check: () => undefined, commission: () => undefined });
   await assert.rejects(denied.appoint(request), /authority/i);
   assert.equal(service.agents.size, 0);
   assert.equal(service.graphs.size, 0);
@@ -224,9 +223,16 @@ test('standing identities are scoped to the server context', async () => {
 test('a grant can expire while the same appointment and follow-up remain visible', async () => {
   const { service, worker } = setup();
   const agent = await worker().appoint(request);
-  const obligations = new Map([[agent.graph, 'Check the plan for Ledger']]);
   service.approveStart('orders', agent.id, agent.principal, 'expired', 1);
   service.approveStart('orders', agent.id, agent.principal, 'renewed', 2);
+  const commission = service.policy.commission('orders', 'expired');
+  assert.ok(commission);
+  const obligation = {
+    kind: 'duty', reference: 'ledger-plan', programme: 'Orders', mandate: commission.mandate, owner: agent.id,
+    attribution: agent.appointmentEvidence, content: 'Check the plan for Ledger',
+  } as const;
+  service.seedItem(agent.graph, obligation);
+  service.approveReview('orders', agent.id, 'board', obligation);
   assert.equal(await worker(agent.principal).eligible(agent.id, agent.principal, 'expired'), true);
   service.policy.setTime(1);
   const restarted = worker(agent.principal);
@@ -234,7 +240,7 @@ test('a grant can expire while the same appointment and follow-up remain visible
   assert.equal(await restarted.eligible(agent.id, agent.principal, 'renewed'), true);
   const recovered = await worker().read(agent.id);
   assert.ok(recovered);
-  assert.equal(obligations.get(recovered.graph), 'Check the plan for Ledger');
+  assert.deepEqual(await worker('board').review(recovered.id, 'Orders', 'ledger-plan'), obligation);
 });
 
 test('same class name in another namespace has its own standing slot', async () => {

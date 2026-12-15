@@ -56,9 +56,21 @@ export type Appointment = {
   history: (Change & { evidence: Evidence })[];
 };
 
+export type GraphItem = Readonly<{
+  kind: 'finding' | 'duty';
+  programme: string;
+  mandate: string;
+  owner: string;
+  reference: string;
+  attribution: Evidence;
+  content: string;
+}>;
+
 export interface IdentityStore {
   revision(context: string, id: string): Promise<Revision | undefined>;
   read(id: string): Promise<Appointment | undefined>;
+  // Return the exact item only if its recorded owner still owns the graph.
+  item(graph: string, programme: string, item: string): Promise<GraphItem | undefined>;
   // Compare the policy version and generation atomically. Undefined means create only.
   write(
     record: Appointment,
@@ -159,6 +171,26 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     const found = await readStored(id);
     requirePermit({ action: 'read', context, actor, target: id });
     return found;
+  }
+
+  async function review(id: string, programme: string, item: string): Promise<GraphItem> {
+    required(id, programme, item);
+    const found = await readStored(id);
+    const query: Query = { action: 'review', context, actor, target: id, programme, item };
+    const approved = requirePermit(query);
+    if (!found || found.state === 'pending' || found.graph !== key('memory', id)) {
+      throw Error('No authority for review');
+    }
+    const record = await store.item(found.graph, programme, item);
+    const current = requirePermit(query);
+    if (
+      !record || record.owner !== id || record.programme !== programme || record.reference !== item ||
+      (record.kind !== 'finding' && record.kind !== 'duty') ||
+      record.mandate !== approved.evidence.review?.mandate || !isDeepStrictEqual(current.evidence, approved.evidence)
+    ) {
+      throw Error('No authority for review');
+    }
+    return record;
   }
 
   async function canDefine(proposal: Definition): Promise<boolean> {
@@ -280,14 +312,16 @@ export function registry(store: IdentityStore, context: string, actor: string, p
     required(principal, commission);
     if (principal !== actor) return false;
     const current = await readStored(id);
+    if (current?.state !== 'active' || current.principal !== principal) return false;
+    const issued = policy.commission(context, commission);
     return (
-      current?.state === 'active' &&
-      current.principal === principal &&
+      issued?.ref === commission &&
+      issued.recipient === id &&
       checkPermit(policy, {
         action: 'start', context, actor, target: id, current, principal, commission,
       }) !== undefined
     );
   }
 
-  return { read, canDefine, appoint, change, eligible };
+  return { read, review, canDefine, appoint, change, eligible };
 }
