@@ -125,4 +125,10 @@ A material challenge can suspend authorised reliance on revision 3 before anyone
 
 **Agreed.** Give lessons an independent vocabulary in `chthonios-context`. A lesson can draw on the work of people, agents and automated processes. Its identity and revision history can survive the retirement of every contributing class. A recollection records who retained the lesson. An adoption records how a class or programme uses it.
 
-**Open question.** What needs an identity above the triple? The [memory vocabulary design](../../../../chthonios-context/docs/superpowers/specs/2026-12-16-memory-vocabulary-design.md) already distinguishes the service’s `context.chthonios.org/v1` Statement from `rdf:Statement`. Two graphs can assert the same triple with different evidence and curation histories. Consider whether any shared claim needs an identity of its own across those assertions.
+## When a Statement needs a Claim
+
+**Agreed.** A Claim is a conceptual extension of a Statement. Use a Statement directly for an ordinary assertion. Give the proposition its own identity as a Claim when it needs independent assessment, governance or a history across sources. The [memory vocabulary design](../../../../chthonios-context/docs/superpowers/specs/2026-12-16-memory-vocabulary-design.md#disagreement-and-correction) already supports attribution, evidence and curation status for individual Statements.
+
+For example, Orders and Billing can each assert that Ledger consumes Orders data. Each Statement keeps its own graph, provenance, evidence and status. A reviewer can bring both together under one Claim to assess the proposition, trace challenges and record how the assessment changes over time. The reviewer still needs to check whether the two sources relied on the same evidence.
+
+This distinction leaves the schema representation open. Ordinary Statements need no companion Claim.
