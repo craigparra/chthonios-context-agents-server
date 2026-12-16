@@ -3,7 +3,10 @@ import type { Copy, Response } from '../src/memory/read.ts';
 import type { Receipt } from '../src/memory/acceptance.ts';
 import type { Basis } from '../src/memory/assessment.ts';
 import type { Profile } from '../src/memory/profile.ts';
-import type { Intent, Pin } from '../src/memory/policy.ts';
+import type { AttemptKey, Snapshot } from '../src/execution/admission.ts';
+import { observe, roles, type Facts } from '../src/memory/reconcile.ts';
+import type { MemoryService } from './memory-service.ts';
+import { qualify, type Access, type Intent, type Pin } from '../src/memory/policy.ts';
 
 export function pin(kind: string, name: string, revision = '1'): Pin {
   const group = kind === 'Graph' ? 'prov' : kind === 'Evidence' ? 'eval' : 'fixture';
@@ -88,8 +91,8 @@ export function profile(graphs: ReadonlyMap<string, string> = new Map(), targets
 
 // Tuesday's revision permits retrospective review. Only the bounded Curator
 // commission supplies a Friday trigger, with Monday's original as subject.
-export function friday(candidate?: Receipt): Basis {
-  const facts = monday();
+export function friday(candidate?: Receipt): Facts {
+  const facts: Facts = monday();
   facts.occurrence = {
     ...facts.occurrence, id: 'friday', source: pin('Acceptance', 'review'), effectiveAt: 50, recordedAt: 51,
   };
@@ -106,6 +109,10 @@ export function friday(candidate?: Receipt): Basis {
     recordedAt: 51, reservation: { winner: rule.obligation },
   };
   delete rule.share;
+  facts.commission = {
+    trigger: { ...facts.occurrence.source }, subject: { ...facts.subject },
+    mandate: { ...rule.scope.mandate }, from: 50, until: 60,
+  };
   rule.reuse = !!candidate;
   if (candidate) rule.assessment = { candidate };
   return facts;
@@ -135,4 +142,76 @@ export function preserved(source: Pin, original: string, start = 0, end = Buffer
       size: Buffer.byteLength(original), sourceDigest: createHash('sha256').update(original).digest('hex'),
       digest: createHash('sha256').update(text).digest('hex') },
   };
+}
+
+export function outcomeId({ context, attempt }: AttemptKey) {
+  return JSON.stringify(['finish', context, attempt]);
+}
+
+export function outcome({ start, finish }: Snapshot, effectiveAt: number): Facts {
+  if (!finish) throw Error('Unfinished attempt');
+  const id = outcomeId(start);
+  const name = createHash('sha256').update(id).digest('hex');
+  const source = { ...pin('Outcome', 'finish-' + name), context: start.context, identity: id };
+  const facts = monday();
+  delete facts.duty;
+  const trigger = finish.status;
+  facts.occurrence = { id, trigger, programme: start.programme, source, effectiveAt, recordedAt: effectiveAt };
+  facts.subject = source;
+  const rule = facts.requirements[0]!;
+  const period = { from: 0, until: 20000 };
+  const obligation = trigger + '-' + name;
+  facts.requirements = [{
+    ...rule, ...period, id: trigger + '-account', trigger, obligation,
+    policy: pin('Policy', trigger + '-outcomes'), share: 'outcome-account',
+    acceptance: { ...rule.acceptance!, ...period, recordedAt: 0, reservation: 'none-required',
+      commitment: pin('Commitment', trigger + '-outcomes') },
+  }];
+  return facts;
+}
+
+export function configureMemory(store: MemoryService, clients: Access[]) {
+  store.policy.seedProgrammeGrant('orders', {
+    ref: 'office', programme: 'Orders', goalRevision: 'goal', issuer: 'Orders', recipient: 'Orders',
+    mandate: 'office', inputs: [], tools: [], term: 20000, budget: 10, delegation: true,
+  });
+  for (const access of clients) store.allowReconciliation(access, true);
+  store.configureOrders(clients);
+}
+
+export function grantProcessing(store: MemoryService, clients: Access[], intent: Intent) {
+  const { executor, verifier, assessor, issuer } = roles(intent);
+  store.authoriseFormation(executor, intent);
+  store.authoriseVerification(verifier, intent);
+  if (intent.origin === 'policy') {
+    store.authoriseAssessment(assessor, intent);
+    store.authoriseAssessment(issuer, intent);
+    store.allowMemory(issuer, intent.key, 'accept', true);
+  }
+  for (const client of clients) {
+    store.allowMemory(client, intent.key, 'inspect', true);
+    store.allowMemory(client, intent.key, 'source', true);
+  }
+}
+
+export function registerMemory(store: MemoryService, clients: Access[], facts: Facts, open = false) {
+  store.seedFacts(facts, open);
+  for (const client of clients) {
+    store.allowPin(client, facts.occurrence.source, 'history', true);
+    store.allowPin(client, facts.subject, 'history', true);
+  }
+  const { intents } = qualify(facts);
+  for (const intent of intents) {
+    grantProcessing(store, clients, intent);
+    store.allowFunding(intent, true);
+  }
+  return intents;
+}
+
+export function ruleSession(store: MemoryService, access: Access, occurrenceId: string) {
+  return observe(store, access, occurrenceId);
+}
+
+export function route(store: MemoryService, access: Access, occurrenceId: string) {
+  return observe(store, access, occurrenceId);
 }

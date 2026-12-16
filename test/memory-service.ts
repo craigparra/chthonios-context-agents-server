@@ -20,12 +20,14 @@ import {
   type Manifest, type Verdict, type VerificationHistory,
 } from '../src/memory/verification.ts';
 import {
-  cancelUndispatched, checkAssignment, determinationFor, type AssessmentStore, type Basis, type Determination,
+  cancelUndispatched, checkAssignment, determinationFor, type Determination,
 } from '../src/memory/assessment.ts';
 import { projectRead, type Copy, type ReadStore, type Response } from '../src/memory/read.ts';
 import { AssessmentLedger } from './assessment-ledger.ts';
 import type { Output } from '../src/memory/profile.ts';
-import { pin, profile } from './memory-fixture.ts';
+import { completed, type Facts, type ReconciliationStore, type Window, type Work } from '../src/memory/reconcile.ts';
+import { ReconciliationIndex } from './reconciliation-index.ts';
+import { grantProcessing, outcome, outcomeId, pin, profile, registerMemory } from './memory-fixture.ts';
 import { ExecutionFixture } from './execution-service.ts';
 
 function observationGrant({ context, attempt, appointment, actor, commission }: Run, ref: ResourceRef, generation: number) {
@@ -39,7 +41,7 @@ function permission({ actor, context, programme, purpose, recipient }: Access, k
   return JSON.stringify([actor, context, programme, purpose, recipient, key, action]);
 }
 
-export class MemoryService extends ExecutionFixture implements AssessmentStore, Submission, ReadStore {
+export class MemoryService extends ExecutionFixture implements ReconciliationStore, Submission, ReadStore {
   private ledger = new AssessmentLedger();
   private grants = new Set<string>();
   private funding = new Set<string>();
@@ -175,8 +177,81 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
     }
   }
 
-  seedFacts(facts: Basis) {
+  private reconciliation = new ReconciliationIndex();
+  private clients?: Access[];
+  private journalPins = new Map<string, Pin>();
+
+  configureOrders(clients: Access[]) {
+    this.clients = structuredClone(clients.filter(a => a.context === 'orders' && a.programme === 'Orders'));
+  }
+
+  allowReconciliation(access: Access, allowed: boolean) {
+    const grant = permission(access, 'history', 'reconcile');
+    if (allowed) this.grants.add(grant);
+    else this.grants.delete(grant);
+  }
+
+  authorisedScan(access: Access) {
+    return this.grants.has(permission(access, 'history', 'reconcile'));
+  }
+
+  private indexJournal({ context, programme }: Access) {
+    if (!this.clients || context !== 'orders' || programme !== 'Orders') return;
+    for (const { snapshot, effectiveAt } of this.committedFinishes(context, programme)) {
+      const id = outcomeId(snapshot.start);
+      if (this.journalPins.has(id)) continue;
+      const facts = outcome(snapshot, effectiveAt);
+      this.journalPins.set(id, facts.subject);
+      registerMemory(this, this.clients, facts);
+    }
+  }
+
+  seedFacts(facts: Facts, open = false) {
     this.ledger.seed(facts, this.activities.values(), this.policy.now());
+    this.reconciliation.seed(facts, open);
+  }
+
+  private historical(access: Access, id: string) {
+    const facts = this.reconciliation.get(access, id);
+    if (facts && this.permitted(access, facts.occurrence.source, 'history') &&
+        this.permitted(access, facts.subject, 'history')) return facts;
+  }
+
+  occurrence(access: Access, id: string) {
+    if (!this.authorisedScan(access)) return;
+    this.indexJournal(access);
+    return structuredClone(this.historical(access, id));
+  }
+
+  disclose(access: Access, receipt: Receipt) {
+    const row = this.visible(access, receipt);
+    if (!this.authorisedScan(access) || !row || !this.grants.has(permission(access, row.intent.key, 'source'))) return false;
+    return row.intent.origin === 'deliberate' || !!this.historical(access, row.intent.occurrence.id);
+  }
+
+  private visibleWork(access: Access, item: Work) {
+    return 'receipt' in item ? this.disclose(access, item.receipt) : !!this.historical(access, item.occurrence);
+  }
+
+  scan(access: Access, window: Window) {
+    const allowed = this.authorisedScan(access);
+    if (allowed) this.indexJournal(access);
+    return this.reconciliation.scan(access, window, allowed, item => this.visibleWork(access, item));
+  }
+
+  outstanding(access: Access, id: string) {
+    const item = this.reconciliation.outstanding(access, id);
+    if (item && this.authorisedScan(access) && this.visibleWork(access, item)) return item;
+  }
+
+  track(access: Access, id: string) {
+    if (!this.authorisedScan(access)) denied();
+    this.reconciliation.track((this.historical(access, id) ?? denied()).occurrence);
+  }
+
+  close(access: Access, id: string) {
+    if (!completed(this, access, this.outstanding(access, id) ?? denied())) denied();
+    this.reconciliation.close(id);
   }
 
   authoriseAssessment(access: Access, intent: Intent) {
@@ -400,7 +475,8 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
   private profileFor(intent: Intent) {
     const grant = this.submissions.get(intent.key)?.grant;
     const facts = grant && this.observations.get(grant);
-    const terms = profile(this.identity.graphs, facts ? [facts.subject] : []);
+    const target = facts ? facts.subject : this.journalPins.get(intent.occurrence.id);
+    const terms = profile(this.identity.graphs, target ? [target] : []);
     terms.graphs = terms.graphs.filter(g => pinKey(g.pin) === pinKey(intent.scope.graph));
     const used = [intent.occurrence.source, intent.subject, ...intent.procedure.inputs].map(pinKey);
     terms.targets = terms.targets.filter(p => used.includes(pinKey(p)));
@@ -650,7 +726,10 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
       denied();
     }
     if (!chain || !this.policy.reserve(context, chain, receipt.request, ceiling, 'formation')) {
-      if (!ticket) this.shortfalls.set(key, fundingGaps(intent, authority));
+      if (!ticket) {
+        this.shortfalls.set(key, fundingGaps(intent, authority));
+        this.reconciliation.track(intent.occurrence);
+      }
       denied();
     }
     if (ticket && apply) {
@@ -661,6 +740,10 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
     this.operations.set(key, receipt);
     this.groups.set(intent.group, receipt);
     this.shortfalls.delete(key);
+    this.reconciliation.accepted(activity);
+    if (ticket && this.clients && access.context === 'orders' && access.programme === 'Orders') {
+      grantProcessing(this, this.clients, intent);
+    }
     if (this.acceptanceFault === 'after') {
       this.acceptanceFault = undefined;
       denied();

@@ -34,6 +34,7 @@ type Entry = {
   request: Run;
   snapshot: Snapshot;
   settled?: Finish;
+  effectiveAt?: number;
   rejectedDigest?: string;
 };
 
@@ -394,6 +395,13 @@ export class ExecutionFixture implements ContextService {
     if (!existing) action.measurements = [...action.measurements, item];
   }
 
+  protected *committedFinishes(context: string, programme: string): Iterable<{ snapshot: Snapshot; effectiveAt: number }> {
+    for (const { snapshot, effectiveAt } of this.entries.values()) {
+      if (snapshot.start.context === context && snapshot.start.programme === programme &&
+          snapshot.finish && effectiveAt !== undefined) yield { snapshot: structuredClone(snapshot), effectiveAt };
+    }
+  }
+
   finish(handle: Handle, finish: Finish) {
     const entry = this.owner(handle);
     const { snapshot, request, settled } = entry;
@@ -421,6 +429,7 @@ export class ExecutionFixture implements ContextService {
     snapshot.finish = record;
     snapshot.status = input.status;
     entry.settled = input;
+    entry.effectiveAt = this.policy.now();
     this.open.delete(work(request));
     this.index(entry, false);
     return structuredClone(snapshot);
