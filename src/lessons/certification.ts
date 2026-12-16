@@ -152,10 +152,12 @@ function reviewQualifies(tx: Transaction, ref: Pin, role: 'assess' | 'protected-
 }
 
 function proofQualifies(tx: Transaction, pin: Pin, row: Certification, finding: Entry<Finding>, adoption: Adoption,
-  duty: Assignment, basis: Basis, graph: Pin, expected: ProofRule) {
+  duty: Assignment, basis: Basis, graph: Pin, expected: ProofRule, after?: number) {
   const proof = read<Assessment>(tx, pin, 'lesson-assessment');
   const assessment = proof?.payload;
-  if (!proof || !assessment?.satisfied || !recordAt(proof, finding.recordedAt) || !same(proof.graph, graph)) return false;
+  if (!proof || !assessment?.satisfied || !same(proof.graph, graph) ||
+      !recordAt(proof, after === undefined ? finding.recordedAt : finding.effectiveAt) ||
+      (after !== undefined && proof.effectiveAt <= after)) return false;
   const { requirement, proof: claim } = assessment;
   const assurance = row.method === 'justified-departure' || (row.method === 'alias-check' && adoption.level === 'consider')
     ? 'consideration' : 'inspection';
@@ -230,14 +232,16 @@ function prepare(tx: Transaction, access: Access, op: Operation<Certification>, 
         [finding.graph, ...assurance.workGraphs].some(graph => tx.adoptionSuspended?.(adoption, graph, evidence))) return;
   } else if (use.relationship !== 'rejected') return;
 
+  let proofAfter: number | undefined;
   if (row.method === 'contract-trace') {
     const original = duty.originalFinding && read<Finding>(tx, duty.originalFinding, 'finding');
     const contract = policy.trace && read<{ subject: Pin }>(tx, policy.trace.contract, 'authoritative-contract');
-    if (!original || !f.revises || !same(f.revises, original.pin) || original.recordedAt >= finding.recordedAt ||
+    if (!original || !recordAt(original, finding.effectiveAt) || !f.revises || !same(f.revises, original.pin) ||
         (dutyRecord.tag !== 'impact-review-obligation' && !same(original.payload.duty, row.duty)) ||
         !same(original.payload.subject, duty.subject) ||
         !contract || !recordAt(contract, finding.recordedAt) || !same(contract.payload.subject, duty.subject) ||
         !f.evidence.some(pin => same(pin, contract.pin))) return;
+    proofAfter = original.recordedAt;
   }
 
   if (row.method === 'justified-departure' && adoption.level !== 'presumptive') return;
@@ -251,7 +255,7 @@ function prepare(tx: Transaction, access: Access, op: Operation<Certification>, 
   const required = policy.proofs[row.method];
   if ((needsProof && (!required || row.proofs.length !== 1)) ||
       (row.method === 'contract-trace' && (!required || !policy.trace || !same(required.material, policy.trace.contract))) ||
-      row.proofs.some(pin => !required || !proofQualifies(tx, pin, row, finding, adoption, duty, basis, finding.graph, required)) ||
+      row.proofs.some(pin => !required || !proofQualifies(tx, pin, row, finding, adoption, duty, basis, finding.graph, required, proofAfter)) ||
       !reviewQualifies(tx, row.review, 'assess', access, op, finding, duty, basis, visible.members, now, graph) ||
       !reviewQualifies(tx, assurance.review, 'protected-assess', access, op, finding, duty,
         protectedScope.basis, protectedScope.members, now, assurance.graph)) return;

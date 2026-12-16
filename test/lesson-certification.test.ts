@@ -218,3 +218,15 @@ test('private assurance collisions are pending and public target collisions are 
   visible.occupy(visible.original, 'public');
   assert.deepEqual(certify(visible.store, visible.certifier, visible.original), { kind: 'conflict' });
 });
+
+test('a trace inspection must occur after the provisional finding and by the corrected finding', () => {
+  const f = billingDecisions();
+  for (const proofAt of [10, 17, 21]) {
+    const trace = f.prepare('contract-trace', { proofAt });
+    f.assess(trace);
+    assert.equal(certify(f.store, f.certifier, trace).kind, 'pending', String(proofAt));
+  }
+  const timely = f.prepare('contract-trace', { proofAt: 19 });
+  f.assess(timely);
+  assert.equal(certify(f.store, f.certifier, timely).kind, 'committed');
+});

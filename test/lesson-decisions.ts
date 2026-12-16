@@ -154,7 +154,7 @@ function fixture(level: Adoption['level'], allowAlternative: boolean) {
     store.setCertificationScope(target, 'protected', { basis: full, pages: pages(full, protectedEvidence()) });
   }
 
-  function prepare(method: Method, { noProof = false, duty = billing, wrongRule }: { noProof?: boolean; duty?: Pin; wrongRule?: 'id' | 'revision' | 'material' } = {}): Operation<Certification> {
+  function prepare(method: Method, { noProof = false, duty = billing, wrongRule, proofAt }: { noProof?: boolean; duty?: Pin; wrongRule?: 'id' | 'revision' | 'material'; proofAt?: number } = {}): Operation<Certification> {
     const isOriginal = submissions.length === 0;
     const at = isOriginal ? 17 : now;
     const suffix = String(submissions.length + 1);
@@ -196,7 +196,7 @@ function fixture(level: Adoption['level'], allowAlternative: boolean) {
       });
       assert.ok(assessment.satisfied);
       const proof = { ...pin('Assessment', 'billing-' + suffix), identity: assessment.proofRevision };
-      seed('lesson-assessment', proof, assessment, access.actor, analyst.conditions.mandate, graph, at);
+      seed('lesson-assessment', proof, assessment, access.actor, analyst.conditions.mandate, graph, proofAt ?? at);
       proofs.push(proof);
     }
     const independent = 'Independent specialist';
