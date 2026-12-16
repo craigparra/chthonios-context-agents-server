@@ -38,6 +38,7 @@ export type ContributionWork = Readonly<{
 }>;
 
 export type PolicyContribution = Contribution & Readonly<{ mode: 'policy'; occurrence: Readonly<Occurrence> }>;
+type SubmissionOperation = Operation<Contribution & Readonly<{ occurrence?: Readonly<Occurrence> }>>;
 
 export function contributionBinding(policy: Pin, occurrence: Occurrence): string {
   return JSON.stringify(['policy-contribution', pinKey(policy), occurrence.programme,
@@ -80,7 +81,7 @@ function entry<T>(tag: string, pin: Pin, admission: Admission, access: Access, p
 }
 
 function submission(
-  tx: Transaction, access: Access, op: Operation<Contribution>, work?: ContributionWork,
+  tx: Transaction, access: Access, op: SubmissionOperation, recovering: boolean,
 ): Exclude<LessonAdmission, { kind: 'curator' }> | undefined {
   const admission = tx.lessonAdmission?.(access, op.target);
   const row = op.payload;
@@ -92,20 +93,22 @@ function submission(
       !delivered(admission, row.assertion.pin) || row.effectiveAt !== admission.effectiveAt ||
       row.recordedAt !== admission.recordedAt) return undefined;
   if (admission.kind === 'deliberate') {
-    return !work && access.actor === admission.author && access.recipient === admission.instance ? admission : undefined;
+    return !recovering && row.occurrence === undefined &&
+      access.actor === admission.author && access.recipient === admission.instance ? admission : undefined;
   }
-  return work && samePin(work.policy, admission.authority) &&
-    isDeepStrictEqual(work.occurrence, admission.occurrence) &&
-    work.occurrence.programme === access.programme && work.occurrence.source.context === access.context &&
-    samePin(work.occurrence.source, row.assertion.pin) ? admission : undefined;
+  const { occurrence } = row;
+  return recovering && occurrence && isDeepStrictEqual(occurrence, admission.occurrence) &&
+    op.owner === pinKey(admission.authority) && op.id === contributionBinding(admission.authority, occurrence) &&
+    occurrence.programme === access.programme && occurrence.source.context === access.context &&
+    samePin(occurrence.source, row.assertion.pin) ? admission : undefined;
 }
 
 function record(
-  store: Store, access: Access, op: Operation<Contribution>, work?: ContributionWork,
+  store: Store, access: Access, op: SubmissionOperation, recovering = false,
 ): { result: Result; created: boolean } {
   let prepared = false;
   const result = commit(store, access, op, (tx, current) => {
-    const admission = submission(tx, access, current, work);
+    const admission = submission(tx, access, current, recovering);
     const row = current.payload;
     const original = tx.read(row.assertion.pin);
     if (!admission || original?.tag !== 'assertion' || !validText(row.circumstances) || !validText(row.outcome)) {
@@ -127,7 +130,7 @@ function record(
       : observation;
     prepared = true;
     return [entry('contribution', row.pin, admission, access, contribution)];
-  }, (tx, caller, current) => submission(tx, caller, current, work) !== undefined);
+  }, (tx, caller, current) => submission(tx, caller, current, recovering) !== undefined);
   return { result, created: prepared && result.kind === 'committed' };
 }
 
@@ -141,8 +144,11 @@ export function recoverContributions(store: Store, policy: Pin, limit: number): 
   let created = 0;
   for (const work of pending.slice(0, limit)) {
     if (!samePin(work.policy, policy) || !validText(work.occurrence.id)) continue;
-    const op = { ...work.op, owner: pinKey(policy), id: contributionBinding(policy, work.occurrence) };
-    if (record(store, work.access, op, work).created) created++;
+    const op = {
+      ...work.op, owner: pinKey(policy), id: contributionBinding(policy, work.occurrence),
+      payload: { ...work.op.payload, occurrence: work.occurrence },
+    };
+    if (record(store, work.access, op, true).created) created++;
   }
   return created;
 }

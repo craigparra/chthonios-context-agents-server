@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { contribute, origins, propose, recoverContributions } from '../src/lessons/contributions.ts';
+import type { Store, Transaction } from '../src/lessons/operations.ts';
 import { contributionScenario } from './lesson-fixture.ts';
 
 test('three reports, two origins', () => {
@@ -135,4 +136,34 @@ test('a different admitted target cannot expose a retired contribution by confli
   assert.equal(contribute(store, other.access, reused).kind, 'conflict');
   store.retire(first.access, first.op.target);
   assert.equal(contribute(store, other.access, reused).kind, 'denied');
+});
+
+test('re-admitting a changed occurrence does not expose the old policy effect', () => {
+  const { store, policy, notification, policySubmission } = contributionScenario();
+  const { access, op, admission } = policySubmission;
+  assert.ok(admission.kind === 'policy');
+  store.enqueueContribution(notification);
+  assert.equal(recoverContributions(store, policy, 1), 1);
+
+  const occurrence = {
+    ...notification.occurrence, trigger: 'failed' as const,
+    effectiveAt: notification.occurrence.effectiveAt + 1, recordedAt: notification.occurrence.recordedAt + 1,
+  };
+  store.admit(access, op.target, { ...admission, occurrence });
+
+  // A delayed delivery can retain a copy after the original queue entry is
+  // removed. Capture the conditional result without exposing it to the caller.
+  const decisions: unknown[] = [];
+  const delayedDelivery: Store = {
+    atomic<T>(run: (transaction: Transaction) => T): T {
+      return store.atomic(tx => {
+        const result = run({ ...tx, rotatePendingContributions: () => [{ ...notification, occurrence }] });
+        if (!Array.isArray(result)) decisions.push(result);
+        return result;
+      });
+    },
+  };
+  assert.equal(recoverContributions(delayedDelivery, policy, 1), 0);
+  assert.deepEqual(decisions, [{ kind: 'denied' }]);
+  assert.equal(store.effectCount(), 1);
 });

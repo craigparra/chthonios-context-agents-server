@@ -142,5 +142,8 @@ export function contributionScenario() {
     effectiveAt, recordedAt,
   }, lesson);
   const curator = curate(l1);
-  return { first, copy, second, untraced, submissions, store, curator, curate, l2, policy, notification, otherPolicyWork };
+  return {
+    first, copy, second, untraced, submissions, store, curator, curate, l2,
+    policy, policySubmission, notification, otherPolicyWork,
+  };
 }
