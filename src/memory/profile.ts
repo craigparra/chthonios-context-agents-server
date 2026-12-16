@@ -55,7 +55,7 @@ function ref({ apiVersion, kind, namespace, name }: Ref): Ref {
 
 function term(value: Ref, group: string, namespace: string, kind: string, name: string) {
   if (value.apiVersion !== group + '.chthonios.org/v1' || value.namespace !== namespace ||
-      value.kind !== kind || value.name !== name) invalid();
+      value.kind !== kind || value.name.toLowerCase() !== name.toLowerCase()) invalid();
   return ref(value);
 }
 
@@ -63,7 +63,7 @@ function classify(profile: Profile, intent: Intent) {
   const names = intent.procedure.kind !== 'record' ? ['semantic'] :
     intent.occurrence.trigger === 'duty-accepted' ? ['episodic', 'prospective'] : ['episodic'];
   return names.map(name => {
-    const type = profile.types.find(t => t.concept.name === name) ?? invalid();
+    const type = profile.types.find(t => t.concept.name.toLowerCase() === name) ?? invalid();
     term(type.scheme, 'skos', 'memory', 'ConceptScheme', 'MemoryTypeScheme');
     return term(type.concept, 'skos', 'memory', 'Concept', name);
   });

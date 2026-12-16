@@ -149,6 +149,28 @@ test('graph ownership, targets, templates and evidence are checked against the f
   assert.throws(() => buildOutputs(citation, foreign, 40));
 });
 
+test('vocabulary names match without case and preserve the service spelling', () => {
+  const activity = policy('investigate');
+  const alias = profile();
+  const semantic = alias.types.find(t => t.concept.name === 'semantic')!;
+  semantic.concept.name = 'Semantic';
+  semantic.scheme.name = 'memorytypescheme';
+  alias.properties.recalls.name = 'Recalls';
+  alias.candidate.name = 'Candidate';
+  alias.claim.predicate.name = 'Description';
+  const outputs = buildOutputs(activity, alias, 40);
+  validateOutputs(activity, alias, outputs);
+  assert.equal(entry(outputs).memory.memoryType[0]!.name, 'Semantic');
+  assert.equal(outputs.find(o => o.role === 'recalls')!.resource.spec.predicate.name, 'Recalls');
+  assert.equal(outputs.find(o => o.role === 'claim')!.resource.spec.predicate.name, 'Description');
+  assert.equal(outputs.find(o => o.role === 'claim-status')!.resource.spec.object.name, 'Candidate');
+  for (const field of ['apiVersion', 'kind', 'namespace'] as const) {
+    const wrong = structuredClone(alias);
+    wrong.candidate[field] = alias.candidate[field]!.toUpperCase();
+    assert.throws(() => buildOutputs(activity, wrong, 40));
+  }
+});
+
 test('formation time and names survive recovery and detached snapshots', () => {
   const activity = { ...policy('record'), formedAt: 50 };
   const terms = profile();
