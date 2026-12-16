@@ -13,6 +13,7 @@ export class LessonStore implements Store {
   #adoptions = new Map<string, Pin>();
   #operations = new Map<string, Committed>();
   #grants = new Set<string>();
+  #effectGrants = new Set<string>();
   #inTransaction = false;
   #failAppend = false;
 
@@ -26,6 +27,14 @@ export class LessonStore implements Store {
 
   revoke(access: Access, owner: string, target: Pin): void {
     this.#grants.delete(grantKey(access, owner, target));
+  }
+
+  grantEffect(access: Access, owner: string, effect: Pin): void {
+    this.#effectGrants.add(grantKey(access, owner, effect));
+  }
+
+  revokeEffect(access: Access, owner: string, effect: Pin): void {
+    this.#effectGrants.delete(grantKey(access, owner, effect));
   }
 
   read(pin: Pin): Entry | undefined {
@@ -49,7 +58,9 @@ export class LessonStore implements Store {
     this.#inTransaction = true;
     try {
       return run({
-        authorised: (access, { owner, target }) => this.#grants.has(grantKey(access, owner, target)),
+        authorised: (access, { owner, target }, receipt) =>
+          this.#grants.has(grantKey(access, owner, target)) &&
+          (receipt === undefined || this.#effectGrants.has(grantKey(access, owner, receipt.effect))),
         prior: key => structuredClone(this.#operations.get(key)),
         snapshot: target => structuredClone(this.#bases.get(pinKey(target))),
         read: pin => this.read(pin),

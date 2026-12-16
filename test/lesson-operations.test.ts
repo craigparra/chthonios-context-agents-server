@@ -28,6 +28,7 @@ function fixture() {
   const store = new LessonStore();
   store.setBasis(target, basis);
   store.grant(access, op.owner, target);
+  store.grantEffect(access, op.owner, entries[0]!.pin);
   return { access, op, entries, store };
 }
 
@@ -43,7 +44,7 @@ test('response lost after commit', () => {
   const recovered = commit(store, replacement, structuredClone(op), noPrepare);
   const changed = commit(store, replacement, { ...op, payload: { guidance: 'Ignore one statement' } }, noPrepare);
   const otherActor = commit(store, { ...access, actor: 'another-curator' }, op, noPrepare);
-  store.revoke(access, op.owner, op.target);
+  store.revokeEffect(access, op.owner, persistedReceipt.effect);
   const revoked = commit(store, replacement, op, noPrepare);
 
   assert.ok(recovered.kind === 'committed');
