@@ -140,7 +140,7 @@ export class RetrievalService extends MemoryService implements ResearchStore {
   private revisions = new Map<string, Requirement>();
   private examinations = new Map<string, { assessment: Positive; epoch: number }>();
   private reports = new Map<string, { handover: Handover; input: Transfer }>();
-  private changes = new Map<string, ChangeNotice[]>();
+  private changes = new Map<string, (ChangeNotice & { attempt: string; resolvedBy?: string })[]>();
   private suspended = new Set<string>();
 
   seedRequirement(req: Requirement) {
@@ -216,6 +216,8 @@ export class RetrievalService extends MemoryService implements ResearchStore {
 
   private evaluate(snapshot: Snapshot, req: Requirement, proof: Proof): Assessment {
     const { start, actions } = snapshot;
+    if (this.changes.get(custodianKey(start))?.some(c => c.response === 'invalidate' &&
+        c.requirement === req.id && sameBasis(c.basis, req.basis))) return { satisfied: false };
     const record = { ...start, proof, deliveries: this.confirmed(snapshot, req), findings: [] };
     if (req.assurance !== 'comparison') return assess(req, record);
     const row = this.research.get(researchKey(start, req.requestId));
@@ -229,7 +231,7 @@ export class RetrievalService extends MemoryService implements ResearchStore {
   }
 
   private epoch(run: Run, req: Requirement) {
-    return this.changes.get(attemptKey(run))?.filter(c =>
+    return this.changes.get(custodianKey(run))?.filter(c =>
       c.response === 'reconsider' && c.requirement === req.id && c.revision === req.revision).length ?? 0;
   }
 
@@ -246,6 +248,11 @@ export class RetrievalService extends MemoryService implements ResearchStore {
           const prior = this.examinations.get(key);
           if (prior && prior.epoch !== epoch) return { satisfied: false };
           this.examinations.set(key, { assessment, epoch });
+          for (const notice of this.changes.get(custodianKey(snapshot.start)) ?? []) {
+            if (notice.response === 'reconsider' && notice.requirement === req.id) {
+              notice.resolvedBy ??= snapshot.start.attempt;
+            }
+          }
           return structuredClone(assessment);
         }
       }
@@ -280,15 +287,36 @@ export class RetrievalService extends MemoryService implements ResearchStore {
     }
   }
 
-  attention(handle: Handle) {
+  private attentionStart(handle: Handle) {
     const { terms, policies } = this.settings(handle);
     if (!terms.retrieval || !policies.every(p => p.retrieval)) throw Error('Unavailable');
-    const { start } = this.submissionContext(handle);
+    return this.submissionContext(handle).start;
+  }
+
+  informationalChanges(handle: Handle) {
+    const start = this.attentionStart(handle);
+    const requirements = this.applicable(start);
+    return (this.changes.get(custodianKey(start)) ?? [])
+      .filter(c => c.response === 'inform' && requirements.some(r => r.id === c.requirement && r.revision === c.revision))
+      .map(({ requirement, revision }) => ({ requirement, revision }));
+  }
+
+  attention(handle: Handle) {
+    const start = this.attentionStart(handle);
     const satisfied = new Set(this.assessments(start).map(a => a.requirement.id));
-    const outstanding = this.applicable(start).map(r => r.id).filter(id => !satisfied.has(id));
-    const changes = this.changes.get(attemptKey(start)) ?? [];
+    const requirements = this.applicable(start);
+    const outstanding = requirements.map(r => r.id).filter(id => !satisfied.has(id));
+    // Only unresolved examinations and disqualified bases follow the
+    // custodian across attempts. A resolved suspension does not recur.
+    const changes = (this.changes.get(custodianKey(start)) ?? []).filter(c => {
+      if (c.response === 'reconsider') return outstanding.includes(c.requirement) &&
+        (!c.resolvedBy || c.resolvedBy === start.attempt);
+      if (c.response === 'invalidate') return requirements.some(r =>
+        c.requirement === r.id && sameBasis(c.basis, r.basis));
+      return c.attempt === start.attempt;
+    });
     const notifications = changes.filter(c => c.response === 'notify').map(c => c.requirement);
-    const response = interrupt(changes.filter(c => c.response !== 'reconsider' || outstanding.includes(c.requirement)));
+    const response = interrupt(changes);
     return { account: this.account(start), outstanding, notifications, response };
   }
 
@@ -298,8 +326,9 @@ export class RetrievalService extends MemoryService implements ResearchStore {
     const applicable = this.applicable(start);
     const matched = changes.filter(c => applicable.some(r =>
       c.requirement === r.id && c.revision === r.revision && sameBasis(r.basis, c.basis)));
-    const key = attemptKey(start);
-    this.changes.set(key, [...(this.changes.get(key) ?? []), ...structuredClone(matched)]);
+    const key = custodianKey(start);
+    const notices = structuredClone(matched).map(c => ({ ...c, attempt: start.attempt }));
+    this.changes.set(key, [...(this.changes.get(key) ?? []), ...notices]);
     const response = interrupt(matched);
     if (response === 'suspend') this.suspended.add(commissionKey(start));
     if (response === 'suspend' || response === 'invalidate') {
@@ -316,9 +345,9 @@ export class RetrievalService extends MemoryService implements ResearchStore {
 
   private blocked(handle: Handle, start: Start, operation: Requirement['operation']) {
     const required = this.applicable(start).filter(r => r.operation === operation);
-    if (!required.length && !this.changes.has(attemptKey(start))) return false;
+    if (!required.length && !this.changes.has(custodianKey(start))) return false;
     const { response, outstanding } = this.attention(handle);
-    return response === 'reconsider' || required.some(r => outstanding.includes(r.id));
+    return response === 'reconsider' || response === 'invalidate' || required.some(r => outstanding.includes(r.id));
   }
 
   override finish(handle: Handle, finish: Finish) {
@@ -630,6 +659,7 @@ function reuseKey(note: Note, commission: string) {
 }
 
 type Positive = Extract<Assessment, { satisfied: true }>;
+const custodianKey = (run: Run) => JSON.stringify([run.context, run.appointment]);
 const attemptKey = (run: Run) => JSON.stringify([run.context, run.attempt]);
 const commissionKey = (run: Run) => JSON.stringify([run.context, run.commission]);
 const reportKey = (run: Run, request: string) => JSON.stringify([attemptKey(run), request]);

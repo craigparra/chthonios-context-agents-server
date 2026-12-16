@@ -197,3 +197,55 @@ test('A requirement governs only its named operation', async () => {
     }
   }
 });
+
+test('A replacement must examine an unresolved change before research or a finding', async () => {
+  const fixture = await reviewOrders();
+  const { service, run, question } = fixture;
+  const req = requirement(fixture);
+  service.seedRequirement(req);
+  const first = await start(fixture, run('first'));
+  service.change(first.handle, [{ response: 'reconsider', basis, requirement: req.id, revision: req.revision }]);
+  assert.equal(service.finish(first.handle, finding(first.proof, 'first')).status, 'failed');
+  const second = await start(fixture, run('second'));
+  service.acknowledgeDelivery(second.handle);
+  assert.equal(commission(service, second.handle, question).kind, 'gap');
+  assert.equal(service.attention(second.handle).response, 'reconsider');
+  assert.equal(service.finish(second.handle, finding(second.proof, 'second')).status, 'failed');
+  const third = await start(fixture, run('third'));
+  service.acknowledgeDelivery(third.handle);
+  assert.equal(service.recordProof(third.handle, third.proof).satisfied, true);
+  assert.equal(service.finish(third.handle, finding(third.proof, 'third')).status, 'succeeded');
+});
+
+test('An invalidated basis cannot be revived by a replacement or a new requirement revision', async () => {
+  const fixture = await reviewOrders();
+  const { service, run } = fixture;
+  const req = requirement(fixture);
+  service.seedRequirement(req);
+  const first = await start(fixture, run('first'));
+  service.change(first.handle, [{ response: 'invalidate', basis, requirement: req.id, revision: req.revision }]);
+  assert.equal(service.finish(first.handle, finding(first.proof, 'first')).status, 'failed');
+  const second = await start(fixture, run('second'));
+  service.acknowledgeDelivery(second.handle);
+  assert.equal(service.recordProof(second.handle, second.proof).satisfied, false);
+  service.seedRequirement({ ...req, revision: '2' });
+  assert.equal(service.recordProof(second.handle, { ...second.proof, revision: '2' }).satisfied, false);
+  service.seedRequirement({ ...req, revision: '3', basis: { ...basis, stamps: [{ ...basis.stamps[0]!, collection: 2 }] } });
+  assert.equal(service.recordProof(second.handle, { ...second.proof, revision: '3' }).satisfied, true);
+  assert.equal(service.finish(second.handle, finding(second.proof, 'second')).status, 'succeeded');
+});
+
+test('Inform permits deliberate recall without notification or private scope stamps', async () => {
+  const fixture = await reviewOrders();
+  const { service, run } = fixture;
+  const req = requirement(fixture);
+  service.seedRequirement(req);
+  const { handle } = await start(fixture, run('first'));
+  assert.deepEqual(service.informationalChanges(handle), []);
+  const notice = { response: 'inform', basis, requirement: req.id, revision: req.revision } as const;
+  service.change(handle, [notice, { ...notice, requirement: 'unrelated' }]);
+  assert.deepEqual(service.attention(handle).notifications, []);
+  assert.deepEqual(service.informationalChanges(handle), [{ requirement: req.id, revision: req.revision }]);
+  service.policy.setWithdrawn(run('first').commission, true);
+  assert.throws(() => service.informationalChanges(handle));
+});
