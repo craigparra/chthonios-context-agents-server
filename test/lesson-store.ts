@@ -5,6 +5,8 @@ import type { Committed, Entry, Operation, Result, Store, Transaction } from '..
 import { adoptionScopeKey, type Adoption, type AdoptionScope, type DecisionAuthority } from '../src/lessons/adoption.ts';
 import type { DisclosureAuthority, GuidanceAccess } from '../src/lessons/disclosure.ts';
 import type { ChallengeAdmission, ImpactAccess, ReviewAssignment, UseAdmission } from '../src/lessons/impact.ts';
+import type { CertificationAccess, CertificationTransaction, DecisionGrant, Disposition } from '../src/lessons/certification.ts';
+import type { ReviewObligation } from '../src/lessons/impact.ts';
 import { LessonIndex } from './lesson-index.ts';
 import { contributionBinding, type ContributionWork, type LessonAdmission } from '../src/lessons/contributions.ts';
 
@@ -37,6 +39,59 @@ export class LessonStore implements Store {
   #impactAccess = new Map<string, ImpactAccess>();
   #reviewAssignments = new Map<string, ReviewAssignment>();
   #impactVersion = 0;
+  #certificationAdmissions = new Map<string, CertificationAccess>();
+  #certificationGrants = new Map<string, DecisionGrant>();
+  #certificationScopes = new Map<string, NonNullable<ReturnType<CertificationTransaction['scope']>>>();
+  #dispositions = new Map<string, Pin>();
+  #reviewsByWork = new Map<string, Map<string, Entry<ReviewObligation>>>();
+  #certificationAssignments = new Map<string, Pin>();
+  #onCertificationScope?: () => void;
+
+  setCertificationAccess(access: Access, target: Pin, admission: CertificationAccess): void {
+    this.#certificationAdmissions.set(grantKey(access, '', target), structuredClone(admission));
+  }
+
+  setCertificationGrant(authority: Pin, grant?: DecisionGrant): void {
+    if (grant) this.#certificationGrants.set(pinKey(authority), structuredClone(grant));
+    else this.#certificationGrants.delete(pinKey(authority));
+  }
+
+  setCertificationScope(target: Pin, view: 'visible' | 'protected',
+    scope: NonNullable<ReturnType<CertificationTransaction['scope']>>): void {
+    this.#certificationScopes.set(JSON.stringify([pinKey(target), view]), structuredClone(scope));
+  }
+
+  setCertificationAssignment(duty: Pin, assignment: Pin): void {
+    this.#certificationAssignments.set(pinKey(duty), structuredClone(assignment));
+  }
+
+  disposition(duty: Pin): Pin | undefined {
+    return structuredClone(this.#dispositions.get(pinKey(duty)));
+  }
+
+  onCertificationScope(read: () => void): void {
+    this.#onCertificationScope = read;
+  }
+
+  #indexCertification(entry: Entry): void {
+    if (entry.tag === 'impact-review-obligation') {
+      const review = entry as Entry<ReviewObligation>;
+      const work = pinKey(review.payload.work);
+      const reviews = this.#reviewsByWork.get(work) ?? new Map<string, Entry<ReviewObligation>>();
+      reviews.set(pinKey(review.pin), review);
+      this.#reviewsByWork.set(work, reviews);
+    }
+    if (entry.tag === 'duty-disposition') {
+      const { duty } = entry.payload as Disposition;
+      this.#dispositions.set(pinKey(duty), entry.pin);
+      const original = this.#entries.get(pinKey(duty));
+      if (original?.tag === 'impact-review-obligation') {
+        const { work, trigger } = original.payload as ReviewObligation;
+        this.#reviewsByWork.get(pinKey(work))?.delete(pinKey(duty));
+        this.#lessonIndex.resolved(trigger, duty);
+      }
+    }
+  }
 
   setBasis(target: Pin, basis: Basis): void {
     this.#bases.set(pinKey(target), structuredClone(basis));
@@ -70,6 +125,7 @@ export class LessonStore implements Store {
     const copy = structuredClone(entry);
     const key = pinKey(copy.pin);
     this.#entries.set(key, copy);
+    this.#indexCertification(copy);
     this.#lessonIndex.append(copy, pin => this.#entries.get(pinKey(pin)));
   }
 
@@ -172,6 +228,22 @@ export class LessonStore implements Store {
         adoptionSuspended: (adoption, graph, evidence) =>
           this.#suspended.has(pinKey(adoption.pin)) ||
           this.#lessonIndex.suspended(adoption, graph, evidence, pin => this.#entries.get(pinKey(pin))),
+        certification: {
+          admission: (access, target) => structuredClone(this.#certificationAdmissions.get(grantKey(access, '', target))),
+          grant: authority => structuredClone(this.#certificationGrants.get(pinKey(authority))),
+          scope: (target, view) => {
+            const current = structuredClone(this.#certificationScopes.get(JSON.stringify([pinKey(target), view])));
+            const onRead = this.#onCertificationScope;
+            this.#onCertificationScope = undefined;
+            onRead?.();
+            return current;
+          },
+          scopeBasis: (target, view) =>
+            structuredClone(this.#certificationScopes.get(JSON.stringify([pinKey(target), view]))?.basis),
+          disposition: duty => this.disposition(duty),
+          reviewFor: work => structuredClone(this.#reviewsByWork.get(pinKey(work))?.values().next().value),
+          reviewAssignment: duty => structuredClone(this.#certificationAssignments.get(pinKey(duty))),
+        },
         impact: {
           useAdmission: (access, target) => structuredClone(this.#useAdmissions.get(grantKey(access, '', target))),
           challengeAdmission: (access, target) => structuredClone(this.#challengeAdmissions.get(grantKey(access, '', target))),
@@ -220,6 +292,9 @@ export class LessonStore implements Store {
     const read = (pin: Pin) => batch.get(pinKey(pin)) ?? this.#entries.get(pinKey(pin));
     if (![...batch.values()].every(entry => this.#lessonIndex.accepts(entry, read))) return { kind: 'pending' };
 
+    if (first.tag === 'duty-disposition' && this.#dispositions.has(pinKey((first.payload as Disposition).duty))) {
+      return { kind: 'stale' };
+    }
     const adoption = first.tag === 'adoption' ? first.payload as Adoption : undefined;
     if (adoption?.conditions) {
       const previous = this.#adoptionHeads.get(adoptionScopeKey(adoption));
@@ -237,6 +312,7 @@ export class LessonStore implements Store {
 
     for (const [id, entry] of batch) {
       this.#entries.set(id, entry);
+      this.#indexCertification(entry);
       this.#lessonIndex.append(entry, read);
       if (entry.tag === 'adoption') {
         const adoption = entry.payload as Adoption;

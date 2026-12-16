@@ -5,6 +5,7 @@ import { sameBasis, type Basis } from '../retrieval/basis.ts';
 import type { Adoption, AdoptionHead, AdoptionScope, DecisionAuthority } from './adoption.ts';
 import type { DisclosureAuthority, GuidanceAccess } from './disclosure.ts';
 import type { ContributionWork, LessonAdmission } from './contributions.ts';
+import type { CertificationTransaction } from './certification.ts';
 import type { ImpactTransaction } from './impact.ts';
 
 export type Operation<T> = Readonly<{
@@ -37,6 +38,7 @@ export type Result =
 export type Committed = Readonly<{ operation: Operation<unknown>; receipt: Receipt }>;
 
 export interface Transaction {
+  readonly certification?: CertificationTransaction;
   readonly impact?: ImpactTransaction;
   adoptionSuspended?(adoption: Adoption, workGraph?: Pin, evidence?: readonly Pin[]): boolean;
 
@@ -69,6 +71,7 @@ export function commit<T>(
   store: Store, access: Access, op: Operation<T>,
   prepare: (tx: Transaction, operation: Operation<T>) => readonly Entry[] | Readonly<{ kind: 'denied' | 'stale' }> | undefined,
   permit?: (tx: Transaction, access: Access, operation: Operation<T>) => boolean,
+  confirm?: (tx: Transaction, operation: Operation<T>) => Readonly<{ kind: 'stale' | 'pending' }> | undefined,
 ): Result {
   const operation = structuredClone(op);
   const caller = structuredClone(access);
@@ -99,6 +102,14 @@ export function commit<T>(
     if (!sameBasis(basis, latest)) return { kind: 'stale' };
     if (entries && 'kind' in entries) return entries;
     if (!entries?.length) return { kind: 'pending' };
+    if (confirm) {
+      const result = confirm(tx, operation);
+      if (!permitted()) return { kind: 'denied' };
+      const final = tx.snapshot(target);
+      if (!final) return { kind: 'pending' };
+      if (!sameBasis(basis, final)) return { kind: 'stale' };
+      if (result) return result;
+    }
     return tx.append(key, operation, entries);
   });
 }

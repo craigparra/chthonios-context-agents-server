@@ -1,0 +1,278 @@
+import assert from 'node:assert/strict';
+import type { Access, Pin } from '../src/memory/policy.ts';
+import { pinKey } from '../src/memory/policy.ts';
+import type { Assessment } from '../src/retrieval/attention.ts';
+import type { Basis, ScopePage } from '../src/retrieval/basis.ts';
+import type { Adoption } from '../src/lessons/adoption.ts';
+import type { Certification, CertifiedReview, DecisionGrant, Disposition, Method } from '../src/lessons/certification.ts';
+import { challenge, recordUse, type Challenge, type ReviewObligation } from '../src/lessons/impact.ts';
+import type { Operation } from '../src/lessons/operations.ts';
+import type { Use } from '../src/lessons/records.ts';
+import { adoptionScenario, example } from './lesson-fixture.ts';
+
+export type BillingDecisions = ReturnType<typeof fixture>;
+
+export function billingDecisions(level: Adoption['level'] = 'mandatory', allowAlternative = true): BillingDecisions {
+  return fixture(level, allowAlternative);
+}
+
+function fixture(level: Adoption['level'], allowAlternative: boolean) {
+  const { store, pin, decide, analyst: initial } = adoptionScenario();
+  const analyst = { ...initial, level };
+  const { first } = example();
+  assert.equal(decide(analyst).kind, 'committed');
+  const billing = pin('Duty', 'billing-dependency-integrity');
+  const orders = pin('Duty', 'orders-plan');
+  const earlier = pin('ImpactReviewObligation', 'earlier-mapping-review');
+  const subject = pin('Mapping', 'billing-ledger');
+  const graph = pin('Graph', 'billing-work');
+  const decisionGraph = pin('Graph', 'billing-decisions');
+  const privateGraph = pin('Graph', 'restricted-assurance');
+  const protectedWork = pin('Graph', 'protected-work');
+  const originalAuthority = pin('Mandate', 'original-billing-assignment');
+  const certAuthority = pin('Mandate', 'certify-billing');
+  const dispositionAuthority = pin('Mandate', 'close-billing');
+  const reviewAuthority = pin('Mandate', 'assess-billing-finding');
+  const protectedAuthority = pin('Mandate', 'protected-assurance');
+  const exceptionAuthority = pin('Mandate', 'approve-billing-exception');
+  const policy = pin('Policy', 'billing-assurance');
+  const criterion = pin('Criterion', 'dependency-integrity');
+  const originalFinding = pin('Finding', 'provisional-billing-alias-match');
+  const earlierWork = pin('Finding', 'historic-alias-confirmed');
+  const ordersScope = pin('Scope', 'orders-changes');
+  const billingScope = pin('Scope', 'billing-mapping');
+  const dependencyScope = pin('Scope', 'ledger-readers');
+  const privateScope = pin('Scope', 'private-billing-review');
+  const alias = pin('Source', 'orderNumber-alias');
+  const contract = pin('Contract', 'authoritative-ledger-readers');
+  const counter = pin('Source', 'second-namespace');
+  const restricted = pin('Source', 'protected-briefing');
+  const correction = pin('Challenge', 'namespace-ambiguity');
+  const earlierTrigger = pin('Challenge', 'earlier-mapping');
+  const assignmentPin = pin('Assignment', 'authorise-earlier-review');
+  const base: Access = { context: graph.context, programme: 'billing', purpose: analyst.purpose,
+    actor: 'Billing analyst', recipient: 'Billing appointment' };
+  const certifier = { ...base, actor: 'Certification officer', recipient: 'Billing certifier' };
+  const secretariat = { ...base, actor: 'Secretariat', recipient: 'Billing dispositions' };
+  const period = { from: 1, until: 90 };
+  let now = 20;
+  let visibleCollection = 1;
+  let protectedCollection = 1;
+  let corrected = false;
+  let protectedCorrection = false;
+  let ordersCollection = 1;
+  const submissions: { op: Operation<Certification>; at: number; evidence: Pin[]; independent: string }[] = [];
+
+  function seed(tag: string, target: Pin, payload: unknown, issuer: string, authority: Pin, where: Pin, at: number) {
+    store.seed({ tag, pin: target, graph: where, payload, issuer, authority, effectiveAt: at, recordedAt: at });
+  }
+
+  function seedPolicy() {
+    seed('certification-policy', policy, { purpose: base.purpose, criterion, visibleScopes: [billingScope, dependencyScope],
+      protectedScopes: [privateScope], ...(allowAlternative ? { trace: { contract } } : {}) },
+    'Policy service', originalAuthority, decisionGraph, 1);
+  }
+
+  const assignment = { programme: base.programme, purpose: base.purpose, criterion, subject,
+    policy, adoption: analyst.pin, analyst: base.actor, appointment: base.recipient, originalFinding };
+  seedPolicy();
+  seed('certification-duty', billing, assignment, secretariat.actor, originalAuthority, graph, 2);
+  seed('certification-duty', orders, { ...assignment, programme: 'orders' }, secretariat.actor, originalAuthority, graph, 2);
+  seed('source', alias, {}, 'Service', originalAuthority, graph, 5);
+  seed('authoritative-contract', contract, { subject }, 'Registry', originalAuthority, graph, 5);
+  seed('source', restricted, {}, 'Protected reviewer', protectedAuthority, privateGraph, 5);
+  seed('assertion', first.pin, first, 'Orders analyst', originalAuthority, analyst.graph, 5);
+  seed('source', counter, {}, 'Service', originalAuthority, graph, 5);
+  seed('finding', earlierWork, { duty: orders, subject }, base.actor, analyst.conditions.mandate, graph, 9);
+  const historicalUse = pin('LessonUse', 'historic-lesson-use');
+  const review = pin('ImpactReview', 'earlier-mapping-review');
+  seed('lesson-use', historicalUse, {
+    actor: base.actor, source: 'agent', work: earlierWork, lesson: analyst.lesson, adoption: analyst.pin,
+    evidence: [alias], relationship: 'relied-upon', at: 10, reasons: ['The alias supplied the result.'],
+  } satisfies Use, base.actor, analyst.conditions.mandate, graph, 10);
+  seed('lesson-challenge', earlierTrigger, { subject: first.pin, counterevidence: [counter],
+    scope: { graphs: [graph], purpose: base.purpose }, authority: originalAuthority,
+    reasons: ['Review the earlier mapping separately.'], suspend: false }, 'Curator', originalAuthority, graph, 11);
+  seed('impact-review', review, { trigger: earlierTrigger, progress: { coverage: 'earlier-mapping', offset: 1, complete: true } },
+    'Curator', originalAuthority, privateGraph, 12);
+  seed('impact-review-obligation', earlier, { trigger: earlierTrigger, use: historicalUse, review, graph,
+    lesson: analyst.lesson, adoption: analyst.pin, work: earlierWork, requirement: criterion,
+    successor: 'Billing successor', authority: originalAuthority } satisfies ReviewObligation,
+  'Curator', originalAuthority, graph, 12);
+  seed('review-duty-assignment', assignmentPin, { ...assignment, duty: earlier, analyst: 'Billing successor',
+    appointment: 'Successor appointment', originalFinding: earlierWork }, secretariat.actor, originalAuthority, graph, 13);
+  store.setCertificationAssignment(earlier, assignmentPin);
+
+  function operation<T>(target: Pin, payload: T, access: Access, basis: Basis): Operation<T> {
+    store.grant(access, access.actor, target);
+    store.grantEffect(access, access.actor, target);
+    store.setBasis(target, basis);
+    return { id: target.name, target, owner: access.actor, payload, basis };
+  }
+
+  function grant(authority: Pin, role: DecisionGrant['role'], actor: string, duty: Pin, where: Pin) {
+    store.setCertificationGrant(authority, { role, actor, duty, graph: where,
+      programme: base.programme, purpose: base.purpose, period });
+  }
+
+  function visibleBasis(target: Pin): Basis {
+    return { context: base.context, proposal: target, policies: [policy], temporal: 'current',
+      stamps: [{ scope: billingScope, collection: 1 }, { scope: dependencyScope, collection: visibleCollection }] };
+  }
+
+  function fullBasis(basis: Basis): Basis {
+    return { ...basis, stamps: [...basis.stamps, { scope: privateScope, collection: protectedCollection }] };
+  }
+
+  function visibleEvidence() {
+    return [alias, contract, ...(corrected ? [counter] : [])];
+  }
+
+  function protectedEvidence() {
+    return [...visibleEvidence(), restricted, ...(protectedCorrection ? [counter] : [])];
+  }
+
+  function pages(basis: Basis, members: Pin[]): ScopePage[] {
+    return [{ basis, members: members.slice(0, 1), ready: true, next: 'second' },
+      { basis, members: members.slice(1), ready: true, cursor: 'second' }];
+  }
+
+  function setScopes(target: Pin) {
+    const basis = visibleBasis(target);
+    const full = fullBasis(basis);
+    store.setBasis(target, basis);
+    store.setCertificationScope(target, 'visible', { basis, pages: pages(basis, visibleEvidence()) });
+    store.setCertificationScope(target, 'protected', { basis: full, pages: pages(full, protectedEvidence()) });
+  }
+
+  function prepare(method: Method, { noProof = false, duty = billing } = {}): Operation<Certification> {
+    const isOriginal = submissions.length === 0;
+    const at = isOriginal ? 17 : now;
+    const suffix = String(submissions.length + 1);
+    const finding = isOriginal ? originalFinding : pin('Finding', 'billing-' + suffix);
+    const target = pin('Certification', 'billing-' + suffix);
+    const use = pin('LessonUse', 'billing-' + suffix);
+    const basis = visibleBasis(target);
+    const evidence = method === 'contract-trace' ? [contract] : [alias];
+    const access = duty === earlier ? { ...base, actor: 'Billing successor', recipient: 'Successor appointment' } : base;
+    seed('finding', finding, { duty, basis, subject, purpose: base.purpose, method, appointment: access.recipient,
+      attempt: 'attempt-' + suffix, evidence,
+      ...(method === 'contract-trace' ? { revises: duty === billing ? originalFinding : earlierWork } : {}) },
+    access.actor, analyst.conditions.mandate, graph, at);
+    {
+      const row: Use = { actor: access.actor, source: 'agent', work: finding, lesson: analyst.lesson, adoption: analyst.pin,
+        evidence, relationship: method === 'alias-check' ? 'relied-upon' : 'rejected', at, reasons: ['Checked the Ledger reader.'] };
+      store.setUseAdmission(access, use, { actor: access.actor, source: 'agent', graph, authority: analyst.conditions.mandate,
+        work: finding, now: at, evidence, cleared: true, delivered: { lesson: analyst.lesson, adoption: analyst.pin } });
+      assert.equal(recordUse(store, access, operation(use, row, access, visibleBasis(use))).kind, 'committed');
+    }
+    const proof = pin('Assessment', 'billing-' + suffix);
+    const proofs = noProof || method === 'contract-trace' || method === 'exception' ? [] : [proof];
+    if (proofs.length) {
+      const ref = { ...evidence[0]!, namespace: evidence[0]!.namespace ?? 'lessons' };
+      const assurance = level === 'consider' || method === 'justified-departure' ? 'consideration' : 'inspection';
+      seed('lesson-assessment', proof, { satisfied: true, actor: access.actor, appointment: access.recipient,
+        attempt: 'attempt-' + suffix, proofRevision: proof.identity,
+        requirement: { id: 'check-reader', revision: 'r1', duty, responsible: access.recipient, basis,
+          material: evidence[0]!, purpose: base.purpose, level: 'source', operation: 'approve', assurance },
+        proof: { requirement: 'check-reader', revision: 'r1', reference: ref, level: 'source',
+          passage: 'Ledger reader', disposition: { effect: 'Depart', reason: 'An independent contract identifies the reader.' },
+          citations: [ref] },
+      } satisfies Assessment, access.actor, analyst.conditions.mandate, graph, at);
+    }
+    const independent = 'Independent specialist';
+    const row: Certification = { duty, finding, method, use, policy, proofs, basis, review: pin('Review', 'finding-' + suffix),
+      ...(method === 'exception' ? { procedure: pin('Exception', 'billing-' + suffix) } : {}) };
+    const op = operation(target, row, certifier, basis);
+    submissions.push({ op, at, evidence, independent });
+    setScopes(target);
+    const assurance = { pin: pin('Assurance', 'billing-' + suffix), graph: privateGraph,
+      review: pin('Review', 'protected-' + suffix), authority: protectedAuthority, workGraphs: [protectedWork] };
+    store.setCertificationAccess(certifier, target, { duty, now, authority: certAuthority, graph: decisionGraph, review: row.review, assurance });
+    grant(certAuthority, 'certify', certifier.actor, duty, decisionGraph);
+    return op;
+  }
+
+  function assess(op: Operation<Certification>, verdict: CertifiedReview['conclusion'] = 'satisfied',
+    view: 'both' | 'visible' | 'protected' = 'both', mutate?: (review: CertifiedReview) => CertifiedReview) {
+    const { duty, finding, method, review, procedure } = op.payload;
+    const { evidence, independent } = submissions.find(row => row.op === op)!;
+    const assurance = store.atomic(tx => tx.certification?.admission(certifier, op.target)?.assurance)!;
+    function reviewRow(ref: Pin, actor: string, authority: Pin, basis: Basis, members: Pin[]): CertifiedReview {
+      const row: CertifiedReview = { pin: ref, actor, mandate: authority, criterion, proposal: op.target, subject: finding,
+        evidence: members, basis, duty, purpose: base.purpose, method, period,
+        reasons: ['Compared the current evidence against the criterion.'], conclusion: verdict };
+      return mutate ? mutate(row) : row;
+    }
+    if (view !== 'protected') {
+      grant(reviewAuthority, 'assess', independent, duty, decisionGraph);
+      seed('certification-review', review, reviewRow(review, independent, reviewAuthority, visibleBasis(op.target), visibleEvidence()),
+        independent, reviewAuthority, decisionGraph, now);
+      if (procedure) {
+        const actor = 'Procedure authority';
+        grant(exceptionAuthority, 'approve-exception', actor, duty, decisionGraph);
+        seed('procedure-exception', procedure, reviewRow(procedure, actor, exceptionAuthority, visibleBasis(op.target), evidence),
+          actor, exceptionAuthority, decisionGraph, now);
+      }
+    }
+    if (view !== 'visible') {
+      const actor = 'Protected reviewer';
+      grant(protectedAuthority, 'protected-assess', actor, duty, privateGraph);
+      seed('certification-review', assurance.review,
+        reviewRow(assurance.review, actor, protectedAuthority, fullBasis(visibleBasis(op.target)), protectedEvidence()),
+        actor, protectedAuthority, privateGraph, now);
+    }
+  }
+
+  const original = prepare('alias-check');
+  assess(original);
+
+  function correctNamespace(hidden = false) {
+    now++;
+    if (hidden) {
+      protectedCorrection = true;
+      protectedCollection++;
+    } else {
+      corrected = true;
+      visibleCollection++;
+    }
+    const where = hidden ? protectedWork : graph;
+    const caller = { ...base, actor: 'Curator', recipient: 'Standing curator' };
+    const payload: Challenge = { subject: first.pin, counterevidence: [counter],
+      scope: { graphs: [where], purpose: base.purpose }, authority: originalAuthority,
+      reasons: ['The second namespace reuses the alias for another field.'] };
+    store.setChallengeAdmission(caller, correction, { ...payload, graph: where, now, suspend: true });
+    assert.equal(challenge(store, caller, operation(correction, payload, caller, visibleBasis(correction))).kind, 'committed');
+    for (const { op } of submissions) setScopes(op.target);
+  }
+
+  function closing(op: Operation<Certification>, duty = op.payload.duty): Operation<Disposition> {
+    const target = pin('Disposition', 'close-' + duty.name);
+    grant(dispositionAuthority, 'dispose', secretariat.actor, duty, decisionGraph);
+    store.setCertificationAccess(secretariat, target, { duty, authority: dispositionAuthority, graph: decisionGraph, now: now + 1 });
+    return operation(target, { duty, originalAuthority, qualifyingDecision: op.target,
+      disposition: { ref: pinKey(target), actor: secretariat.actor, action: 'close',
+        originalDecision: pinKey(originalAuthority) } }, secretariat, visibleBasis(target));
+  }
+
+  return { store, pin, original, certifier, secretariat, billing, orders, earlier, correction, prepare, closing, assess,
+    certAuthority, reviewAuthority, protectedAuthority, exceptionAuthority,
+    state: (duty: Pin) => store.disposition(duty) ? 'closed' : 'open',
+    trace: (duty = billing) => { now += 2; return prepare('contract-trace', { duty }); },
+    correctNamespace,
+    pendingProtectedReview() {
+      protectedCollection++;
+      setScopes(original.target);
+    },
+    changeOrders() {
+      store.setBasis(orders, { ...visibleBasis(orders), stamps: [{ scope: ordersScope, collection: ++ordersCollection }] });
+    },
+    holdFinding(op: Operation<Certification>) {
+      const target = pin('ImpactReviewObligation', 'review-' + op.target.name);
+      seed('impact-review-obligation', target, { trigger: correction, use: op.payload.use, review, graph,
+        lesson: analyst.lesson, adoption: analyst.pin, work: op.payload.finding, requirement: criterion,
+        successor: base.actor, authority: originalAuthority } satisfies ReviewObligation,
+      'Curator', originalAuthority, graph, now);
+    },
+  };
+}
