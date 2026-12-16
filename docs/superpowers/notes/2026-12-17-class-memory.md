@@ -195,3 +195,9 @@ If no acceptable method establishes integrity, keep the obligation outstanding a
 10. A revised lesson becomes available under the adopting authority’s succession policy.
 
 Keep comprehensive archival operations in [3.3e and live integration and scale testing in 3.3f](../../architecture.md#memory-and-continuity).
+
+## Rehearsal participants
+
+**Agreed.** Run the original, corroborating and subsequent analysts as three temporary appointments of the same class. Run the Curator as a standing agent. Each acts through supervised workers with scripted model providers. The Curator examines the contributions, proposes the lesson, identifies affected adoptions and coordinates revision after the challenge.
+
+The controlled service supplies attributable specialist assessments and adoption decisions. Use the existing custody arrangements and Secretariat commitment and assurance mechanisms. General commissioning remains in 3.5.
