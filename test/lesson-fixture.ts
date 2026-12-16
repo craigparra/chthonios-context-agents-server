@@ -1,3 +1,6 @@
+import type { Action, Inputs } from '../src/lessons/actions.ts';
+import { orders } from './retrieval-fixture.ts';
+
 import { pinKey, type Access, type Occurrence, type Pin } from '../src/memory/policy.ts';
 import { adoptionScopeKey, adopt, type Adoption, type Conditions, type Endorsement, type Review } from '../src/lessons/adoption.ts';
 
@@ -316,4 +319,37 @@ export function disclosureScenario() {
     level: 'mandatory', clearance: 'available', alternative: true,
   };
   return { ...scenario, billingAccess, decision, adoption, approvedView, reader };
+}
+
+export function actionScenario() {
+  const { store, submissions } = contributionScenario();
+  const { access, admission, op } = submissions[0]!;
+  if (admission.kind !== 'deliberate') throw Error('Expected deliberate admission');
+  const base = orders();
+  const terms = { ...base.terms, lessons: true } as const;
+  const policies = base.policies.map(policy => ({ ...policy, lessons: true }) as const);
+  const start = {
+    ...base.start, context: access.context, actor: access.actor, principal: access.actor,
+    programme: access.programme, appointment: access.recipient, performer: access.recipient,
+    classRevision: admission.classRevision.revision, personaRevision: admission.personaRevision.revision,
+  };
+  const handle = { owner: Symbol() };
+  const { assertion } = op.payload;
+  const binding = { action: 'contribute', requestId: 'submission-1', target: 'target-1' } as const;
+  const request = { ...binding, references: ['confirmed-assertion'], observation: 'Observed an indirect reader.',
+    outcome: 'Verified the alias in the mapping.' } satisfies Action;
+  const inputs: Inputs = {
+    handle, snapshot: { start, actions: [], invalidated: false, status: 'running' },
+    terms, policies, now: admission.effectiveAt,
+    remaining: { actions: 4, bytes: 4096, milliseconds: 400, money: 0, turns: 4 },
+    card: { task: 'Submit an observation.', actions: ['contribute'], bindings: [binding],
+      references: [{ id: 'confirmed-assertion', ref: { ...assertion.pin, namespace: assertion.pin.namespace! } }] },
+    confirmed: [{ id: 'confirmed-assertion', pin: assertion.pin }],
+    authoring: { purpose: access.purpose, graph: admission.graph, workGraph: assertion.graph, work: assertion.pin,
+      authority: admission.authority,
+      bindings: [{ ...binding, pin: op.target, basis: op.basis, references: request.references }],
+      check: (presented, admitted) => presented === handle && admitted === start },
+  };
+  return { store, inputs, request, admittedAppointment: start.appointment,
+    effect: () => store.read(op.target), retire: () => store.retire(access, op.target) };
 }
