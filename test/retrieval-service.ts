@@ -235,6 +235,18 @@ export class RetrievalService extends MemoryService implements ResearchStore {
       c.response === 'reconsider' && c.requirement === req.id && c.revision === req.revision).length ?? 0;
   }
 
+  // Retain the immutable admitted terms alongside the proofs. Decision
+  // checks after settlement must never reactivate the execution handle.
+  private proofSettings = new Map<string, Pick<ReturnType<RetrievalService['settings']>, 'terms' | 'policies'>>();
+
+  decisionFacts(run: Run) {
+    const snapshot = this.currentAttempt(run);
+    if (!snapshot) return;
+    const settings = this.proofSettings.get(attemptKey(snapshot.start));
+    if (settings) return structuredClone({ ...settings, snapshot,
+      requirements: this.applicable(snapshot.start), assessments: this.assessments(snapshot.start) });
+  }
+
   recordProof(handle: Handle, proof: Proof): Assessment {
     try {
       const { terms, policies } = this.settings(handle);
@@ -248,6 +260,7 @@ export class RetrievalService extends MemoryService implements ResearchStore {
           const prior = this.examinations.get(key);
           if (prior && prior.epoch !== epoch) return { satisfied: false };
           this.examinations.set(key, { assessment, epoch });
+          this.proofSettings.set(attemptKey(snapshot.start), { terms, policies });
           for (const notice of this.changes.get(custodianKey(snapshot.start)) ?? []) {
             if (notice.response === 'reconsider' && notice.requirement === req.id) {
               notice.resolvedBy ??= snapshot.start.attempt;
@@ -262,17 +275,24 @@ export class RetrievalService extends MemoryService implements ResearchStore {
 
   // The decision authority can check committed records after settlement.
   // Never trust a supplied snapshot or revive the old execution capability.
+  private currentAttempt(run: Run) {
+    const snapshot = this.inspect(run.actor, run);
+    const { start, status } = snapshot;
+    const agent = this.identity.agents.get(start.appointment);
+    if (snapshot.invalidated || (status !== 'running' && status !== 'succeeded') ||
+        start.appointment !== run.appointment || start.commission !== run.commission ||
+        start.actor !== run.actor || agent?.generation !== start.generation ||
+        start.limits.deadline <= this.policy.now() || !this.permitsRun(start) ||
+        !startPermit(this.policy, agent, start.context, start.actor, start.appointment,
+          start.principal, start.commission, 0)) return;
+    return snapshot;
+  }
+
   assessments(run: Run): Positive[] {
     try {
-      const snapshot = this.inspect(run.actor, run);
-      const { start, status } = snapshot;
-      const agent = this.identity.agents.get(start.appointment);
-      if (snapshot.invalidated || (status !== 'running' && status !== 'succeeded') ||
-          start.appointment !== run.appointment || start.commission !== run.commission ||
-          start.actor !== run.actor || agent?.generation !== start.generation ||
-          start.limits.deadline <= this.policy.now() || !this.permitsRun(start) ||
-          !startPermit(this.policy, agent, start.context, start.actor, start.appointment,
-            start.principal, start.commission, 0)) return [];
+      const snapshot = this.currentAttempt(run);
+      if (!snapshot) return [];
+      const { start } = snapshot;
       const current = new Map<string, Positive>();
       for (const { assessment, epoch } of this.examinations.values()) {
         if (assessment.actor !== start.actor || assessment.attempt !== start.attempt ||
