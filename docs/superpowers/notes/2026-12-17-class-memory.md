@@ -22,4 +22,20 @@ The Curator can identify patterns, commission investigations and propose lessons
 
 ## Sharing across programmes
 
-The [3.3c disclosure rule](../specs/2026-12-16-bounded-retrieval-design.md#commissioning-the-librarian) retains restrictions on derived text. Membership of the same class grants no access to another instance’s private notes. The open question is how a Billing analyst could use an alias lesson drawn from restricted Orders evidence.
+The [3.3c disclosure rule](../specs/2026-12-16-bounded-retrieval-design.md#commissioning-the-librarian) retains restrictions on derived text. Membership of the same class grants no access to another instance’s private notes.
+
+**Agreed.** Endorsement and disclosure are separate powers. Endorsement establishes which uses a lesson is suitable for. A disclosure decision authorises sharing a specific generalisation with a defined audience for a stated purpose. The Curator’s mandate may confer either power, both or neither.
+
+For example, a Billing analyst could receive this lesson from a confidential Orders investigation.
+
+> When tracing dependencies through aliases, check the originating and consuming namespaces before accepting a match.
+
+| Record | Who can see it in this example |
+| --- | --- |
+| Original observation and evidence | Authorised Orders participants |
+| Assessment, disclosure decision and links to the evidence | Authorised reviewers |
+| Approved wording and conditions of use | Eligible members of the analyst class, including the Billing analyst |
+
+The Billing analyst can rely on the lesson within its endorsed conditions. The protected links allow authorised reviewers to investigate a challenge or reassess the lesson later. Apply the [delegated assurance rules](2026-12-16-bounded-retrieval.md#delegated-assurance-across-access-boundaries) when even the existence of a challenge is confidential.
+
+Paraphrasing alone cannot release restricted information. If disclosure cannot be authorised, the Curator can commission an independent investigation using evidence available to the intended audience. That investigation establishes its own evidential basis.
