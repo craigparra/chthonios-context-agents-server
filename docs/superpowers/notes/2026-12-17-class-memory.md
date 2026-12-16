@@ -62,3 +62,19 @@ Where policy requires reassessment, record a review obligation and route the wor
 | Challenged | The agent identified evidence calling the lesson into question. |
 
 An analyst can apply the alias technique to find a contract, cite the contract as evidence and reject the technique as a sufficient basis for confirming the dependency. Record these uses together where appropriate. Keep the [3.3c distinction between delivery and consideration](2026-12-16-bounded-retrieval.md#when-the-material-exceeds-the-window). A delivery record alone cannot establish reliance, and the absence of a citation leaves open whether the lesson guided the investigation.
+
+## Conditional continuity across revisions and classes
+
+**Agreed.** Keep the [class graph](../../identity-and-lifecycle.md) attached to the stable class identity. Preserve the class and persona revisions that produced each contribution. Describe the conditions for applying a lesson independently of its origin. An endorsement records the uses and conditions it covers.
+
+When a class changes, compare the new operating conditions with the conditions of each affected endorsement. The platform can resolve straightforward cases deterministically. Ambiguous or consequential changes create review obligations for the Curator or another authorised assessor.
+
+| Change | Effect on an existing lesson |
+| --- | --- |
+| Larger execution budget | A technique independent of the budget remains applicable. |
+| Different default model | Reassess techniques that depend on the earlier model. |
+| Revised research skill | Check lessons that depend on the skill’s previous behaviour. |
+| Changed evidence requirements | Reassess whether the lesson still supports the affected conclusions. |
+| Broader mandate | Keep the original scope until an authorised assessment covers the additional uses. |
+
+A lesson can apply across class revisions, personas and agent classes. Check the proposed use against the endorsement and the recipient’s [disclosure authority](#sharing-across-programmes) separately. For example, an architect may be authorised to use an analyst’s alias technique to identify dependencies worth investigating. That use alone cannot establish a confirmed dependency.
