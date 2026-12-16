@@ -20,6 +20,12 @@ Use independently versioned retrieval policies with bindings to classes, mandate
 
 Each route has an explicit allowance. Record what the platform surfaced, what the agent pursued and what the agent identified as grounds for its judgement. These records let evaluators compare retrieval policies, including cases where a consequential memory came to light only later.
 
+## Federated discovery
+
+**Agreed.** Retrieval policy selects discovery sources and bounds each query and candidate set. Graph relationships, indexed properties, temporal relationships, semantic similarity and explicit associations can each supply candidates through a common contract. The agent server combines authorised candidates, reconciles duplicates and preserves their provenance before ranking. The same observation found by several routes remains one observation.
+
+Structural recall continues when semantic discovery is disabled or unavailable. Chthonios currently offers [similar evidence for a Statement](../../../../chthonios-context-agents/docs/mcp.md) through the site's eval service. Semantic search over recollections themselves remains a separate capability to establish.
+
 ## Ranking associative recall
 
 **Agreed.** Rank authorised discretionary candidates for relevance, then select a complementary set within the allowance. Retrieval policy can tune relevance and diversity independently. An auditor might seek counterexamples, an architect analogous designs and a historian continuity of provenance. Preserve the [reader’s safeguards](../../../src/memory/read.ts) for claims and their contrary evidence. Mandatory attention remains separate from ranking.
