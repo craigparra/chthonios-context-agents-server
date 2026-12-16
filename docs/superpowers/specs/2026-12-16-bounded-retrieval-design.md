@@ -1,6 +1,6 @@
 # Phase 3.3c — Bounded retrieval and attention
 
-16 December 2026 · Proposed design for review · [Working decisions](../notes/2026-12-16-bounded-retrieval.md) · [Roadmap](../../architecture.md#memory-and-continuity) · [Formation](2026-12-16-memory-formation-design.md)
+16 December 2026 · Approved design · [Implementation plan](../plans/2026-12-16-bounded-retrieval.md) · [Working decisions](../notes/2026-12-16-bounded-retrieval.md) · [Roadmap](../../architecture.md#memory-and-continuity) · [Formation](2026-12-16-memory-formation-design.md)
 
 **Can the Secretariat responsibly approve the Orders plan after a month away from Ledger?** It owes a check against an earlier finding. Its recollections are incomplete, a relevant synopsis has aged and the evidence exceeds one context window. The Secretariat needs help from the Librarian. Even after both have finished reading, one new counterexample could change the answer.
 
@@ -18,7 +18,7 @@ Use the [real supervisor](../../../src/execution/supervisor.ts), [scripted provi
 
 ## The Ledger rehearsal
 
-The two roles, the missing notification and the revised determination are agreed. The following attempt boundaries and example outcomes are proposed for a reproducible test.
+Use these attempt boundaries and outcomes for a reproducible test.
 
 1. **Secretariat, first attempt.** Present the architect’s plan a month after the accepted duty. Withhold the personal recollection of acceptance in one run. The duty still appears. Follow the original finding to mapping revision 7, where Ledger reads the order number through an alias. Revision 8 describes today’s mapping. A dated synopsis says the change is harmless. Its basis has advanced. Show the qualification and request the relevant evidence.
 2. **Seek help.** The Secretariat releases bulky material, saves a private note about the unresolved alias and requests a narrow historical comparison. Record an interim finding with its own citations. Settle the attempt and reap the child. The commission and duty stay open.
@@ -40,7 +40,7 @@ No silent worker restarts. Each new attempt needs a fresh authorised start, avai
 | Supervised worker | Choose what to investigate, retain, release, delegate or cite. Give a reasoned disposition for material requiring consideration. |
 | Decision authority | Check the proposal, criteria, applicable determinations, authority and knowledge basis together at the operation that relies on them. |
 
-Use independently versioned retrieval policies bound to classes, mandates and commissions. Record the exact bindings and revisions for each attempt and check their applicability again before effects. For this rehearsal, the proposed rule combines all requirements, intersects permissions and takes the tightest compatible limits. Use the most specific authorised ranking profile, commission before mandate before class. Reject ambiguous or incompatible bindings. A new restriction takes effect before further disclosure. Reconcile changed obligations before relying on an earlier determination.
+Use independently versioned retrieval policies bound to classes, mandates and commissions. Record the exact bindings and revisions for each attempt and check their applicability again before effects. For this rehearsal, the rule combines all requirements, intersects permissions and takes the tightest compatible limits. Use the most specific authorised ranking profile, commission before mandate before class. Reject ambiguous or incompatible bindings. A new restriction takes effect before further disclosure. Reconcile changed obligations before relying on an earlier determination.
 
 The existing [terms](../../../src/execution/terms.ts) restrict ordinary reads to pinned inputs. Keep that rule. Add separately authorised retrieval operations, enabled only by explicit terms, class and grant policies and a configured adapter. The service issues bounded offers for the particular recipient, appointment, commission, purpose and revision. Resolve a chosen offer under current authority. A reference, receipt or model-supplied identifier cannot widen the readable set. Bind exact resource identity including incarnation where available. An unavailable historical revision produces a gap. Never substitute today’s revision.
 
@@ -52,7 +52,7 @@ The existing [terms](../../../src/execution/terms.ts) restrict ordinary reads to
 
 Exercise graph, property, temporal and explicit association lookups. Supply controlled semantic matches and a disabled or unavailable case. Structural recall continues independently. Live semantic search over recollections is outside this increment. Record the route and policy behind each selection. No hidden branch may affect a recipient’s observable counts, ranking, continuation or explanation.
 
-Combine duplicate hits by exact identity while preserving discovery routes. Trace repeated observations to common evidence. A proposed deterministic first selector scores authorised candidates by policy signals such as proximity, significance, time and similarity. Select iteratively with a policy bonus for uncovered perspectives or independent origins, penalise redundant coverage and break ties by canonical identity. Test different auditor and architect preferences with the same candidates. Keep material qualifications and contrary evidence attached. A score cannot waive an obligation or establish corroboration.
+Combine duplicate hits by exact identity while preserving discovery routes. Trace repeated observations to common evidence. The first deterministic selector scores authorised candidates by policy signals such as proximity, significance, time and similarity. Select iteratively with a policy bonus for uncovered perspectives or independent origins, penalise redundant coverage and break ties by canonical identity. Test different auditor and architect preferences with the same candidates. Keep material qualifications and contrary evidence attached. A score cannot waive an obligation or establish corroboration.
 
 | Disclosure | What the worker can establish |
 | --- | --- |
@@ -73,19 +73,19 @@ Keep offered, acquired, confirmed delivered, cited and assessed records distinct
 
 ## Commissioning the Librarian
 
-The proposed rehearsal uses two existing appointments and a controlled Orders authority empowered to issue the child commission. The Secretariat requests research through the supervisor. A valid request identifies the question, permitted scope, deliverable, deadline and proposed expenditure. The service checks delegation rights and the recipient’s mandate. It records the request and an authorised decision to issue narrowly bounded work. The service supplies authority and resolves the recipient. A worker cannot grant itself access or name a more powerful principal.
+The rehearsal uses two existing appointments and a controlled Orders authority empowered to issue the child commission. The Secretariat requests research through the supervisor. A valid request identifies the question, permitted scope, deliverable, deadline and proposed expenditure. The service checks delegation rights and the recipient’s mandate. It records the request and an authorised decision to issue narrowly bounded work. The service supplies authority and resolves the recipient. A worker cannot grant itself access or name a more powerful principal.
 
 Key the request by context, originating appointment, commission and caller request ID. Bind its content and effective terms. An identical authorised retry recovers the same receipt. Conflicting reuse fails. Persist accepted work before replying. The harness advances it explicitly through ordinary admission after the first Secretariat attempt settles. Duplicate notifications or a lost acknowledgement cannot create another commission or charge. A failed launch consumes its authorised start. Further attempts need a separate decision. Do not relaunch an unresolved attempt.
 
 The Librarian’s result binds the request, performer, finding revision, citations, limitations and completion status. Project it for the intended recipient under current rights. Transfer no private notes or unapproved evidence. Check the record even if its notification was lost. A declined, incomplete, unaffordable, expired or inaccessible handover leaves unmet requirements visible to the authorised custodian. The Secretariat can seek further authority or report a shortfall. It remains responsible for its determination.
 
-**Proposed disclosure rule for the rehearsal.** Treat free text, including a research question, as dependent on all material available to the authoring attempt. Keep the union of restrictions even after release. Require current permission to disclose those dependencies to the recipient for this purpose. If that fails, withhold the text. A service can still deliver an independently authorised fixed result such as pending. Use a question and a finding with mutually readable dependencies for the successful handover. Test a restricted variant in each direction. No agent can remove a restriction by paraphrasing. General approval of redacted summaries can wait.
+**Disclosure rule for the rehearsal.** Treat free text, including a research question, as dependent on all material available to the authoring attempt. Keep the union of restrictions even after release. Require current permission to disclose those dependencies to the recipient for this purpose. If that fails, withhold the text. A service can still deliver an independently authorised fixed result such as pending. Use a question and a finding with mutually readable dependencies for the successful handover. Test a restricted variant in each direction. No agent can remove a restriction by paraphrasing. General approval of redacted summaries can wait.
 
 ## Capacity and settlement
 
 Keep context bytes, message and output bytes, actions, turns, monetary units and deadlines distinct. Cap unsolicited recall. Protect room and resources for mandatory work, reconciliation and a determination before admitting discretionary reads or research. Recompute available capacity before each action, including the next model call. An action can cost zero units and still use an action slot. Report a shortfall when a required step exceeds even the protected allowance. Asking for more cannot increase a grant.
 
-In the proposed fixture, both commissions have separate ceilings under the same finite programme grant. Restrict the child ceiling to the Secretariat’s authorised discretionary research allocation. At acceptance commit that allocation once in the delegation record and protect capacity for remaining Secretariat attempts at the common ancestor. Use the existing attempt reservations on each grant chain when work starts. Convert earmarked capacity into the corresponding reservation atomically so the same units are never charged or promised twice. Settle measured use, keep uncertain amounts held and release unused allocations only on authorised settlement or cancellation. Test competing requests against the shared ceiling and reconcile each balance after worker exit.
+In the fixture, both commissions have separate ceilings under the same finite programme grant. Restrict the child ceiling to the Secretariat’s authorised discretionary research allocation. At acceptance commit that allocation once in the delegation record and protect capacity for remaining Secretariat attempts at the common ancestor. Use the existing attempt reservations on each grant chain when work starts. Convert earmarked capacity into the corresponding reservation atomically so the same units are never charged or promised twice. Settle measured use, keep uncertain amounts held and release unused allocations only on authorised settlement or cancellation. Test competing requests against the shared ceiling and reconcile each balance after worker exit.
 
 For example, let the shared grant have 80 units, the Secretariat reserve 20 per start and the Librarian need 12. On accepting research during the first attempt, 20 are already held, 40 protect the two remaining starts, 12 cover research and 8 remain free. If the first attempt spends 14, 14 are now free. Starting the Librarian converts the 12 already set aside to an attempt hold. The free balance stays at 14. This example assumes no other expenditure.
 
@@ -93,7 +93,7 @@ For example, let the shared grant have 80 units, the Secretariat reserve 20 per 
 
 For each requirement record its source duty or policy, responsible party, material and revision, temporal basis, required attention, proof required, operation governed and disposition. Carry open requirements across attempts and commissions until there is an authorised disposition. A delivery confirms receipt. Inspection needs the appropriate content and evidence of examination. Consideration requires an attributable disposition and, for the Ledger refutation, a justification citing the counterexample. Record assessment separately. A scripted independent assessor can supply a decision against an explicit criterion. Neither textual confidence nor an agent’s self-report establishes independent assurance.
 
-### Proposed evidence rules for Ledger
+### Evidence rules for Ledger
 
 | Requirement | Evidence needed | Reuse |
 | --- | --- | --- |
@@ -143,4 +143,4 @@ Keep existing execution, admission, memory formation, privacy and dispatch tests
 
 This increment covers the two supervised participants and the controlled decision service. Independent reviewers are supplied records. Class learning, active curation and archival moves, automated synopsis regeneration, production persistence, live transport, live semantic indexing and million-observation performance measurements remain later work. No live credentials or external model are needed.
 
-The attempt split, policy composition, selector, direct service scheduling, accounting example, Ledger proof requirements, suspension behaviour and disclosure rules above are proposals for review. The builder can choose internal modules, request names, indexes, scoring coefficients, fixture budgets and test organisation while preserving these observable behaviours. Keep source-of-truth decisions in the service and preserve existing callers that never opt into retrieval.
+The builder can choose internal modules, request names, indexes, scoring coefficients, fixture budgets and test organisation while preserving these observable behaviours. Keep source-of-truth decisions in the service and preserve existing callers that never opt into retrieval.

@@ -1,6 +1,6 @@
 # Phase 3.3c — Bounded retrieval and attention
 
-Working decisions · 16 December 2026 · [Proposed design](../specs/2026-12-16-bounded-retrieval-design.md) · [Roadmap](../../architecture.md#memory-and-continuity) · [Formation and recovery](../../memory.md)
+Working decisions · 16 December 2026 · [Approved design](../specs/2026-12-16-bounded-retrieval-design.md) · [Roadmap](../../architecture.md#memory-and-continuity) · [Formation and recovery](../../memory.md)
 
 A month after the Ledger review, the architect’s plan arrives. The Secretariat owes a check against an earlier finding. A newly discovered exception could change the conclusion. What must reach the checker, what can it investigate for itself and what must it account for before acting?
 
