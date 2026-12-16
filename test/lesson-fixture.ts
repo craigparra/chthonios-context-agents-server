@@ -29,7 +29,7 @@ export function example() {
     graph: pin('Graph', 'orders-analyst-two'),
     author: 'Orders analyst two',
     status: 'candidate',
-    origins: [{ occurrence: 'inspect-mapping-7', sources: [mapping7] }],
+    origins: [{ occurrence: 'inspect-mapping-7', sources: [mapping7], via: [derivativeReport] }],
   };
   const claim: Claim = {
     pin: pin('Claim', 'alias-can-find-readers'),

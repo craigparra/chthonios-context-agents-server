@@ -5,7 +5,7 @@ import { pinKey } from '../src/memory/policy.ts';
 import { example } from './lesson-fixture.ts';
 
 test('one proposition retains two sources', () => {
-  const { claim, l1, first, second, derivative, mapping7, secondMapping } = example();
+  const { claim, l1, first, second, derivative, mapping7, secondMapping, derivativeReport } = example();
   const originals = [first.pin, second.pin];
 
   assert.equal(new Set(claim.assertions.map(pinKey)).size, 2);
@@ -13,7 +13,9 @@ test('one proposition retains two sources', () => {
   assert.notEqual(first.author, second.author);
   assert.deepEqual(first.origins[0]?.sources, [mapping7]);
   assert.deepEqual(second.origins[0]?.sources, [secondMapping]);
-  assert.deepEqual(derivative.origins, first.origins);
+  assert.equal(derivative.origins[0]?.occurrence, first.origins[0]?.occurrence);
+  assert.deepEqual(derivative.origins[0]?.sources, [mapping7]);
+  assert.deepEqual(derivative.origins[0]?.via, [derivativeReport]);
   assert.equal(validateLesson(l1, undefined, originals), true);
 });
 

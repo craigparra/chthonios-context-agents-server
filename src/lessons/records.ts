@@ -5,6 +5,8 @@ import type { Pin } from '../memory/policy.ts';
 export type Origin = Readonly<{
   occurrence: string;
   sources: readonly Readonly<Pin>[];
+  // Intermediary records through which the assertion learned of these sources.
+  via?: readonly Readonly<Pin>[];
 }>;
 
 export type Assertion = Readonly<{
