@@ -142,3 +142,17 @@ For example, tracing aliases can reveal indirect dependencies. Different namespa
 > When tracing indirect dependencies through aliases, verify namespace compatibility before accepting a match.
 
 A reviewer can challenge the effectiveness of the namespace check while accepting that aliases reveal useful leads. Assess what the challenge means for the guidance and each affected use under the [lesson revision rules](#lesson-revisions-and-evolving-evidence).
+
+## How binding is an adoption?
+
+**Agreed.** Each adoption specifies how strongly the lesson binds the adopting class or programme for a particular use. The same namespace check can be recommended for architects, presumptive for dependency analysts and mandatory for auditors conducting a particular certification.
+
+| Level | Effect |
+| --- | --- |
+| Informative | Make the lesson available through ordinary recall. |
+| Recommended | Give the lesson priority when surfacing relevant guidance. |
+| Required consideration | Require the agent to consider the lesson and record its disposition. The agent can decide against applying it. |
+| Presumptive | Apply the guidance by default. A departure requires justification. |
+| Mandatory | Follow the governing policy. A departure requires an authorised exception. |
+
+Only an authority empowered to impose the obligation can make compliance mandatory. Learning or endorsing a lesson alone grants no such power. Apply the [3.3c attention and evidence rules](../specs/2026-12-16-bounded-retrieval-design.md#attention-and-conditional-decisions) to the operation concerned. For example, an auditor can show that they considered the namespace check by recording their assessment. To show compliance, they must demonstrate that they performed the required check or obtained an authorised exception.
