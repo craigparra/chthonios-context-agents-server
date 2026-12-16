@@ -18,6 +18,7 @@ type Fact = {
   expiresAt?: number;
 };
 
+type HoldKind = 'attempt' | 'formation';
 type Account = { spent: number; holds: Map<string, number> };
 type ProgrammeFact = Account & { grant: ProgrammeGrant; issuedAt: number; withdrawn: boolean };
 type CommissionFact = Account & {
@@ -200,32 +201,43 @@ export class TestPolicy implements Policy {
     return { ceiling, held, spent: fact.spent, available: ceiling - fact.spent - held };
   }
 
-  reserve(context: string, chain: readonly string[], attempt: string, amount: number) {
+  formationHolds() {
+    const ids = new Set<string>();
+    for (const account of [...this.commissions.values(), ...this.programmeGrants.values()]) {
+      for (const key of account.holds.keys()) if (JSON.parse(key)[0] === 'formation') ids.add(key);
+    }
+    return ids.size;
+  }
+
+  reserve(context: string, chain: readonly string[], id: string, amount: number, kind: HoldKind = 'attempt') {
+    const key = JSON.stringify([kind, id]);
     if (!Number.isSafeInteger(amount) || amount < 0 || !chain.length || new Set(chain).size !== chain.length) return false;
     const accounts: Account[] = [];
     for (const ref of chain) {
       const fact = this.account(context, ref);
       const balance = this.balance(context, ref);
       if (!fact || !balance || !Number.isSafeInteger(balance.ceiling) || balance.available < amount ||
-          fact.holds.has(attempt)) return false;
+          fact.holds.has(key)) return false;
       accounts.push(fact);
     }
-    for (const account of accounts) account.holds.set(attempt, amount);
+    for (const account of accounts) account.holds.set(key, amount);
     return true;
   }
 
-  holds(context: string, chain: readonly string[], attempt: string, amount: number) {
-    return chain.length > 0 && chain.every(ref => this.account(context, ref)?.holds.get(attempt) === amount);
+  holds(context: string, chain: readonly string[], id: string, amount: number, kind: HoldKind = 'attempt') {
+    const key = JSON.stringify([kind, id]);
+    return chain.length > 0 && chain.every(ref => this.account(context, ref)?.holds.get(key) === amount);
   }
 
-  settle(context: string, chain: readonly string[], attempt: string, held: number, charged: number) {
+  settle(context: string, chain: readonly string[], id: string, held: number, charged: number, kind: HoldKind = 'attempt') {
+    const key = JSON.stringify([kind, id]);
     if (!Number.isSafeInteger(charged) || charged < 0 || charged > held ||
-        new Set(chain).size !== chain.length || !this.holds(context, chain, attempt, held)) {
+        new Set(chain).size !== chain.length || !this.holds(context, chain, id, held, kind)) {
       throw Error('Invalid settlement');
     }
     for (const ref of chain) {
       const account = this.account(context, ref)!;
-      account.holds.delete(attempt);
+      account.holds.delete(key);
       account.spent += charged;
     }
   }
@@ -282,27 +294,33 @@ export class TestPolicy implements Policy {
 
     const needed = additional ?? commission.budget;
     if (!Number.isSafeInteger(needed) || needed < 0 || needed > this.balance(context, ref)!.available) return undefined;
-    const seen = new Set<string>([ref]);
-    let next = commission.grant;
-    let child: ProgrammeGrant | Commission = commission;
+    const chain = this.fundingChain(context, commission.programme, ref, needed);
+    return chain && { commission: structuredClone(commission), chain };
+  }
+
+  // Resolve the whole chain from the selected account, including office allocations
+  // that are themselves programme grants. A caller cannot nominate the ancestors.
+  fundingChain(context: string, programme: string, ref: string, needed = 0) {
+    const seen = new Set<string>();
+    let child: ProgrammeGrant | Commission | undefined;
+    let next: string | undefined = ref;
     while (next) {
       if (seen.has(next)) return undefined;
       seen.add(next);
-      const fact = this.programmeGrants.get(JSON.stringify([context, next]));
-      if (!fact || fact.withdrawn || this.time < fact.issuedAt) return undefined;
-      const { grant } = fact;
-      if (
-        !validWork(grant) || grant.recipient !== child.issuer ||
-        grant.programme !== commission.programme || grant.goalRevision !== commission.goalRevision ||
-        grant.mandate !== commission.mandate || !grant.delegation ||
-        this.time >= grant.term || needed > this.balance(context, next)!.available ||
-        !coversLimits(grant, child)
-      ) return undefined;
-      if (grant.parent === undefined) {
-        return grant.ref === commission.mandate ? { commission: structuredClone(commission), chain: [...seen] } : undefined;
-      }
-      child = grant;
-      next = grant.parent;
+      const fact = this.account(context, next);
+      if (!fact || fact.withdrawn || this.time < fact.issuedAt ||
+          needed > this.balance(context, next)!.available) return undefined;
+      const work = 'commission' in fact ? fact.commission : fact.grant;
+      if (!validWork(work) || work.programme !== programme || this.time >= work.term) return undefined;
+      if (child && (
+        'commission' in fact || work.recipient !== child.issuer ||
+        work.goalRevision !== child.goalRevision || work.mandate !== child.mandate ||
+        !work.delegation || !coversLimits(work, child)
+      )) return undefined;
+      if ('grant' in work) next = work.grant;
+      else if (work.parent === undefined) return work.ref === work.mandate ? [...seen] : undefined;
+      else next = work.parent;
+      child = work;
     }
     return undefined;
   }
