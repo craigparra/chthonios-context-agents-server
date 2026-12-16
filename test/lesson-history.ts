@@ -8,7 +8,7 @@ import type { BillingDecisions } from './lesson-decisions.ts';
 import type { World } from './lesson-appointments.ts';
 import { ref } from './lesson-service.ts';
 
-export function history(w: World, b: BillingDecisions) {
+export function history(w: World, b: BillingDecisions, first: 'settlements' | 'returns' = 'settlements') {
   const { analyst } = w.scenario;
   const { pin, store, criterion, historyContract, historyPolicy, originalAuthority, seed } = b;
   const { mandate } = analyst.conditions;
@@ -58,8 +58,11 @@ export function history(w: World, b: BillingDecisions) {
     return { use, work, decision: store.read(decision)! };
   }
 
-  const dependent = previous('alias-dependent', subject, true);
-  const independent = previous('contract-verified', pin('Mapping', 'returns'), false);
+  const settlementsFirst = first === 'settlements';
+  const returns = pin('Mapping', 'returns');
+  const one = previous('record-1', settlementsFirst ? subject : returns, settlementsFirst);
+  const two = previous('record-2', settlementsFirst ? returns : subject, !settlementsFirst);
+  const [dependent, independent] = settlementsFirst ? [one, two] as const : [two, one] as const;
   const graphs = [analyst.graph, b.graph, graph];
 
   // Reconcile both pages independently under the protected assessor's own grant.

@@ -361,7 +361,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
   function withoutResult(card: Card, impact: boolean, receipt: boolean): Card {
     const { impact: page, receipt: marker, cursor, ...controls } = card;
     if (impact && page) {
-      const ids = new Set([...page.adoptions, ...page.uses]);
+      const ids = new Set([...page.adoptions, ...page.uses.map(use => use.id)]);
       return { ...controls, ...(marker && !receipt && { receipt: marker }),
         actions: controls.actions.filter(action => action !== 'review'),
         bindings: controls.bindings.filter(binding => binding.action !== 'review'),

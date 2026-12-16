@@ -89,7 +89,16 @@ export function fixture(level: Adoption['level'], allowAlternative: boolean, act
     policy, adoption: analyst.pin, analyst: base.actor, appointment: base.recipient, originalFinding };
   seedPolicy();
   seed('certification-duty', billing, assignment, secretariat.actor, originalAuthority, graph, 2);
-  seed('certification-duty', orders, { ...assignment, programme: 'orders' }, secretariat.actor, originalAuthority, graph, 2);
+  const ordersAuthority = pin('Mandate', 'orders-plan-review');
+  const ordersGraph = pin('Graph', 'orders-secretariat');
+  const ordersPolicy = pin('Policy', 'orders-plan-compatibility');
+  const ordersAssignment = { programme: 'orders', purpose: 'Review the Orders plan against Ledger migration history.',
+    criterion: pin('Criterion', 'preserve-ledger-readers'), subject: pin('Plan', 'orders'), policy: ordersPolicy,
+    analyst: 'Orders Secretariat', appointment: 'Orders Secretariat appointment',
+    originalFinding: pin('Finding', 'orders-ledger-alias') };
+  seed('plan-review-policy', ordersPolicy, { purpose: ordersAssignment.purpose, criterion: ordersAssignment.criterion,
+    visibleScopes: [ordersScope] }, 'Policy service', ordersAuthority, ordersGraph, 1);
+  seed('plan-review-duty', orders, ordersAssignment, secretariat.actor, ordersAuthority, ordersGraph, 2);
   seed('source', alias, { text: 'Ledger reader via orderNumber, assuming a unique alias.' }, 'Service', originalAuthority, graph, 5);
   seed('authoritative-contract', contract, { subject,
     text: 'Contract confirms Billing export as the Ledger reader in the Billing namespace.' }, 'Registry', originalAuthority, graph, 5);
@@ -98,7 +107,7 @@ export function fixture(level: Adoption['level'], allowAlternative: boolean, act
   if (!active) seed('source', counter, {}, 'Service', originalAuthority, graph, 5);
   const review = pin('ImpactReview', 'earlier-mapping-review');
   if (!active) {
-    seed('finding', earlierWork, { duty: orders, subject }, base.actor, analyst.conditions.mandate, graph, 9);
+    seed('finding', earlierWork, { duty: pin('Duty', 'historic-check'), subject }, base.actor, analyst.conditions.mandate, graph, 9);
     const historicalUse = pin('LessonUse', 'historic-lesson-use');
     seed('lesson-use', historicalUse, {
       actor: base.actor, source: 'agent', work: earlierWork, lesson: analyst.lesson, adoption: analyst.pin,
@@ -350,7 +359,7 @@ export function fixture(level: Adoption['level'], allowAlternative: boolean, act
       setScopes((original ??= initialProposal()).target);
     },
     changeOrders() {
-      store.setBasis(orders, { ...visibleBasis(orders), stamps: [{ scope: ordersScope, collection: ++ordersCollection }] });
+      store.setBasis(orders, { ...visibleBasis(orders), policies: [ordersPolicy], stamps: [{ scope: ordersScope, collection: ++ordersCollection }] });
     },
     holdFinding(op: Operation<Certification>) {
       const target = pin('ImpactReviewObligation', 'review-' + op.target.name);

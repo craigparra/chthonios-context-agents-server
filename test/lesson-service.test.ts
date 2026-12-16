@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { admit } from '../src/execution/admission.ts';
 import { contextOps } from '../src/execution/context.ts';
+import { proposeReview } from './lesson-scripts.ts';
 import { history } from './lesson-history.ts';
 import { lessonAppointments } from './lesson-appointments.ts';
 import { session } from '../src/retrieval/session.ts';
@@ -152,7 +153,8 @@ test('hidden hit before mandatory guidance, missing capacity and revocation afte
 
   w.store.setGuidanceAccess(base, analyst.pin, { role: analyst.conditions.class.name, conditions: analyst.conditions,
     now: 17, alternative: true, clearanceRequired: false });
-  const { graphs } = history(w, b);
+  // Reverse the Ledger rehearsal's evidence while retaining the same two use IDs.
+  const { graphs } = history(w, b, 'returns');
   b.mutate(false, 18);
   const correction = w.prepare(agent, 'challenge', { task: 'Check new namespace.', duty: b.billing,
     materials: [{ pin: counter, text: 'A different reader uses the same alias.' }], adoptions: [analyst.pin],
@@ -176,10 +178,15 @@ test('hidden hit before mandatory guidance, missing capacity and revocation afte
   const page = trace.broker.apply({ kind: 'lesson', request: { ...trace.card.bindings[0]!, action: 'impact',
     references: trace.card.references.map(r => r.id) } }).lesson!;
   assert.equal(page.impact?.state, 'complete');
-  assert.deepEqual(page.impact.uses, ['LessonUse/alias-dependent/1', 'LessonUse/contract-verified/1']);
+  assert.deepEqual(page.impact.uses, [
+    { id: 'LessonUse/record-1/1', relationship: 'investigated' },
+    { id: 'LessonUse/record-2/1', relationship: 'relied-upon' },
+  ]);
   service.acknowledgeDelivery(trace.handle);
-  assert.ok(trace.broker.apply({ kind: 'lesson', request: { ...page.bindings[1]!, action: 'review',
-    references: [page.impact.uses[0]!], reason: 'Review the dependent finding.' } }).lesson?.receipt);
+  const selection = proposeReview(page);
+  assert.deepEqual(selection.references, ['LessonUse/record-2/1']);
+  assert.ok(trace.broker.apply({ kind: 'lesson', request: selection }).lesson?.receipt);
+  assert.deepEqual((w.store.read(review)!.payload as { uses: unknown[] }).uses, [pin('LessonUse', 'record-2')]);
   w.store.setImpactAccess(impact.access, w.challenge, undefined);
   assert.throws(() => service.validateInputs(trace.handle));
   trace.stop();

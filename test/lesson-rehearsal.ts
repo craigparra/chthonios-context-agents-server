@@ -294,6 +294,9 @@ export async function rehearse(change: Change) {
   const proposals = [original];
   const dutyStates = [b.state(b.billing)];
   const firstFinding = store.read(original.payload.finding);
+  const orders = store.read(b.orders)!;
+  assert.equal(orders.tag, 'plan-review-duty');
+  assert.notDeepEqual(orders.authority, store.read(b.billing)!.authority);
   policy.setTime(policy.now() + 1);
   if (change === 'unrelated') b.changeOrders();
   else b.mutate(false, policy.now()); // Scope commit only. No notification.
@@ -320,6 +323,7 @@ export async function rehearse(change: Change) {
   assert.equal(disposition.kind, certifications.at(-1) === 'committed' ? 'committed' : 'pending');
   dutyStates.push(b.state(b.billing));
   assert.equal(b.state(b.orders), 'open');
+  assert.deepEqual(store.read(b.orders), orders);
   if (review) {
     await succeed(branch, alternative);
     adoptions.push(current(w));

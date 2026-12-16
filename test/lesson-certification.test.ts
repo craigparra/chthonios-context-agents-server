@@ -162,6 +162,15 @@ test('a disposition requires the exact certification, duty and original authorit
   const f = billingDecisions();
   const { store, certifier, secretariat, original } = f;
   assert.equal(certify(store, certifier, original).kind, 'committed');
+  const orders = store.read(f.orders)!;
+  const billing = store.read(f.billing)!;
+  assert.notDeepEqual(orders.graph, billing.graph);
+  assert.notDeepEqual(orders.authority, billing.authority);
+  for (const key of ['programme', 'purpose', 'criterion', 'subject', 'policy', 'analyst', 'appointment',
+    'adoption', 'originalFinding']) {
+    assert.notDeepEqual((orders.payload as Record<string, unknown>)[key],
+      (billing.payload as Record<string, unknown>)[key], key);
+  }
   const unrelated = f.closing(original, f.orders);
   assert.equal(dispose(store, secretariat, unrelated).kind, 'pending');
   const closing = f.closing(original);
@@ -172,6 +181,7 @@ test('a disposition requires the exact certification, duty and original authorit
   assert.equal(f.state(f.billing), 'open');
   assert.equal(dispose(store, secretariat, closing).kind, 'committed');
   assert.equal(f.state(f.billing), 'closed');
+  assert.deepEqual(store.read(f.orders), orders);
   assert.equal(f.state(f.orders), 'open');
 });
 

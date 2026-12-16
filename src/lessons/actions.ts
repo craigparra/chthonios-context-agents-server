@@ -27,7 +27,8 @@ export type Card = Readonly<{
   actions: readonly Action['action'][];
   bindings: readonly Binding[];
   references: readonly Readonly<{ id: string; ref: ResourceRef }>[];
-  impact?: Readonly<{ state: Page['state']; examined: number; adoptions: readonly string[]; uses: readonly string[] }>;
+  impact?: Readonly<{ state: Page['state']; examined: number; adoptions: readonly string[];
+    uses: readonly Readonly<{ id: string; relationship: Use['relationship'] }>[] }>;
   cursor?: string;
   receipt?: Readonly<{ kind: 'committed'; id: string }>;
 }>;

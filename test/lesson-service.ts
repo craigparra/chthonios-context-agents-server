@@ -222,7 +222,8 @@ export class LessonService extends RetrievalService {
     }, { id: result.receipt!.id, effect: result.binding.pin })) ? result.receipt : undefined;
     const view: Card = { ...base, ...(receipt && { receipt }), ...(visible && page && {
       impact: { state: page.state, examined: page.examined, adoptions: page.adoptions.map(a => alias(a.pin)),
-        uses: page.uses.map(r => alias(r.pin)) }, ...(page.next && { cursor: page.next }),
+        uses: page.uses.map(({ pin, use }) => ({ id: alias(pin), relationship: use.relationship })) },
+      ...(page.next && { cursor: page.next }),
     }) };
     return { ...inputs, card: view };
   }

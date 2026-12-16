@@ -141,6 +141,14 @@ export const challenge: Turn[] = [
 
 const page: Turn = ({ materials }, { lesson: card }) => lesson({ ...binding(card!, 'impact'), action: 'impact',
   references: [handle(card!, materials[0]!)], cursor: card!.cursor });
+export function proposeReview(card: Card): Action {
+  assert.equal(card.impact?.state, 'complete');
+  const dependent = card.impact.uses.filter(use => use.relationship === 'relied-upon');
+  assert.equal(dependent.length, 1);
+  return { ...binding(card, 'review'), action: 'review', references: dependent.map(use => use.id),
+    reason: 'Reassess the earlier alias-dependent conclusion against its contract.' };
+}
+
 export const investigate: Turn[] = [
   page,
   (context, packet) => {
@@ -148,13 +156,7 @@ export const investigate: Turn[] = [
     assert.equal(packet.lesson.impact.adoptions.length, 1);
     return page(context, packet);
   },
-  (_, { lesson: card }) => {
-    assert.equal(card?.impact?.state, 'complete');
-    const dependent = card.impact.uses.filter(id => id.includes('alias-dependent'));
-    assert.equal(dependent.length, 1);
-    return lesson({ ...binding(card, 'review'), action: 'review', references: dependent,
-      reason: 'Reassess the earlier alias-dependent conclusion against its contract.' });
-  },
+  (_, { lesson: card }) => lesson(proposeReview(card!)),
   ({ materials }, packet) => {
     assert.ok(packet.lesson?.receipt);
     return answer('Review the earlier alias-dependent conclusion.', materials[0]!);

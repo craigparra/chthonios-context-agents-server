@@ -21,6 +21,9 @@ export const lessonAction: z.ZodType<Action> = z.discriminatedUnion('action', [
   (request.action !== 'propose' || request.predecessor === undefined || request.references.includes(request.predecessor)) &&
   (request.action !== 'challenge' || request.references.includes(request.counterexample)));
 
+const impactUse = z.strictObject({
+  id, relationship: z.enum(['encountered', 'investigated', 'applied', 'relied-upon', 'rejected', 'challenged']),
+});
 const action = z.enum(['contribute', 'propose', 'use', 'challenge', 'impact', 'review']);
 const ref = z.strictObject({ context: id, apiVersion: id, namespace: id, kind: id, name: id, revision: id });
 export const lessonCard: z.ZodType<Card> = z.strictObject({
@@ -29,7 +32,8 @@ export const lessonCard: z.ZodType<Card> = z.strictObject({
   references: z.array(z.strictObject({ id, ref })).max(128),
   impact: z.strictObject({
     state: z.enum(['complete', 'partial', 'restart', 'pending']), examined: z.int().min(0).max(128),
-    adoptions: z.array(id).max(128).refine(distinct), uses: z.array(id).max(128).refine(distinct),
+    adoptions: z.array(id).max(128).refine(distinct),
+    uses: z.array(impactUse).max(128).refine(rows => distinct(rows.map(row => row.id))),
   }).refine(page => page.adoptions.length + page.uses.length <= page.examined).optional(),
   cursor: id.optional(),
   receipt: z.strictObject({ kind: z.literal('committed'), id }).optional(),
