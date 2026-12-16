@@ -93,3 +93,9 @@ If an existing claim enters the dependency scope, an earlier refutation of that 
 Where the existence of an objection is itself confidential, require the restricted review routinely, including when there is no objection. Protect the reviewer’s evidence, reasons and the revision of the restricted scope. Disclose only the result permitted for the recipient and purpose. An observable revision, a revealing rejection reason or a change in which review is requested can disclose private activity. The [retrieval tests](../../../test/memory-read.test.ts) already exercise related protections for links.
 
 The [commitment vocabulary](../../../../chthonios-context/commitment/index.md#read-the-records) distinguishes a reviewer’s Determination from a Decision that relies on it. Keep the full determination in its authorised setting. The decision authority must establish that it covers the proposal and applicable criterion and is current for the required temporal basis. Missing assurance cannot establish satisfaction. The vocabulary distinguishes insufficient evidence from disputed findings. Preserve that distinction in the protected record even where the recipient may learn only that approval is pending.
+
+## Parallel delivery
+
+**Agreed.** Chthonios owns the [ResourceScope design](../../../../chthonios/docs/superpowers/notes/2026-12-16-resource-scope.md). For 3.3c, run real supervised workers against a controlled service that implements the agreed contract. Repeat the same scenario against live Chthonios when the capability is available.
+
+While the Secretariat prepares to approve the Orders plan, commit a Ledger counterexample and deliberately drop its notification. The conditional approval must fail because the relevant scope advanced. The Secretariat then recalls the new evidence, reconsiders the plan and submits a revised determination. A change confined to Billing should leave the Ledger approval eligible to proceed.
