@@ -2,20 +2,21 @@ import type { Run } from '../src/execution/admission.ts';
 import { pinKey, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import type { Hit, Source } from '../src/retrieval/discovery.ts';
-import { levels } from '../src/retrieval/disclosure.ts';
+import { levels, type Review } from '../src/retrieval/disclosure.ts';
 import type { Plan } from '../src/retrieval/session.ts';
 import { orders } from './retrieval-fixture.ts';
 import { ScopeStore } from './retrieval-scopes.ts';
 import type { RetrievalService } from './retrieval-service.ts';
 
-type Recollection = { entry: Pin; target: Pin; reason: string };
+type Recollection = { entry: Pin; target: Pin; reason: string; synopsis?: Review['synopsis'] };
 type Options = Partial<Pick<Plan, 'reserve' | 'nextCall' | 'expires' | 'operations'>> &
-  { basis?: Basis; revision?: string };
+  { basis?: Basis; revision?: string; withoutAcceptanceMemory?: boolean };
 
 export function configure(
   service: RetrievalService, run: Run, trigger: Pin, rows: Recollection[] = [], options: Options = {},
 ) {
   const { facts, bindings } = orders();
+  const { acceptanceMemory, ...committed } = facts;
   const basis = options.basis ?? new ScopeStore().snapshot('visible');
   const purpose = 'review';
   const reader = { actor: run.actor, recipient: run.appointment, programme: facts.programme, context: run.context, purpose };
@@ -45,14 +46,15 @@ export function configure(
         b.level === 'class' ? start.policyRevisions[0]! : start.policyRevisions.at(-1)!,
     }));
     if (!prepared.has(handle)) {
-      for (const [i, { entry, target }] of rows.entries()) {
+      for (const [i, { entry, target, synopsis }] of rows.entries()) {
         service.seedRecall(handle, { entry, target, purpose, hit: hits[i]!, levels, basis, bindings: current,
-          locations: ['AU'], sensitivity: 'public' });
+          ...(synopsis && { synopsis }), locations: ['AU'], sensitivity: 'public' });
       }
       prepared.add(handle);
     }
     return {
-      bindings: current, facts: { ...facts, trigger, links, commission: start.commission },
+      bindings: current, facts: { ...(options.withoutAcceptanceMemory ? committed : facts),
+        trigger, links, commission: start.commission },
       basis, purpose, authority: 'r1', sources: [graph], expires: options.expires ?? start.limits.deadline,
       operations: options.operations ?? ['search', 'open', 'note', 'release', 'research', 'handover', 'proof'],
       reserve: options.reserve ?? { turns: 0, money: 0, bytes: 0, milliseconds: 1, actions: 1 },

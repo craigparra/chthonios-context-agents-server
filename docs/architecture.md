@@ -61,6 +61,7 @@ An ordinary check can finish with these direct references. For a wider historica
 | [Identity and lifecycle](identity-and-lifecycle.md) | A replacement client recovers the same Secretariat and a duty supplied by the test fixture. |
 | [Supervised execution](execution.md) | A worker reads mapping revision 7 and returns an evidence-backed finding. |
 | [Memory formation and reconciliation](memory.md) | After a failed attempt and a lost notification, a replacement client recovers two independently funded recollections. |
+| [Bounded retrieval and attention](retrieval.md) | A replacement Secretariat worker uses the Librarian’s comparison and reopens the evidence before recommending an amendment. |
 | [HTTP dispatch](agent-dispatch.md) | A publication can record an observation without a model call or resume an eligible wait. |
 
 These demonstrations use an in-memory test service. Two adjacent repositories exercise other parts of the workflow independently.
@@ -70,13 +71,13 @@ These demonstrations use an in-memory test service. Two adjacent repositories ex
 
 ## Memory and continuity
 
-The [Phase 3 roadmap](../../chthonios-context-agents/docs/chthonios-vision.md#the-agent-server) groups this work under 3.3. The vocabulary and the offline 3.3b rehearsal are available now. The proposed sequence from 3.3c onward starts with selecting context across entries.
+The [Phase 3 roadmap](../../chthonios-context-agents/docs/chthonios-vision.md#the-agent-server) groups this work under 3.3. The vocabulary and offline rehearsals through 3.3c are available now. Live verification is planned for 3.3f.
 
 | Increment | What the Ledger review should demonstrate |
 | --- | --- |
 | [3.3a · Vocabulary](../../chthonios-context/memory/index.md) | One acceptance supports several attributed recollections. Each disputed interpretation can have its own evidence and correction. |
 | [3.3b · Formation and reconciliation](memory.md) · [Design](superpowers/specs/2026-12-16-memory-formation-design.md) | Recover the analyst’s deliberate request and the policy record of a failed attempt after worker exit and a lost notification. Recover the Secretariat’s open duty independently of its recollections. |
-| 3.3c · Retrieval · [Approved design](superpowers/specs/2026-12-16-bounded-retrieval-design.md) · [Plan](superpowers/plans/2026-12-16-bounded-retrieval.md) · [Working decisions](superpowers/notes/2026-12-16-bounded-retrieval.md) | The Secretariat commissions the Librarian, recovers its notes and reconsiders a Ledger counterexample even when its notification is lost. |
+| [3.3c · Retrieval](retrieval.md) · [Approved design](superpowers/specs/2026-12-16-bounded-retrieval-design.md) · [Plan](superpowers/plans/2026-12-16-bounded-retrieval.md) · [Working decisions](superpowers/notes/2026-12-16-bounded-retrieval.md) | The Secretariat commissions the Librarian, recovers its notes and reconsiders a Ledger counterexample even when its notification is lost. |
 | 3.3d · Class memory | A new analyst can learn an authorised lesson about aliases after the original analyst retires. Private working notes stay with their owner. |
 | 3.3e · Preservation and curation | Follow an authorised citation to the retained revision or report a gap. Routine searches stay out of the archive. |
 | 3.3f · Live integration and scale | Verify persistence across restarts and measure retrieval quality and cost as the history grows to millions of observations. |

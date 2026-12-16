@@ -42,4 +42,4 @@ A separate test gives the Secretariat its own active handle and delivers the pla
 
 The same in-memory service survives client and worker replacement. The test uses synthetic principals, a controlled clock and simulated listeners. It leaves [HTTP dispatch](agent-dispatch.md) unchanged. Discovery covers the requested period and known outstanding work. An undiscovered older occurrence needs a check over its own period.
 
-[3.3c onward](architecture.md#memory-and-continuity) covers ranked context selection, class memory, preservation and curation. Live service persistence across restarts, deployed rules and performance at scale remain untested.
+The [3.3c rehearsal](retrieval.md) follows the Secretariat through a delegated review and a missed refutation notice. [Later increments](architecture.md#memory-and-continuity) cover class memory, preservation and curation. Live service persistence across restarts, deployed rules and performance at scale remain untested.
