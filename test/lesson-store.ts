@@ -217,6 +217,8 @@ export class LessonStore implements Store {
     }
     const [first] = batch.values();
     if (!first) return { kind: 'pending' };
+    const read = (pin: Pin) => batch.get(pinKey(pin)) ?? this.#entries.get(pinKey(pin));
+    if (![...batch.values()].every(entry => this.#lessonIndex.accepts(entry, read))) return { kind: 'pending' };
 
     const adoption = first.tag === 'adoption' ? first.payload as Adoption : undefined;
     if (adoption?.conditions) {
@@ -235,7 +237,7 @@ export class LessonStore implements Store {
 
     for (const [id, entry] of batch) {
       this.#entries.set(id, entry);
-      this.#lessonIndex.append(entry, pin => this.#entries.get(pinKey(pin)));
+      this.#lessonIndex.append(entry, read);
       if (entry.tag === 'adoption') {
         const adoption = entry.payload as Adoption;
         // Generic operation tests exercise the index with an opaque payload.

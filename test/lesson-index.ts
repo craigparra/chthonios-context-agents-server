@@ -4,7 +4,7 @@ import type {
   Challenge, ImpactIndex, ReviewObligation, ReviewProgress,
 } from '../src/lessons/impact.ts';
 import type { Entry } from '../src/lessons/operations.ts';
-import type { Assertion, Claim, Contribution, Lesson, Use } from '../src/lessons/records.ts';
+import { supportAssertions, type Assertion, type Contribution, type Lesson, type Use } from '../src/lessons/records.ts';
 import { pinKey, type Pin } from '../src/memory/policy.ts';
 
 function index(map: Map<string, Set<string>>, key: string, value: string) {
@@ -21,10 +21,7 @@ type Partition = { rows: ImpactRow[]; members: Set<string> };
 type Read = (pin: Pin) => Entry | undefined;
 
 function links(pin: Pin, read: Read): readonly Pin[] {
-  const source = read(pin);
-  if (source?.tag === 'contribution') return [pin, (source.payload as Contribution).assertion.pin];
-  if (source?.tag === 'claim') return [pin, ...(source.payload as Claim).assertions];
-  return [pin];
+  return [pin, ...(supportAssertions(read(pin), pin) ?? [])];
 }
 
 export class LessonIndex {
@@ -39,6 +36,23 @@ export class LessonIndex {
   readonly #holds = new Set<string>();
   readonly #progress = new Map<string, ReviewProgress>();
   readonly #unresolved = new Map<string, Map<string, Entry<ReviewObligation>>>();
+
+  accepts(entry: Entry, read: Read): boolean {
+    const valid = (pin: Pin) => pin.context === entry.pin.context && supportAssertions(read(pin), pin) !== undefined;
+    try {
+      if (entry.tag === 'lesson') {
+        const supports = (entry.payload as Lesson).supports;
+        return Array.isArray(supports) && [...supports].every(valid);
+      }
+      if (entry.tag === 'lesson-support') {
+        const { lesson, evidence } = entry.payload as { lesson: Pin; evidence: Pin };
+        return lesson.context === entry.pin.context && read(lesson)?.tag === 'lesson' && valid(evidence);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   append(entry: Entry, read: Read): void {
     const id = pinKey(entry.pin);

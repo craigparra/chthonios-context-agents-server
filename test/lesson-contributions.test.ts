@@ -167,3 +167,30 @@ test('re-admitting a changed occurrence does not expose the old policy effect', 
   assert.deepEqual(decisions, [{ kind: 'denied' }]);
   assert.equal(store.effectCount(), 1);
 });
+
+test('invalid assertion links leave both proposal and support batches untouched', () => {
+  for (const later of [false, true]) {
+    for (const malformed of ['missing-list', 'invalid-pin', 'foreign-pin'] as const) {
+      const { store, curator, copy } = contributionScenario();
+      const { access, op, admission } = curator;
+      if (later) assert.equal(propose(store, access, op).kind, 'committed');
+      const claim = { ...op.target, kind: 'Claim', name: 'proposed-support', identity: 'proposed-support' };
+      const assertion = copy.assertion.pin;
+      const pin = malformed === 'invalid-pin' ? { ...assertion, identity: '' } : { ...assertion, context: 'other' };
+      const record = { tag: 'claim', pin: claim, graph: admission.graph, authority: admission.authority,
+        issuer: access.actor, effectiveAt: admission.effectiveAt, recordedAt: admission.recordedAt };
+      store.seed({ ...record, payload: malformed === 'missing-list' ? { pin: claim } : { pin: claim, assertions: [pin] } });
+      store.admit(access, op.target, { ...admission, delivered: [...admission.delivered, claim] });
+      const proposal = { ...op, id: 'claim-supported', payload: { ...op.payload, supports: [assertion, claim] } };
+      const count = store.effectCount();
+      const before = store.read(op.target);
+      assert.equal(propose(store, access, proposal).kind, 'pending', malformed);
+      assert.equal(store.effectCount(), count);
+      assert.deepEqual(store.read(op.target), before);
+      assert.deepEqual(store.atomic(tx => tx.currentLesson?.(op.target)), before);
+      store.seed({ ...record, payload: { pin: claim, assertions: [assertion] } });
+      assert.equal(propose(store, access, proposal).kind, 'committed');
+      assert.equal(store.effectCount(), count + 1);
+    }
+  }
+});

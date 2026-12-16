@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { validText } from '../execution/terms.ts';
 import { pinKey, type Access, type Occurrence, type Pin } from '../memory/policy.ts';
 import { commit, type Entry, type Operation, type Result, type Store, type Transaction } from './operations.ts';
-import { validateLesson, type Assertion, type Contribution, type Lesson, type Origin } from './records.ts';
+import { supportAssertions, validateLesson, type Assertion, type Contribution, type Lesson, type Origin } from './records.ts';
 
 type Admission = Readonly<{
   owner: string;
@@ -180,7 +180,11 @@ export function propose(store: Store, access: Access, op: Operation<Lesson>): Re
     const available = next.supports.filter(pin => {
       if (!delivered(admission, pin) || pin.context !== access.context) return false;
       const source = tx.read(pin);
-      return source?.tag === 'assertion' || source?.tag === 'contribution' || source?.tag === 'claim';
+      const assertions = supportAssertions(source, pin);
+      return assertions?.every(assertion => {
+        const linked = tx.read(assertion);
+        return linked?.tag === 'assertion' && supportAssertions(linked, assertion) !== undefined;
+      }) === true;
     });
     if (!validateLesson(next, predecessor, available)) return undefined;
     if (!existing) return [entry('lesson', next.pin, admission, access, next)];

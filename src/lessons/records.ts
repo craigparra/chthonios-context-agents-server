@@ -1,6 +1,7 @@
 import { validText } from '../execution/terms.ts';
 import { pinKey } from '../memory/policy.ts';
 import type { Pin } from '../memory/policy.ts';
+import type { Entry } from './operations.ts';
 
 export type Origin = Readonly<{
   occurrence: string;
@@ -62,6 +63,24 @@ export type Use = Readonly<{
   at: number;
   reasons: readonly string[];
 }>;
+
+// Links are exact assertions in the same context, even when a claim or
+// contribution carries them. Read legacy payloads as untrusted input.
+export function supportAssertions(source: Entry | undefined, expected: Pin): readonly Pin[] | undefined {
+  try {
+    if (!source || pinKey(source.pin) !== pinKey(expected)) return undefined;
+    const payload = source.payload as Assertion | Contribution | Claim | undefined;
+    if (!payload || pinKey(payload.pin) !== pinKey(expected)) return undefined;
+    const assertions = source.tag === 'claim' ? (payload as Claim).assertions :
+      source.tag === 'contribution' ? [(payload as Contribution).assertion?.pin] :
+      source.tag === 'assertion' ? [payload.pin] : undefined;
+    if (!Array.isArray(assertions) || assertions.length === 0) return undefined;
+    return [...assertions].every(pin => pin?.context === expected.context && pin.kind === 'Statement' &&
+      pin.apiVersion === 'context.chthonios.org/v1' && pinKey(pin).length > 0) ? assertions : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function validateLesson(next: Lesson, prior: Lesson | undefined, available: readonly Pin[]): boolean {
   try {
