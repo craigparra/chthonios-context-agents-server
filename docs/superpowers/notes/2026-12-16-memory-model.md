@@ -71,6 +71,22 @@ For example, Monday’s manifest lists the three original interpretations and fi
 
 A resource mutation can prompt a check while formation is incomplete. Receiving that mutation grants no permission to act. For example, policy might allow an incident responder to investigate a provisional warning while an architectural review waits for verified findings.
 
+### Remembering during an attempt
+
+**Agreed.** A worker may deliberately request formation through a supervised `remember` operation while its commission is running. The service records an authorised acceptance before returning a request reference. The worker can continue without waiting for formation. An authorised reader can inspect progress by reference. Only verified completion establishes that the procedure produced its required outputs.
+
+An accepted request survives worker loss, a failed attempt or a dropped notification. Reconciliation can find it from committed state. If the reply was lost, an authorised retry of the same request recovers the same acceptance without duplicating work or funding. The dispatcher’s HTTP 202 is a separate, best-effort delivery acknowledgement.
+
+Policy can independently trigger formation on successful and unsuccessful outcomes. The analyst may remember a mapping ambiguity while the platform later records that an inadequate context budget prevented completion. Preserve their distinct authorship and purpose.
+
+### Funding formation
+
+**Agreed.** Policy selects the funding source. Routine discretionary work may use the originating commission. A responsible office can fund institutional requirements under its own mandate and standing acceptance. Exceptional requests may seek additional delegated funding. Asking another office to pay conveys no spending authority.
+
+For example, an analyst with 20 cents left cannot fund a five-dollar investigation from that commission. A receiving office may accept the cost under an applicable mandate. Otherwise the investigation needs separate funding before spending can begin. An [operational shortfall](../../commitments-and-custody.md#when-capacity-runs-out) leaves a mandatory duty outstanding.
+
+The [attempt journal](../../../src/execution/journal.ts) accounts for the worker’s actions. The prototype design must distinguish the cost of submitting a request from the cost of fulfilling it, and explain what happens to any reservation when the original attempt settles first.
+
 ### First prototype
 
 The procedure’s representation and the components to exercise in the first prototype remain open. The [executor’s current result contract](../../../src/execution/terms.ts) is a finding with evidence. The [execution guide](../../execution.md#run-ledger-offline) shows what a completed attempt records. Returning a finding alone does not express an agent’s decision to remember it.
