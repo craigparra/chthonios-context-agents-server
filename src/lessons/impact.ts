@@ -77,12 +77,16 @@ function entry<T>(tag: string, pin: Pin, graph: Pin, issuer: string, authority: 
   return { tag, pin, graph, issuer, authority, effectiveAt: at, recordedAt: at, payload };
 }
 
-export function recordUse(store: Store, access: Access, op: Operation<Use>): Result {
+export type UseDraft = Omit<Use, 'at'>;
+
+export function recordUse(store: Store, access: Access, op: Operation<UseDraft & { at?: number }>,
+  permitLink?: (tx: Transaction, grant: UseAdmission) => boolean): Result {
   return commit(store, access, op, (tx, { target, owner, payload }) => {
     const grant = tx.impact?.useAdmission(access, target);
     const work = tx.read(payload.work);
     const stored = tx.read(payload.adoption);
     if (!grant || !work || stored?.tag !== 'adoption' || tx.read(payload.lesson)?.tag !== 'lesson') return undefined;
+    if (permitLink && !permitLink(tx, grant)) return { kind: 'denied' };
     const adoption = stored.payload as Adoption;
     const evidence = useEvidence(payload.evidence, pin => tx.read(pin));
     if (!samePin(work.graph, grant.graph) || !samePin(adoption.lesson, payload.lesson) ||
@@ -99,12 +103,13 @@ export function recordUse(store: Store, access: Access, op: Operation<Use>): Res
           tx.adoptionSuspended(adoption, adoption.graph, evidence) ||
           (!samePin(adoption.graph, grant.graph) && tx.adoptionSuspended(adoption, grant.graph, evidence))) return undefined;
     }
-    return [entry('lesson-use', target, grant.graph, owner, grant.authority, grant.now, payload)];
+    return [entry('lesson-use', target, grant.graph, owner, grant.authority, grant.now, { ...payload, at: grant.now })];
   }, (tx, caller, { owner, target, basis, payload: row }) => {
     try {
       const grant = tx.impact?.useAdmission(caller, target);
       return owner === caller.actor && current(caller, target, basis) && !!grant?.delivered &&
-        grant.actor === row.actor && grant.source === row.source && grant.now === row.at && Number.isFinite(row.at) &&
+        grant.actor === row.actor && grant.source === row.source && Number.isFinite(grant.now) &&
+        (row.at === undefined || grant.now === row.at) && (permitLink?.(tx, grant) ?? true) &&
         samePin(grant.work, row.work) && samePin(grant.delivered.lesson, row.lesson) &&
         samePin(grant.delivered.adoption, row.adoption) &&
         scoped([row.work, row.lesson, row.adoption, grant.graph, grant.authority], caller.context) &&

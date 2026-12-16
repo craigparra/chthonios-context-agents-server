@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyLesson, finishLessonUse, type Action, type Inputs } from '../src/lessons/actions.ts';
+import { pinKey } from '../src/memory/policy.ts';
+import type { Store } from '../src/lessons/operations.ts';
 import { allowsLessons } from '../src/execution/terms.ts';
 import { actionScenario, adoptionScenario, contributionScenario, example } from './lesson-fixture.ts';
 
@@ -52,14 +54,14 @@ test('a declaration links only to the exact finding of a successful attempt', ()
   const binding = { action: 'use', target: 'declare', requestId: 'declared-use' } as const;
   const request = { ...binding, references: references.map(reference => reference.id), relationship: 'relied-upon',
     reason: 'The mapping confirmed the alias.' } satisfies Action;
-  function admitTarget(target: typeof declaration) {
+  function admitTarget(target: typeof declaration, now = 11, mandate = authority) {
     const basis = { context: access.context, proposal: target, temporal: 'current' as const, policies: [authority],
       stamps: [{ scope: graph, collection: 1 }] };
     store.setBasis(target, basis);
     store.grant(access, start.actor, target);
     store.grantEffect(access, start.actor, target);
-    store.setUseAdmission(access, target, { actor: start.actor, source: 'agent', work, graph, authority,
-      delivered: { lesson: analyst.lesson, adoption: analyst.pin }, now: 11, evidence: [mapping7], cleared: true });
+    store.setUseAdmission(access, target, { actor: start.actor, source: 'agent', work, graph, authority: mandate,
+      delivered: { lesson: analyst.lesson, adoption: analyst.pin }, now, evidence: [mapping7], cleared: true });
     return basis;
   }
   const basis = admitTarget(declaration);
@@ -72,7 +74,10 @@ test('a declaration links only to the exact finding of a successful attempt', ()
       bindings: [{ ...binding, pin: declaration, basis, references: request.references }],
       check: handle => handle === actor.handle },
   };
-  assert.equal(applyLesson(store, inputs, request).kind, 'committed');
+  const declared = applyLesson(store, inputs, request);
+  assert.equal(declared.kind, 'committed');
+  admitTarget(declaration, 12);
+  assert.deepEqual(applyLesson(store, { ...inputs, now: 12 }, request), declared);
   assert.equal(store.read(declaration)?.tag, 'lesson-use-proposal');
   assert.equal(store.read(linked), undefined);
 
@@ -84,14 +89,34 @@ test('a declaration links only to the exact finding of a successful attempt', ()
     finish: { status: 'succeeded' as const, reporter: start.actor, performer: start.appointment,
       elapsed: 1, charged: 0, released: 0, measured: 0, unresolved: [],
       result: { answer: 'Alias verified', evidence: [references[2]!.ref] } } };
-  const finish = (record: typeof ended | typeof succeeded) =>
-    finishLessonUse(store, { inspect: () => record }, access, declaration, linked, linkedBasis);
+  const finish = (record: typeof ended | typeof succeeded, backend: Store = store) =>
+    finishLessonUse(backend, { inspect: () => record }, access, declaration, linked, linkedBasis);
   assert.equal(finish(ended).kind, 'denied');
   store.seed({ ...finding, payload: { ...finding.payload, attempt: 'unrelated-attempt' } });
   assert.equal(finish(succeeded).kind, 'denied');
   store.seed(finding);
-  assert.equal(finish(succeeded).kind, 'committed');
+  let switched = false;
+  const changing: Store = { atomic: run => store.atomic(tx => {
+    const impact = tx.impact!;
+    return run({ ...tx, impact: { ...impact, useAdmission(caller, target) {
+      const grant = impact.useAdmission(caller, target);
+      if (!switched && pinKey(target) === pinKey(linked)) {
+        switched = true;
+        admitTarget(linked, 11, pin('Mandate', 'replacement-authority'));
+      }
+      return grant;
+    } } });
+  }) };
+  assert.equal(finish(succeeded, changing).kind, 'denied');
+  assert.equal(switched, true);
+  assert.equal(store.read(linked), undefined);
+  admitTarget(linked, 11);
+  const finished = finish(succeeded);
+  assert.equal(finished.kind, 'committed');
+  admitTarget(linked, 13);
+  assert.deepEqual(finish(succeeded), finished);
   assert.equal(store.read(linked)?.tag, 'lesson-use');
+  assert.equal(store.read(linked)?.recordedAt, 11);
 });
 
 test('the Curator proposes a revision using the exact delivered predecessor', () => {

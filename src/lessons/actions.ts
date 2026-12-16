@@ -6,7 +6,7 @@ import { pinKey, type Access, type Pin } from '../memory/policy.ts';
 import type { Basis } from '../retrieval/basis.ts';
 import type { Capacity } from '../retrieval/funding.ts';
 import { contribute, propose } from './contributions.ts';
-import { challenge, impact, recordUse, type Page, type Query } from './impact.ts';
+import { challenge, impact, recordUse, type Page, type Query, type UseDraft } from './impact.ts';
 import { commit, type Entry, type Operation, type Result, type Store, type Transaction } from './operations.ts';
 import type { Assertion, Contribution, Lesson, Use } from './records.ts';
 
@@ -104,7 +104,7 @@ function validAction(request: Action): boolean {
   }
 }
 
-type UseProposal = Readonly<{ start: Start; use: Use }>;
+type UseProposal = Readonly<{ start: Start; use: UseDraft }>;
 type ImpactProposal = Readonly<{ query: Query; proof: string; uses: readonly Pin[]; reason: string }>;
 
 export function applyLesson(store: Store, inputs: Inputs, request: Exclude<Action, { action: 'impact' }>): Result;
@@ -196,8 +196,8 @@ export function applyLesson(store: Store, inputs: Inputs, request: Action): Resu
       const { lesson, adoption } = grant.delivered;
       const expected = new Set([lesson, adoption, ...grant.evidence].map(pinKey));
       if (resolved.length !== expected.size || resolved.some(pin => !expected.has(pinKey(pin)))) return denied;
-      const use: Use = { actor: grant.actor, source: 'agent', work, lesson, adoption, evidence: grant.evidence,
-        relationship: request.relationship, at: grant.now, reasons: [request.reason] };
+      const use: UseDraft = { actor: grant.actor, source: 'agent', work, lesson, adoption, evidence: grant.evidence,
+        relationship: request.relationship, reasons: [request.reason] };
       return commit(scoped, access, op<UseProposal>({ start, use }), (tx, current) =>
         resolved.every(pin => {
           const source = tx.read(pin);
@@ -257,19 +257,17 @@ export function finishLessonUse(store: Store, journal: Pick<Journal, 'inspect'>,
   if (snapshot.invalidated || snapshot.status !== 'succeeded' || snapshot.finish?.status !== 'succeeded' ||
       !isDeepStrictEqual(start, snapshot.start)) return denied;
   const evidence = new Set(snapshot.finish.result.evidence.map(resourceKey));
-  const checked = store.atomic(tx => {
-    const grant = tx.impact?.useAdmission(access, target);
+  if (evidence.size !== use.evidence.length || use.evidence.some(pin => !pin.namespace ||
+      !evidence.has(resourceKey({ ...pin, namespace: pin.namespace })))) return denied;
+  return recordUse(store, access, { id: JSON.stringify(['finished-lesson-use', pinKey(declaration)]),
+    owner: access.actor, target, basis, payload: use }, (tx, grant) => {
     const finding = tx.read(use.work);
     const payload = finding?.payload as { attempt?: string; appointment?: string; evidence?: readonly Pin[] } | undefined;
-    return grant && same(grant.graph, row.graph) && same(grant.authority, row.authority) &&
+    return same(grant.graph, row.graph) && same(grant.authority, row.authority) &&
+      isDeepStrictEqual(tx.read(declaration), row) &&
       finding?.tag === 'finding' && same(finding.pin, use.work) && same(finding.graph, row.graph) &&
       same(finding.authority, row.authority) && finding.issuer === access.actor &&
       payload?.attempt === start.attempt && payload.appointment === start.appointment &&
-      isDeepStrictEqual(payload.evidence?.map(pinKey).sort(), use.evidence.map(pinKey).sort()) &&
-      evidence.size === use.evidence.length && use.evidence.every(pin => pin.namespace &&
-        evidence.has(resourceKey({ ...pin, namespace: pin.namespace }))) ? grant : undefined;
+      isDeepStrictEqual(payload.evidence?.map(pinKey).sort(), use.evidence.map(pinKey).sort());
   });
-  if (!checked) return denied;
-  return recordUse(store, access, { id: JSON.stringify(['finished-lesson-use', pinKey(declaration)]),
-    owner: access.actor, target, basis, payload: { ...use, at: checked.now } });
 }
