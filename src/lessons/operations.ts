@@ -3,6 +3,7 @@ import { validText } from '../execution/terms.ts';
 import type { Access, Pin } from '../memory/policy.ts';
 import { sameBasis, type Basis } from '../retrieval/basis.ts';
 import type { Adoption, AdoptionHead, AdoptionScope, DecisionAuthority } from './adoption.ts';
+import type { DisclosureAuthority, GuidanceAccess } from './disclosure.ts';
 import type { ContributionWork, LessonAdmission } from './contributions.ts';
 
 export type Operation<T> = Readonly<{
@@ -47,6 +48,8 @@ export interface Transaction {
   adoptionScope?(adoption: Adoption): AdoptionScope | undefined;
   adoptionHead?(adoption: Adoption): AdoptionHead | undefined;
   decisionAuthority?(authority: Pin): DecisionAuthority | undefined;
+  disclosureAuthority?(authority: Pin): DisclosureAuthority | undefined;
+  guidanceAccess?(access: Access, adoption: Pin): GuidanceAccess | undefined;
   releaseCovers?(adoption: Adoption, at: number): boolean;
   // The first entry is the effect named by the receipt. Publish the batch,
   // indexes and operation together, or return without changing any of them.

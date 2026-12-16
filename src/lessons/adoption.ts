@@ -4,6 +4,7 @@ import { validText } from '../execution/terms.ts';
 import { pinKey, type Access, type Pin } from '../memory/policy.ts';
 import { sameBasis, type Basis } from '../retrieval/basis.ts';
 import { commit, type Entry, type Operation, type Result, type Store, type Transaction } from './operations.ts';
+import type { Audience } from './disclosure.ts';
 import type { Lesson } from './records.ts';
 
 const requirements = {
@@ -71,6 +72,7 @@ export type Adoption = Readonly<{
 
 export type AdoptionScope = Readonly<{
   graph: Pin;
+  audience: Audience;
   conditions: Conditions;
   criterion: Pin;
   policy: Pin;

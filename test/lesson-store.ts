@@ -2,14 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import type { Committed, Entry, Operation, Result, Store, Transaction } from '../src/lessons/operations.ts';
-import { adoptionScopeKey, continuity, type Adoption, type AdoptionScope, type DecisionAuthority } from '../src/lessons/adoption.ts';
+import { adoptionScopeKey, type Adoption, type AdoptionScope, type DecisionAuthority } from '../src/lessons/adoption.ts';
+import { releaseCovers, type DisclosureAuthority, type GuidanceAccess } from '../src/lessons/disclosure.ts';
 import { contributionBinding, type ContributionWork, type LessonAdmission } from '../src/lessons/contributions.ts';
 
 function grantKey({ context, programme, actor, recipient, purpose }: Access, owner: string, target: Pin) {
   return JSON.stringify([context, programme, actor, recipient, purpose, owner, pinKey(target)]);
 }
-
-type ReleaseFact = Pick<Adoption, 'graph' | 'lesson' | 'purpose' | 'conditions' | 'period'>;
 
 export class LessonStore implements Store {
   #bases = new Map<string, Basis>();
@@ -18,7 +17,8 @@ export class LessonStore implements Store {
   #adoptionHeads = new Map<string, Adoption>();
   #adoptionScopes = new Map<string, AdoptionScope>();
   #decisionAuthorities = new Map<string, DecisionAuthority>();
-  #releaseFacts = new Map<string, ReleaseFact>();
+  #disclosureAuthorities = new Map<string, DisclosureAuthority>();
+  #guidanceAccess = new Map<string, GuidanceAccess>();
   #suspended = new Set<string>();
   #operations = new Map<string, Committed>();
   #grants = new Set<string>();
@@ -87,9 +87,15 @@ export class LessonStore implements Store {
     this.#decisionAuthorities.set(pinKey(pin), structuredClone(authority));
   }
 
-  setReleaseFact(pin: Pin, release: ReleaseFact | undefined): void {
-    if (release) this.#releaseFacts.set(pinKey(pin), structuredClone(release));
-    else this.#releaseFacts.delete(pinKey(pin));
+  setDisclosureAuthority(pin: Pin, authority: DisclosureAuthority | undefined): void {
+    if (authority) this.#disclosureAuthorities.set(pinKey(pin), structuredClone(authority));
+    else this.#disclosureAuthorities.delete(pinKey(pin));
+  }
+
+  setGuidanceAccess(access: Access, adoption: Pin, scope: GuidanceAccess | undefined): void {
+    const key = grantKey(access, '', adoption);
+    if (scope) this.#guidanceAccess.set(key, structuredClone(scope));
+    else this.#guidanceAccess.delete(key);
   }
 
   suspendAdoption(pin: Pin): void {
@@ -108,7 +114,7 @@ export class LessonStore implements Store {
     if (this.#inTransaction) throw Error('Nested lesson transaction');
     this.#inTransaction = true;
     try {
-      return run({
+      const tx: Transaction = {
         authorised: (access, { owner, target }, receipt) =>
           this.#grants.has(grantKey(access, owner, target)) &&
           (receipt === undefined || this.#effectGrants.has(grantKey(access, owner, receipt.effect))),
@@ -124,15 +130,12 @@ export class LessonStore implements Store {
           if (adoption) return { adoption: structuredClone(adoption), suspended: this.#suspended.has(pinKey(adoption.pin)) };
         },
         decisionAuthority: pin => structuredClone(this.#decisionAuthorities.get(pinKey(pin))),
-        releaseCovers: (row, at) => {
-          const release = this.#releaseFacts.get(pinKey(row.release));
-          return release !== undefined && pinKey(release.graph) === pinKey(row.graph) &&
-            pinKey(release.lesson) === pinKey(row.lesson) && release.purpose === row.purpose &&
-            release.conditions.purpose === row.purpose && release.period.from <= at && at < release.period.until &&
-            continuity(row, release.conditions) === 'eligible';
-        },
+        disclosureAuthority: pin => structuredClone(this.#disclosureAuthorities.get(pinKey(pin))),
+        guidanceAccess: (access, adoption) => structuredClone(this.#guidanceAccess.get(grantKey(access, '', adoption))),
+        releaseCovers: (row, at) => releaseCovers(tx, row, at),
         append: (key, operation, entries) => this.#append(key, operation, entries),
-      });
+      };
+      return run(tx);
     } finally {
       this.#inTransaction = false;
     }

@@ -3,6 +3,7 @@ import { adoptionScopeKey, adopt, type Adoption, type Conditions, type Endorseme
 
 import type { Assertion, Claim, Contribution, Lesson } from '../src/lessons/records.ts';
 import type { ContributionWork, LessonAdmission } from '../src/lessons/contributions.ts';
+import { release, type Guidance, type GuidanceAccess, type Release } from '../src/lessons/disclosure.ts';
 import type { Operation } from '../src/lessons/operations.ts';
 import { LessonStore } from './lesson-store.ts';
 
@@ -195,6 +196,36 @@ export function adoptionScenario() {
   seed('lesson', l1.pin, l1, synthesis, l1.author);
   seed('source', mapping7, {}, synthesis, 'service');
 
+  function prepareRelease(adoption: Adoption, text?: string, programme = 'billing') {
+    const lesson = store.read(adoption.lesson)?.payload as Lesson;
+    const authority = pin('Mandate', 'disclose-' + adoption.release.name);
+    const actor = 'Orders disclosure officer';
+    const access: Access = {
+      context: adoption.graph.context, programme: 'orders', purpose: adoption.purpose,
+      actor, recipient: 'review-receipts',
+    };
+    const payload: Release = {
+      pin: adoption.release, graph: adoption.graph, lesson: adoption.lesson, review: adoption.assessment,
+      content: text ?? lesson.guidance, assumptions: lesson.conditions, limits: lesson.limits,
+      conditions: adoption.conditions, audience: { programme, role: adoption.conditions.class.name },
+      purpose: adoption.purpose, authority, period,
+    };
+    const now = adoption.period.from;
+    const op: Operation<Release> = {
+      id: 'disclosure:' + adoption.release.identity + ':' + adoption.release.revision,
+      owner: actor, target: adoption.release, payload,
+      basis: {
+        context: access.context, proposal: adoption.release, temporal: 'current', policies: [authority],
+        stamps: [{ scope: curator, collection: now }],
+      },
+    };
+    store.setBasis(op.target, op.basis);
+    store.grant(access, actor, op.target);
+    store.grantEffect(access, actor, op.target);
+    store.setDisclosureAuthority(authority, { role: 'discloser', actor, approved: payload, period, now });
+    return { access, op };
+  }
+
   function prepare({ payload, change = 'initial', conclusion = 'satisfied', expires, noRelease,
     selfEndorsed, staleAssessment, wrongSubject }: AdoptionCase) {
     const { pin: target, authority, graph, conditions, period: { from: now } } = payload;
@@ -213,14 +244,15 @@ export function adoptionScenario() {
     store.grantEffect(access, op.owner, target);
     store.setAdoptionScope(payload, {
       graph, conditions, criterion, now, policy: succession, automatic: ['clarification', 'examples'],
+      audience: { programme: 'billing', role: conditions.class.name },
     });
     store.setDecisionAuthority(authority, {
       role: payload.mode, actor, scope, period: expires ? { ...period, until: now } : period,
       levels: [payload.level],
     });
     const assessment: Review = {
-      pin: payload.assessment, actor: 'Mapping specialist', mandate: specialist, criterion, proposal: target,
-      subject: wrongSubject ? l2.pin : payload.lesson, evidence: [mapping7], period, reasons: ['Reviewed the mapping contract.'], conclusion, change,
+      pin: payload.assessment, actor: 'Orders-reviewer', mandate: specialist, criterion, proposal: target,
+      subject: wrongSubject ? l2.pin : payload.lesson, evidence: [mapping7], period, reasons: ['private-note: Reviewed the mapping contract.'], conclusion, change,
       basis: staleAssessment ? { ...basis, stamps: [{ scope: graph, collection: now - 1 }] } : basis,
     };
     store.setDecisionAuthority(specialist, { role: 'specialist', actor: assessment.actor, scope, period });
@@ -232,9 +264,11 @@ export function adoptionScenario() {
     };
     store.setDecisionAuthority(endorser, { role: 'endorser', actor: endorsement.actor, scope, period });
     seed('endorsement', endorsement.pin, endorsement, endorsement.authority, endorsement.actor);
-    store.setReleaseFact(payload.release, noRelease ? undefined : {
-      graph, lesson: payload.lesson, purpose: payload.purpose, conditions, period,
-    });
+    if (!noRelease && !expires && !selfEndorsed && !staleAssessment && !wrongSubject &&
+        conclusion === 'satisfied' && !store.read(payload.release)) {
+      const disclosure = prepareRelease(payload);
+      release(store, disclosure.access, disclosure.op);
+    }
     return { access, op };
   }
 
@@ -259,5 +293,27 @@ export function adoptionScenario() {
     const { access, op } = prepare('payload' in input ? input : { payload: input });
     return adopt(store, access, op);
   }
-  return { store, pin, decide, prepare, analyst, architect, successor };
+  return { store, pin, decide, prepare, prepareRelease, analyst, architect, successor };
+}
+
+export function disclosureScenario() {
+  const scenario = adoptionScenario();
+  const { store, analyst, prepare, prepareRelease } = scenario;
+  const adoption = prepare({ payload: analyst, noRelease: true });
+  const content = 'When tracing dependencies through aliases, check the originating and consuming namespaces before accepting a match.';
+  const decision = prepareRelease(analyst, content);
+  const billingAccess: Access = {
+    context: analyst.pin.context, programme: 'billing', actor: 'Billing analyst',
+    recipient: 'billing-appointment', purpose: analyst.purpose,
+  };
+  const reader: GuidanceAccess = {
+    now: 10, role: 'dependency-analyst', conditions: analyst.conditions, clearanceRequired: false, alternative: true,
+  };
+  store.setGuidanceAccess(billingAccess, analyst.pin, reader);
+  const approvedView: Guidance = {
+    lesson: analyst.lesson, adoption: analyst.pin, content,
+    conditions: ['Within the reviewed mappings.'], limits: ['Assumes aliases are unique.'],
+    level: 'mandatory', clearance: 'available', alternative: true,
+  };
+  return { ...scenario, billingAccess, decision, adoption, approvedView, reader };
 }
