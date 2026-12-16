@@ -106,3 +106,17 @@ The lesson can outlive its originating class. Preserve attribution to the origin
 | Adopting authority | Decide whether the lesson remains suitable for each intended use in its class or programme. |
 
 For example, when two namespaces reuse an alias, the Curator can commission a specialist to investigate the false match, coordinate any revision and identify affected adoptions. The custodian preserves the original evidence throughout. Each adopting authority decides whether its use can continue and under what conditions. The [disclosure rules](#sharing-across-programmes) apply throughout the review.
+
+## Lesson revisions and evolving evidence
+
+**Agreed.** Create a new lesson revision when its meaning or conditions of applicability change. Evidence, challenges, endorsements and class adoptions can evolve independently. For each consequential use, preserve the exact lesson revision, applicable adoption and evidence revisions that informed the decision.
+
+| Change | What to record |
+| --- | --- |
+| A second analyst independently confirms the alias technique. | Link the supporting observation to the existing lesson revision. |
+| Two namespaces reuse an alias for different fields. | Record a challenge and assess its impact on current and previous uses. |
+| The lesson now requires namespace verification. | Issue a new lesson revision with the narrower conditions. |
+| An authority changes the uses it endorses. | Record a new endorsement decision. |
+| The architect class changes how it uses the technique. | Revise that class’s adoption. |
+
+A material challenge can suspend authorised reliance on revision 3 before anyone formulates revision 4. Apply the [3.3c reconciliation rules](2026-12-16-bounded-retrieval.md#keeping-a-decision-current) at consequential decision boundaries. A change to a relevant `ResourceScope` signals that the agent must check what changed. The outcome of that check determines whether the change matters for the proposed use.
