@@ -44,6 +44,7 @@ Delivery is best effort. An accepted publication can be lost. A replacement clie
 
 The dispatch part of 3.4 came forward. Scheduling, general commissioning and live Chthonios integration remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
 
+- [Commitments, custody and the shared contract for 3.3b](docs/commitments-and-custody.md)
 - [Agent identity under the platform constitution](docs/superpowers/specs/2026-12-15-agent-identity-and-lifecycle-design.md)
 - [Supervised execution design](docs/superpowers/specs/2026-12-15-agent-execution-design.md)
 - [HTTP delivery scope and checks](docs/http-dispatch.md)

@@ -4,6 +4,8 @@ An analyst finds that Ledger reads an order number through an alias in mapping r
 
 The answer starts with the accepted duty in Chthonios. Even if every notification is lost, the duty remains open until an authorised decision closes it, transfers it or escalates it.
 
+The [commitments and custody decisions](commitments-and-custody.md) explain when responsibility attaches and how a reviewer can establish it after a missed notification.
+
 ## Follow one commitment
 
 This is the intended workflow. The [demonstrations below](#what-can-i-run-today) exercise parts of it separately.
@@ -78,4 +80,4 @@ The [Phase 3 roadmap](../../chthonios-context-agents/docs/chthonios-vision.md#th
 | 3.3e · Preservation and curation | Follow an authorised citation to the retained revision or report a gap. Routine searches stay out of the archive. |
 | 3.3f · Live integration and scale | Verify persistence across restarts and measure retrieval quality and cost as the history grows to millions of observations. |
 
-A separate commitment vocabulary can describe who owes the check, who can transfer it and what discharges it. The first formation tests can use a controlled record of acceptance. They need no new authority to issue or close duties.
+The [commitment vocabulary session](../../chthonios-context/docs/superpowers/notes/2026-12-16-commitment-vocabulary.md) runs in parallel with 3.3b. Both use the [same questions about coverage and authority](commitments-and-custody.md#shared-contract-for-the-two-workstreams). The formation tests can use a controlled record of acceptance. They need no new authority to issue or close duties.
