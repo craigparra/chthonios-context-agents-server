@@ -92,3 +92,17 @@ A lesson can apply across class revisions, personas and agent classes. Check the
 A revision to the shared lesson can trigger reassessment across all adopting classes. A restriction specific to architectural impact analysis can affect the architect’s adoption alone. Preserve the exact lesson revision and applicable adoption behind each recorded use.
 
 The lesson can outlive its originating class. Preserve attribution to the original contributors and account for continuing stewardship under the [custody arrangements](../../commitments-and-custody.md#standing-acceptance-and-custody). Adoption alone grants no access to the originating class’s private records.
+
+## Distributed stewardship
+
+**Agreed.** The Curator coordinates stewardship. Each responsibility can be delegated independently. One participant may hold several roles where expressly authorised.
+
+| Role | Responsibility |
+| --- | --- |
+| Contributor | Provide an attributable account of the original observation and its supporting evidence. |
+| Designated custodian | Preserve the lesson and its evidence, maintain their integrity and keep them available to authorised participants. |
+| Curator | Coordinate quality review, reconcile duplicates, investigate challenges and arrange reassessment. |
+| Domain specialist | Assess the substantive validity and limits of the lesson within a particular domain. |
+| Adopting authority | Decide whether the lesson remains suitable for each intended use in its class or programme. |
+
+For example, when two namespaces reuse an alias, the Curator can commission a specialist to investigate the false match, coordinate any revision and identify affected adoptions. The custodian preserves the original evidence throughout. Each adopting authority decides whether its use can continue and under what conditions. The [disclosure rules](#sharing-across-programmes) apply throughout the review.
