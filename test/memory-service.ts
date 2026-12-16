@@ -313,13 +313,14 @@ export class MemoryService extends ExecutionFixture implements FormationStore, S
 
   publish(access: Access, step: Step, outputs: readonly Output[], cost: number) {
     const work = this.work(access, { request: step.request });
-    const { recovered, group } = checkPublication(work, access, step, { outputs, cost });
+    const { recovered, group, at } = checkPublication(work, access, step, { outputs, cost });
     const { activity, now } = work;
     const pending = activity.steps[step.ordinal]!;
     if (!recovered && cost) {
       this.invocations.push(step.id);
       if (this.formationFault === 'unknown') {
         this.formationFault = undefined;
+        pending.at = now;
         pending.uncertain = true;
         activity.version++;
         denied();
@@ -327,7 +328,7 @@ export class MemoryService extends ExecutionFixture implements FormationStore, S
     }
     const history = this.written.get(step.request) ?? [];
     this.written.set(step.request, [...history, ...group]);
-    activity.formedAt ??= now;
+    activity.formedAt ??= at;
     activity.steps[step.ordinal] = { ...structuredClone(step), cost };
     activity.version++;
     if (this.formationFault === 'after') {
@@ -340,8 +341,9 @@ export class MemoryService extends ExecutionFixture implements FormationStore, S
     const work = this.work(access, receipt);
     const { activity } = work;
     if (!this.grants.has(permission(access, activity.intent.key, 'repair'))) denied();
-    const { outputRevisions, group } = repairGroup(work, ordinal);
-    this.written.get(receipt.request)!.push(...group);
+    const history = this.written.get(receipt.request) ?? denied();
+    const { outputRevisions, group } = repairGroup(work, ordinal, history);
+    history.push(...group);
     activity.outputRevisions = outputRevisions;
     activity.version++;
   }

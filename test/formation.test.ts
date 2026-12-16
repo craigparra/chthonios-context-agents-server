@@ -219,3 +219,43 @@ test('a suspended initiator cannot form, an independently authorised executor ca
   assert.deepEqual(store.activity(access, receipt).steps.map(s => s.cost), [1, 0]);
   assert.equal(store.outputs(access, receipt).filter(o => o.role === 'claim').length, 1);
 });
+
+test('delayed proof recovers the original base effect, time and charge exactly once', () => {
+  const { store, receipt, activity, outputs, group, next } = fixture('record');
+  store.policy.setTime(35);
+  const original = group(0);
+  store.formationFault = 'unknown';
+  assert.equal(next(), 'blocked');
+  const pending = activity().steps[0]!;
+  assert.equal(activity().formedAt, undefined);
+  assert.equal(pending.cost, undefined);
+  store.policy.setTime(40);
+  store.results.set(pending.id, { outputs: group(0), cost: 1 });
+  assert.equal(next(), 'blocked');
+  store.results.set(pending.id, { outputs: original, cost: 1 });
+  assert.equal(next(), 'progress');
+  assert.equal(next(), 'ready');
+  assert.deepEqual(store.invocations, [pending.id]);
+  assert.deepEqual(activity().steps.map(s => [s.id, s.cost]), [[pending.id, 1]]);
+  assert.equal(activity().formedAt, 35);
+  assert.deepEqual(outputs(), original);
+  validateOutputs(activity(), store.profile(access, receipt), outputs());
+});
+
+test('authorised repair rejects an occupied revision hidden from the current view', () => {
+  const { store, receipt, intent, activity, outputs, next } = fixture('record');
+  assert.equal(next(), 'progress');
+  const entry = outputs().find(o => o.role === 'entry')!;
+  entry.pin.revision = '2';
+  store.changeOutput(receipt, 'entry', 0, entry);
+  assert.equal(outputs().some(o => o.role === 'entry'), false);
+  store.allowMemory(access, intent.key, 'repair', true);
+  const before = activity();
+  const history = store.outputHistory(access, receipt);
+  assert.throws(() => store.repair(access, receipt, 0));
+  assert.deepEqual(activity(), before);
+  const after = store.outputHistory(access, receipt);
+  assert.deepEqual(after, history);
+  assert.equal(new Set(after.map(o => pinKey(o.pin))).size, after.length);
+  assert.equal(next(), 'blocked');
+});
