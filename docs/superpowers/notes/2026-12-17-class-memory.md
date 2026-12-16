@@ -178,3 +178,20 @@ For example, an auditor starts under revision 3. Revision 4 introduces an additi
 For example, an auditor must establish dependency integrity before certification. A challenge shows that matching namespaces alone cannot establish it. The auditor can propose tracing the dependency through its authoritative contract. Check the authority to use that method and [assess whether the evidence satisfies the original requirement](../../commitments-and-custody.md#what-each-domain-answers). Permission to try the method alone cannot establish dependency integrity.
 
 If no acceptable method establishes integrity, keep the obligation outstanding and block certification. Unrelated work can continue under its own [decision rules](2026-12-16-bounded-retrieval.md#decision-boundaries).
+
+## Scope of the Ledger rehearsal
+
+**Agreed.** Phase 3.3d follows one lesson from an analyst’s experience through institutional use and correction. Extend the [Ledger rehearsal](../../retrieval.md) with supervised workers and a controlled service. Develop the general lesson vocabulary alongside this work in `chthonios-context`.
+
+1. An analyst traces an alias and discovers an indirect Ledger dependency.
+2. The analyst contributes the observation and retires. Its private working notes stay in its instance graph.
+3. A second analyst independently corroborates the technique. Repeating the first observation would supply no independent evidence.
+4. The Curator synthesises a candidate lesson from the contributions.
+5. Authorised participants assess and endorse the lesson and record its adoption for a specified use.
+6. A newly appointed analyst retrieves the permitted lesson through class memory and applies it. Record the adoption and lesson revision that informed the work.
+7. A counterexample shows that two namespaces can reuse the same alias.
+8. Trace the affected reliance and reassess the relevant uses. Preserve the original findings and their basis.
+9. The obligation to establish dependency integrity survives. An authorised alternative method supplies evidence that satisfies it.
+10. A revised lesson becomes available under the adopting authority’s succession policy.
+
+Keep comprehensive archival operations in [3.3e and live integration and scale testing in 3.3f](../../architecture.md#memory-and-continuity).
