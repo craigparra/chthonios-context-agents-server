@@ -156,6 +156,7 @@ export function contributionScenario() {
 
 type AdoptionCase = Readonly<{
   payload: Adoption;
+  determination?: Pick<Review, 'evidence' | 'reasons'>;
   change?: Review['change'];
   conclusion?: Review['conclusion'];
   expires?: boolean;
@@ -165,7 +166,8 @@ type AdoptionCase = Readonly<{
   staleAssessment?: boolean;
 }>;
 
-export function adoptionScenario(shared?: LessonStore, classGraph?: string) {
+export function adoptionScenario(shared?: LessonStore, classGraph?: string,
+  deployment?: { classRevision: string; personaRevision: string; mandate: string }) {
   const { l1, l2, mapping7, first } = example();
   const store = shared ?? new LessonStore();
   const pin = (kind: string, name: string, revision = '1'): Pin => ({
@@ -191,11 +193,17 @@ export function adoptionScenario(shared?: LessonStore, classGraph?: string) {
     };
   }
   const analyst = { ...initial('dependency-analyst', 'dependency checks', 'mandatory'),
-    ...(classGraph && { graph: pin('Graph', classGraph) }) };
+    ...(classGraph && { graph: pin('Graph', classGraph) }),
+    ...(deployment && { conditions: {
+      ...conditionsFor('dependency-analyst', 'dependency checks'),
+      class: pin('Class', 'dependency-analyst', deployment.classRevision),
+      persona: pin('Persona', 'dependency-analyst', deployment.personaRevision),
+      mandate: pin('Mandate', deployment.mandate),
+    } }) };
   const architect = initial('architect', 'identify investigation leads', 'recommended');
 
-  function seed<T>(tag: string, target: Pin, payload: T, authority: Pin, issuer: string) {
-    store.seed({ tag, pin: target, graph: curator, issuer, authority, effectiveAt: 1, recordedAt: 1, payload });
+  function seed<T>(tag: string, target: Pin, payload: T, authority: Pin, issuer: string, at = 1) {
+    store.seed({ tag, pin: target, graph: curator, issuer, authority, effectiveAt: at, recordedAt: at, payload });
   }
   if (!shared) seed('lesson', l1.pin, l1, synthesis, l1.author);
   if (!shared) seed('source', mapping7, {}, synthesis, 'service');
@@ -230,7 +238,7 @@ export function adoptionScenario(shared?: LessonStore, classGraph?: string) {
     return { access, op };
   }
 
-  function prepare({ payload, change = 'initial', conclusion = 'satisfied', expires, noRelease,
+  function prepare({ payload, determination, change = 'initial', conclusion = 'satisfied', expires, noRelease,
     selfEndorsed, staleAssessment, wrongSubject }: AdoptionCase) {
     const { pin: target, authority, graph, conditions, period: { from: now } } = payload;
     const actor = payload.mode === 'explicit' ? 'Class authority' : 'Curator';
@@ -256,18 +264,20 @@ export function adoptionScenario(shared?: LessonStore, classGraph?: string) {
     });
     const assessment: Review = {
       pin: payload.assessment, actor: 'Orders-reviewer', mandate: specialist, criterion, proposal: target,
-      subject: wrongSubject ? l2.pin : payload.lesson, evidence: [mapping7], period, reasons: ['private-note: Reviewed the mapping contract.'], conclusion, change,
+      subject: wrongSubject ? l2.pin : payload.lesson, period, conclusion, change,
+      evidence: determination?.evidence ?? [mapping7],
+      reasons: determination?.reasons ?? ['private-note: Reviewed the mapping contract.'],
       basis: staleAssessment ? { ...basis, stamps: [{ scope: graph, collection: now - 1 }] } : basis,
     };
     store.setDecisionAuthority(specialist, { role: 'specialist', actor: assessment.actor, scope, period });
-    seed('review', assessment.pin, assessment, assessment.mandate, assessment.actor);
+    seed('review', assessment.pin, assessment, assessment.mandate, assessment.actor, now);
 
     const endorsement: Endorsement = {
       pin: payload.endorsement, actor: selfEndorsed ? l1.author : 'Methods officer', authority: endorser,
       lesson: payload.lesson, purpose: payload.purpose, conditions, period,
     };
     store.setDecisionAuthority(endorser, { role: 'endorser', actor: endorsement.actor, scope, period });
-    seed('endorsement', endorsement.pin, endorsement, endorsement.authority, endorsement.actor);
+    seed('endorsement', endorsement.pin, endorsement, endorsement.authority, endorsement.actor, now);
     if (!noRelease && !expires && !selfEndorsed && !staleAssessment && !wrongSubject &&
         conclusion === 'satisfied' && !store.read(payload.release)) {
       const disclosure = prepareRelease(payload);

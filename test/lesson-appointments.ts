@@ -2,7 +2,8 @@ import type { Run } from '../src/execution/admission.ts';
 import { resourceKey } from '../src/execution/terms.ts';
 import { registry, type Appointment, type GraphItem, type Request } from '../src/identity.ts';
 import type { Action, ActionBinding } from '../src/lessons/actions.ts';
-import { pinKey, type Pin } from '../src/memory/policy.ts';
+import type { Adoption } from '../src/lessons/adoption.ts';
+import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import { fixture } from './lesson-decisions.ts';
 import { adoptionScenario, example } from './lesson-fixture.ts';
@@ -75,7 +76,9 @@ export async function lessonAppointments() {
     policy.bind(context, id, seat.principal);
     const agent = await platform.appoint(seat);
     if (!seat.programme) return agent;
-    if (scenario.analyst.graph.name !== agent.classGraph) scenario = adoptionScenario(store, agent.classGraph);
+    if (scenario.analyst.graph.name !== agent.classGraph) scenario = adoptionScenario(store, agent.classGraph, {
+      classRevision: agent.currentRevision, personaRevision: agent.currentPersona, mandate: 'billing-mandate',
+    });
     const programme = seat.programme;
     const mandate = role + '-mandate';
     const commission = role + '-commission';
@@ -207,10 +210,23 @@ export async function lessonAppointments() {
     return { run, access, authority, bindings, graph: destination, workGraph, materials };
   }
 
+  function grantGuidance(access: Access, adoption: Adoption, alternative: boolean, clearanceRequired: boolean) {
+    const agent = identity.agents.get(access.recipient);
+    const commission = agent?.commission && policy.commission(context, agent.commission);
+    const { conditions } = adoption;
+    if (!agent || !commission || agent.classGraph !== adoption.graph.name || agent.principal !== access.actor ||
+        commission.programme !== access.programme || commission.mandate !== conditions.mandate.name ||
+        agent.currentRevision !== conditions.class.revision || agent.currentPersona !== conditions.persona.revision) {
+      throw Error('Unavailable');
+    }
+    store.setGuidanceAccess(access, adoption.pin, { role: conditions.class.name, conditions, now: policy.now(),
+      alternative, clearanceRequired });
+  }
+
   function billing(agent: Appointment, alternative = true) {
     if (!store.read(scenario.analyst.pin) || agent.request.programme !== 'billing') throw Error('Missing adoption');
     return fixture('mandatory', alternative, { scenario, appointment: agent.id, graph: graph(agent) });
   }
   return { service, store, identity, policy, registry: platform, requests, commissions, get scenario() { return scenario; }, data,
-    first, second, copy, challenge, appoint, retire, prepare, billing, graph };
+    first, second, copy, challenge, appoint, retire, prepare, billing, graph, grantGuidance };
 }

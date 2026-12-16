@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { admit } from '../src/execution/admission.ts';
 import { contextOps } from '../src/execution/context.ts';
+import { history } from './lesson-history.ts';
 import { lessonAppointments } from './lesson-appointments.ts';
 import { session } from '../src/retrieval/session.ts';
 import type { Run } from '../src/execution/admission.ts';
@@ -151,10 +152,11 @@ test('hidden hit before mandatory guidance, missing capacity and revocation afte
 
   w.store.setGuidanceAccess(base, analyst.pin, { role: analyst.conditions.class.name, conditions: analyst.conditions,
     now: 17, alternative: true, clearanceRequired: false });
+  const { graphs } = history(w, b);
+  b.mutate(false, 18);
   const correction = w.prepare(agent, 'challenge', { task: 'Check new namespace.', duty: b.billing,
     materials: [{ pin: counter, text: 'A different reader uses the same alias.' }], adoptions: [analyst.pin],
     commands: [{ action: 'challenge', target: w.challenge, references: [l1.pin, counter] }] });
-  const graphs = [graph, analyst.graph];
   w.store.setChallengeAdmission(base, w.challenge, { subject: l1.pin, scope: { graphs, purpose: base.purpose },
     graph: correction.graph, authority: correction.authority, now: 18, suspend: true, counterevidence: [counter] });
   const changed = await begin(service, correction.run);
@@ -174,10 +176,10 @@ test('hidden hit before mandatory guidance, missing capacity and revocation afte
   const page = trace.broker.apply({ kind: 'lesson', request: { ...trace.card.bindings[0]!, action: 'impact',
     references: trace.card.references.map(r => r.id) } }).lesson!;
   assert.equal(page.impact?.state, 'complete');
-  assert.equal(page.impact.uses.length, 1);
+  assert.deepEqual(page.impact.uses, ['LessonUse/alias-dependent/1', 'LessonUse/contract-verified/1']);
   service.acknowledgeDelivery(trace.handle);
   assert.ok(trace.broker.apply({ kind: 'lesson', request: { ...page.bindings[1]!, action: 'review',
-    references: page.impact.uses, reason: 'Review the dependent finding.' } }).lesson?.receipt);
+    references: [page.impact.uses[0]!], reason: 'Review the dependent finding.' } }).lesson?.receipt);
   w.store.setImpactAccess(impact.access, w.challenge, undefined);
   assert.throws(() => service.validateInputs(trace.handle));
   trace.stop();
