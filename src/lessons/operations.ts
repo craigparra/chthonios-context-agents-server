@@ -5,6 +5,7 @@ import { sameBasis, type Basis } from '../retrieval/basis.ts';
 import type { Adoption, AdoptionHead, AdoptionScope, DecisionAuthority } from './adoption.ts';
 import type { DisclosureAuthority, GuidanceAccess } from './disclosure.ts';
 import type { ContributionWork, LessonAdmission } from './contributions.ts';
+import type { ImpactTransaction } from './impact.ts';
 
 export type Operation<T> = Readonly<{
   id: string;
@@ -36,6 +37,9 @@ export type Result =
 export type Committed = Readonly<{ operation: Operation<unknown>; receipt: Receipt }>;
 
 export interface Transaction {
+  readonly impact?: ImpactTransaction;
+  adoptionSuspended?(adoption: Adoption, workGraph?: Pin, evidence?: readonly Pin[]): boolean;
+
   authorised(access: Access, op: Operation<unknown>, receipt?: Receipt): boolean;
   prior(key: string): Committed | undefined;
   snapshot(target: Pin): Basis | undefined;

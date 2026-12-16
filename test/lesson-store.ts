@@ -4,6 +4,8 @@ import type { Basis } from '../src/retrieval/basis.ts';
 import type { Committed, Entry, Operation, Result, Store, Transaction } from '../src/lessons/operations.ts';
 import { adoptionScopeKey, type Adoption, type AdoptionScope, type DecisionAuthority } from '../src/lessons/adoption.ts';
 import type { DisclosureAuthority, GuidanceAccess } from '../src/lessons/disclosure.ts';
+import type { ChallengeAdmission, ImpactAccess, ReviewAssignment, UseAdmission } from '../src/lessons/impact.ts';
+import { LessonIndex } from './lesson-index.ts';
 import { contributionBinding, type ContributionWork, type LessonAdmission } from '../src/lessons/contributions.ts';
 
 function grantKey({ context, programme, actor, recipient, purpose }: Access, owner: string, target: Pin) {
@@ -29,6 +31,12 @@ export class LessonStore implements Store {
   #completed = new Set<string>();
   #inTransaction = false;
   #failAppend = false;
+  #lessonIndex = new LessonIndex();
+  #useAdmissions = new Map<string, UseAdmission>();
+  #challengeAdmissions = new Map<string, ChallengeAdmission>();
+  #impactAccess = new Map<string, ImpactAccess>();
+  #reviewAssignments = new Map<string, ReviewAssignment>();
+  #impactVersion = 0;
 
   setBasis(target: Pin, basis: Basis): void {
     this.#bases.set(pinKey(target), structuredClone(basis));
@@ -59,7 +67,36 @@ export class LessonStore implements Store {
   }
 
   seed(entry: Entry): void {
-    this.#entries.set(pinKey(entry.pin), structuredClone(entry));
+    const copy = structuredClone(entry);
+    const key = pinKey(copy.pin);
+    this.#entries.set(key, copy);
+    this.#lessonIndex.append(copy, pin => this.#entries.get(pinKey(pin)));
+  }
+
+  setUseAdmission(access: Access, target: Pin, grant: UseAdmission): void {
+    this.#useAdmissions.set(grantKey(access, '', target), structuredClone(grant));
+  }
+
+  setChallengeAdmission(access: Access, target: Pin, grant: ChallengeAdmission): void {
+    this.#challengeAdmissions.set(grantKey(access, '', target), structuredClone(grant));
+  }
+
+  setImpactAccess(access: Access, target: Pin, grant: ImpactAccess | undefined): void {
+    const key = grantKey(access, '', target);
+    if (grant) this.#impactAccess.set(key, structuredClone({ ...grant, version: String(++this.#impactVersion) }));
+    else this.#impactAccess.delete(key);
+  }
+
+  setReviewAssignment(challenge: Pin, use: Pin, assignment: ReviewAssignment): void {
+    this.#reviewAssignments.set(JSON.stringify([pinKey(challenge), pinKey(use)]), structuredClone(assignment));
+  }
+
+  unresolvedReviews(challenge: Pin) {
+    return this.#lessonIndex.unresolved(challenge);
+  }
+
+  resolveReview(challenge: Pin, duty: Pin): void {
+    this.#lessonIndex.resolved(challenge, duty);
   }
 
   enqueueContribution(work: ContributionWork): void {
@@ -127,11 +164,24 @@ export class LessonStore implements Store {
         adoptionScope: row => structuredClone(this.#adoptionScopes.get(adoptionScopeKey(row))),
         adoptionHead: row => {
           const adoption = this.#adoptionHeads.get(adoptionScopeKey(row));
-          if (adoption) return { adoption: structuredClone(adoption), suspended: this.#suspended.has(pinKey(adoption.pin)) };
+          if (adoption) return { adoption: structuredClone(adoption), suspended: this.#suspended.has(pinKey(adoption.pin)) || this.#lessonIndex.suspended(adoption) };
         },
         decisionAuthority: pin => structuredClone(this.#decisionAuthorities.get(pinKey(pin))),
         disclosureAuthority: pin => structuredClone(this.#disclosureAuthorities.get(pinKey(pin))),
         guidanceAccess: (access, adoption) => structuredClone(this.#guidanceAccess.get(grantKey(access, '', adoption))),
+        adoptionSuspended: (adoption, graph, evidence) =>
+          this.#suspended.has(pinKey(adoption.pin)) || this.#lessonIndex.suspended(adoption, graph, evidence),
+        impact: {
+          useAdmission: (access, target) => structuredClone(this.#useAdmissions.get(grantKey(access, '', target))),
+          challengeAdmission: (access, target) => structuredClone(this.#challengeAdmissions.get(grantKey(access, '', target))),
+          impactAccess: (access, target) => structuredClone(this.#impactAccess.get(grantKey(access, '', target))),
+          impactIndex: (subject, graphs, purpose) => this.#lessonIndex.page(subject, graphs, purpose),
+          impactKey: () => Uint8Array.from(this.#lessonIndex.key),
+          reviewProgress: challenge => this.#lessonIndex.progress(challenge),
+          reviewAssignment: (challenge, use) => structuredClone(
+            this.#reviewAssignments.get(JSON.stringify([pinKey(challenge), pinKey(use)])),
+          ),
+        },
         append: (key, operation, entries) => this.#append(key, operation, entries),
       });
     } finally {
@@ -184,6 +234,7 @@ export class LessonStore implements Store {
 
     for (const [id, entry] of batch) {
       this.#entries.set(id, entry);
+      this.#lessonIndex.append(entry, pin => this.#entries.get(pinKey(pin)));
       if (entry.tag === 'adoption') {
         const adoption = entry.payload as Adoption;
         // Generic operation tests exercise the index with an opaque payload.
