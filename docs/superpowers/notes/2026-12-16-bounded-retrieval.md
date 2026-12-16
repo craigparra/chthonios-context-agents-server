@@ -32,6 +32,12 @@ The commissioning authority controls the overall limits. If the Secretariat disc
 
 The agent can carry private working notes between windows, including provisional conclusions, uncertainties and references. It can discard an abandoned hypothesis. Recording a working note does not automatically create a durable memory. Material worth remembering can enter the [3.3b formation process](../../memory.md). Private notes stay with their owner.
 
+## Ownership and continuity of working notes
+
+**Agreed.** The agent instance owns its private notes and organises them by commission or investigation. An authorised replacement worker acting for the same instance can recover them when the investigation resumes. Related commissions can reuse relevant notes where policy and current access permit. A successor agent gains no access simply by belonging to the same class.
+
+Closing an investigation makes its notes eligible for housekeeping. The same rules apply to temporary agents during their lifetime. At retirement, account for outstanding work through disposal, preservation or authorised handover as appropriate. Any open obligation still requires its own [disposition](../../commitments-and-custody.md).
+
 ## When the material exceeds the window
 
 Retrieval policy establishes attention obligations under the [commitment framework](../../commitments-and-custody.md). It specifies both the attention required and the evidence needed to demonstrate fulfilment.
