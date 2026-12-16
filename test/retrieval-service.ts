@@ -301,20 +301,25 @@ export class RetrievalService extends MemoryService implements ResearchStore {
       .map(({ requirement, revision }) => ({ requirement, revision }));
   }
 
-  attention(handle: Handle) {
-    const start = this.attentionStart(handle);
-    const satisfied = new Set(this.assessments(start).map(a => a.requirement.id));
-    const requirements = this.applicable(start);
-    const outstanding = requirements.map(r => r.id).filter(id => !satisfied.has(id));
+  private applicableChanges(start: Start, requirements: readonly Requirement[]) {
     // Only unresolved examinations and disqualified bases follow the
     // custodian across attempts. A resolved suspension does not recur.
-    const changes = (this.changes.get(custodianKey(start)) ?? []).filter(c => {
-      if (c.response === 'reconsider') return outstanding.includes(c.requirement) &&
+    return (this.changes.get(custodianKey(start)) ?? []).filter(c => {
+      if (c.response === 'reconsider') return requirements.some(r => r.id === c.requirement) &&
         (!c.resolvedBy || c.resolvedBy === start.attempt);
       if (c.response === 'invalidate') return requirements.some(r =>
         c.requirement === r.id && sameBasis(c.basis, r.basis));
       return c.attempt === start.attempt;
     });
+  }
+
+  attention(handle: Handle) {
+    const start = this.attentionStart(handle);
+    const satisfied = new Set(this.assessments(start).map(a => a.requirement.id));
+    const requirements = this.applicable(start);
+    const outstanding = requirements.map(r => r.id).filter(id => !satisfied.has(id));
+    const changes = this.applicableChanges(start, requirements)
+      .filter(c => c.response !== 'reconsider' || outstanding.includes(c.requirement));
     const notifications = changes.filter(c => c.response === 'notify').map(c => c.requirement);
     const response = interrupt(changes);
     return { account: this.account(start), outstanding, notifications, response };
@@ -343,17 +348,24 @@ export class RetrievalService extends MemoryService implements ResearchStore {
     this.suspended.delete(commissionKey(run));
   }
 
-  private blocked(handle: Handle, start: Start, operation: Requirement['operation']) {
-    const required = this.applicable(start).filter(r => r.operation === operation);
-    if (!required.length && !this.changes.has(custodianKey(start))) return false;
-    const { response, outstanding } = this.attention(handle);
-    return response === 'reconsider' || response === 'invalidate' || required.some(r => outstanding.includes(r.id));
+  private blocked(start: Start, operation: Requirement['operation']) {
+    // Settlement is also used by ordinary pinned commissions. Only a
+    // governing requirement or a blocking response needs proof checks.
+    const requirements = this.applicable(start);
+    const required = new Set(requirements.filter(r => r.operation === operation).map(r => r.id));
+    for (const notice of this.applicableChanges(start, requirements)) {
+      if (notice.response === 'invalidate') return true;
+      if (notice.response === 'reconsider') required.add(notice.requirement);
+    }
+    if (!required.size) return false;
+    for (const row of this.assessments(start)) required.delete(row.requirement.id);
+    return required.size > 0;
   }
 
   override finish(handle: Handle, finish: Finish) {
     const { start, status, invalidated, invalidationReason } = this.submissionContext(handle);
     if (status === 'running' && !invalidated && finish.status === 'succeeded' &&
-        this.blocked(handle, start, 'finding')) {
+        this.blocked(start, 'finding')) {
       this.invalidate({ context: start.context, grant: start.commission }, 'reconsider');
     }
     if (finish.status === 'failed' && invalidationReason === 'suspend') finish = { ...finish, failure: 'suspend' };
@@ -444,7 +456,7 @@ export class RetrievalService extends MemoryService implements ResearchStore {
     const { terms, policies } = this.settings(handle);
     if (!terms.retrieval || policies.some(p => !p.retrieval)) return;
     const { start } = this.submissionContext(handle);
-    if (this.blocked(handle, start, 'research')) return;
+    if (this.blocked(start, 'research')) return;
     const key = researchKey(start, question.requestId);
     const prior = this.research.get(key);
     const mandate = this.authorisedResearch(start, question, prior?.accepted);

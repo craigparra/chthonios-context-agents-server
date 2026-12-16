@@ -249,3 +249,23 @@ test('Inform permits deliberate recall without notification or private scope sta
   service.policy.setWithdrawn(run('first').commission, true);
   assert.throws(() => service.informationalChanges(handle));
 });
+
+test('A prior informational change cannot prevent an ordinary pinned commission from finishing', async () => {
+  const fixture = await reviewOrders();
+  const { service, run } = fixture;
+  const req = requirement(fixture);
+  service.seedRequirement(req);
+  const first = await start(fixture, run('first'));
+  const { terms } = service.settings(first.handle);
+  service.acknowledgeDelivery(first.handle);
+  service.change(first.handle, [{ response: 'inform', basis, requirement: req.id, revision: req.revision }]);
+  assert.equal(service.finish(first.handle, finding(first.proof, 'first')).status, 'succeeded');
+  const ordinary = { ...run('ordinary'), commission: 'Orders-pinned' };
+  const parent = service.policy.commission(first.start.context, first.start.commission)!;
+  service.policy.seedCommission(ordinary.context, { ...parent, ref: ordinary.commission });
+  service.seedTerms(ordinary, { ...terms, revision: 'ordinary-r1', retrieval: undefined });
+  const second = await start(fixture, ordinary);
+  service.acknowledgeDelivery(second.handle);
+  assert.throws(() => service.attention(second.handle), /Unavailable/);
+  assert.equal(service.finish(second.handle, finding(second.proof, ordinary.attempt)).status, 'succeeded');
+});
