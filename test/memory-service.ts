@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Admission, Handle, Proposal, Run } from '../src/execution/admission.ts';
 import { allowsRemember, resourceKey, type ResourceRef } from '../src/execution/terms.ts';
@@ -13,8 +13,12 @@ import {
   type ObservationFacts, type Remember, type Submission,
 } from '../src/memory/submission.ts';
 import {
-  checkPublication, checkRetention, claimStep, repairGroup, type FormationStore, type InvocationResult, type Step,
+  checkPublication, checkRetention, claimStep, repairGroup, type InvocationResult, type Step,
 } from '../src/memory/formation.ts';
+import {
+  checkTermination, manifestFor, prepareSettlement, verdictFor,
+  type Manifest, type Verdict, type VerificationHistory, type VerificationStore,
+} from '../src/memory/verification.ts';
 import type { Output } from '../src/memory/profile.ts';
 import { pin, profile } from './memory-fixture.ts';
 import { ExecutionFixture } from './execution-service.ts';
@@ -28,12 +32,12 @@ function observationGrant({ context, attempt, appointment, actor, commission }: 
 }
 
 const permissions = ['accept', 'inspect', 'source', 'retain'] as const;
-type Permission = typeof permissions[number] | 'execute' | 'repair';
+type Permission = typeof permissions[number] | 'execute' | 'repair' | 'verify' | 'settle' | 'terminate';
 function permission({ actor, context, programme, purpose, recipient }: Access, key: string, action: Permission) {
   return JSON.stringify([actor, context, programme, purpose, recipient, key, action]);
 }
 
-export class MemoryService extends ExecutionFixture implements FormationStore, Submission {
+export class MemoryService extends ExecutionFixture implements VerificationStore, Submission {
   private history = new Map<string, Facts>();
   private grants = new Set<string>();
   private funding = new Set<string>();
@@ -224,7 +228,14 @@ export class MemoryService extends ExecutionFixture implements FormationStore, S
   formationFault?: 'unknown' | 'after';
 
   authoriseFormation(access: Access, intent: Intent) {
-    for (const action of ['inspect', 'source', 'retain', 'execute'] as const) {
+    for (const action of ['inspect', 'source', 'retain', 'execute', 'settle'] as const) {
+      this.allowMemory(access, intent.key, action, true);
+    }
+    if (intent.procedure.assurance === 'routine') this.allowMemory(access, intent.key, 'verify', true);
+  }
+
+  authoriseVerification(access: Access, intent: Intent) {
+    for (const action of ['inspect', 'source', 'retain', 'verify'] as const) {
       this.allowMemory(access, intent.key, action, true);
     }
   }
@@ -267,18 +278,20 @@ export class MemoryService extends ExecutionFixture implements FormationStore, S
     records[index] = structuredClone(replacement);
   }
 
-  private work(access: Access, receipt: Receipt) {
+  private work(access: Access, receipt: Receipt, action: Permission = 'execute') {
     const activity = this.readable(access, receipt);
     const { chain, intent, ceiling } = activity;
     const { key, scope, funding } = intent;
     const grant = this.submissions.get(key)?.grant;
     const allocation = grant ? observationAllocation(grant, intent) : intent.binding;
-    if (!this.grants.has(permission(access, key, 'execute')) ||
+    const settled = this.reviews.get(receipt.request)?.settlement;
+    if (!this.grants.has(permission(access, key, action)) ||
         !this.grants.has(permission(access, key, 'retain')) ||
         this.archived.has(pinKey(scope.graph)) || this.identity.agents.get(scope.owner)?.state === 'archived' ||
         !this.funding.has(allocation) ||
         !isDeepStrictEqual(chain, this.policy.fundingChain(access.context, access.programme, funding.payer)) ||
-        !this.policy.holds(access.context, chain, receipt.request, ceiling, 'formation')) denied();
+        !(settled ? action === 'verify' || action === 'settle' :
+          this.policy.holds(access.context, chain, receipt.request, ceiling, 'formation'))) denied();
     if (intent.origin === 'policy') {
       const facts = this.history.get(historyKey(intent)) ?? denied();
       policyIntent(access, intent, facts);
@@ -346,6 +359,84 @@ export class MemoryService extends ExecutionFixture implements FormationStore, S
     history.push(...group);
     activity.outputRevisions = outputRevisions;
     activity.version++;
+  }
+
+  private reviews = new Map<string, VerificationHistory>();
+  verificationFault?: 'verdict' | 'settlement';
+  beforeVerdictCommit?: () => void;
+
+  verification(access: Access, receipt: Receipt) {
+    const { intent } = this.readable(access, receipt);
+    const records = this.reviews.get(receipt.request) ?? { manifests: [], verdicts: [] };
+    const { subject } = intent;
+    const material = intent.origin === 'deliberate' && subject.namespace &&
+      this.submissionMaterial({ ...subject, namespace: subject.namespace });
+    const sourceDigest = material ? createHash('sha256').update(material.text).digest('hex') : undefined;
+    return { ...structuredClone(records), now: this.policy.now(), sourceDigest };
+  }
+
+  private conditional(access: Access, receipt: Receipt, version: number, action: Permission) {
+    const work = this.work(access, receipt, action);
+    if (work.activity.version !== version) denied();
+    return { ...work, history: this.verification(access, receipt) };
+  }
+
+  recordManifest(access: Access, manifest: Manifest, version: number) {
+    const review = this.conditional(access, manifest.activity, version, 'verify');
+    const expected = manifestFor(review, access);
+    if (!isDeepStrictEqual(manifest, expected)) denied();
+    const { activity, history } = review;
+    if (history.manifests.at(-1)?.version !== manifest.version) {
+      history.manifests.push(structuredClone(expected));
+      this.reviews.set(activity.receipt.request, history);
+      activity.version++;
+    }
+    return structuredClone(expected);
+  }
+
+  recordVerdict(access: Access, verdict: Verdict, version: number) {
+    this.beforeVerdictCommit?.();
+    const review = this.conditional(access, verdict.activity, version, 'verify');
+    const expected = verdictFor(review, access);
+    if (!isDeepStrictEqual(verdict, expected)) denied();
+    const { activity, history } = review;
+    if (history.verdicts.at(-1)?.manifest !== verdict.manifest) {
+      history.verdicts.push(structuredClone(expected));
+      this.reviews.set(activity.receipt.request, history);
+      if (expected.result === 'verified') activity.state = 'verified';
+      activity.version++;
+      if (this.verificationFault === 'verdict') {
+        this.verificationFault = undefined;
+        denied();
+      }
+    }
+    return structuredClone(expected);
+  }
+
+  terminate(access: Access, receipt: Receipt, version: number) {
+    const { activity, history, now } = this.conditional(access, receipt, version, 'terminate');
+    checkTermination(activity);
+    history.termination = { authority: structuredClone(access), at: now };
+    this.reviews.set(receipt.request, history);
+    activity.state = 'terminated';
+    activity.version++;
+  }
+
+  settle(access: Access, receipt: Receipt, version: number) {
+    const review = this.conditional(access, receipt, version, 'settle');
+    const { activity, history, now } = review;
+    if (history.settlement) return true;
+    const { charged, steps } = prepareSettlement(review);
+    history.settlement = { charged, authority: structuredClone(access), at: now };
+    this.policy.settle(access.context, activity.chain, receipt.request, activity.ceiling, charged, 'formation');
+    this.reviews.set(receipt.request, history);
+    activity.steps = steps;
+    activity.version++;
+    if (this.verificationFault === 'settlement') {
+      this.verificationFault = undefined;
+      denied();
+    }
+    return true;
   }
 
   commit(access: Access, intent: Intent, ticket?: Ticket): Receipt {
