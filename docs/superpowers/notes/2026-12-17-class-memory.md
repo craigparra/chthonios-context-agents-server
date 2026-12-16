@@ -132,3 +132,13 @@ A material challenge can suspend authorised reliance on revision 3 before anyone
 For example, Orders and Billing can each assert that Ledger consumes Orders data. Each Statement keeps its own graph, provenance, evidence and status. A reviewer can bring both together under one Claim to assess the proposition, trace challenges and record how the assessment changes over time. The reviewer still needs to check whether the two sources relied on the same evidence.
 
 This distinction leaves the schema representation open. Ordinary Statements need no companion Claim.
+
+## A lesson as a synthesis
+
+**Agreed.** A Lesson brings together Claims, observations, interpretations and qualifications to express practical guidance. It has its own meaning and conditions of applicability. Each underlying Claim remains independently assessable and open to challenge. Use [Statements directly](#when-a-statement-needs-a-claim) where they suffice.
+
+For example, tracing aliases can reveal indirect dependencies. Different namespaces can reuse an alias, and checking the namespaces can reduce false matches. Together these findings suggest a lesson.
+
+> When tracing indirect dependencies through aliases, verify namespace compatibility before accepting a match.
+
+A reviewer can challenge the effectiveness of the namespace check while accepting that aliases reveal useful leads. Assess what the challenge means for the guidance and each affected use under the [lesson revision rules](#lesson-revisions-and-evolving-evidence).
