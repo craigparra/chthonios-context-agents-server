@@ -31,3 +31,15 @@ export function decisions(steps: object[], modelId = 'standard') {
     return completion(JSON.stringify(steps[index]));
   }, modelId);
 }
+
+// Opaque offers and confirmed delivery references come from the actual prompt.
+export function byTurn(steps: readonly object[], observe: (prompt: string) => void): ReturnType<typeof scriptedModel> {
+  let index = 0;
+  return scriptedModel(async ({ prompt }) => {
+    const step = steps[index++];
+    const message = prompt.find(m => m.role === 'user')?.content[0];
+    if (message?.type !== 'text' || !step) throw Error('Missing prompt or decision');
+    observe(message.text);
+    return completion(JSON.stringify(typeof step === 'function' ? step(message.text) : step));
+  });
+}

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Receipt } from '../memory/acceptance.ts';
 import type { Submission } from '../memory/submission.ts';
+import type { Packet } from '../retrieval/session.ts';
 import type { ExecutionService, Handle } from './admission.ts';
 import { guard, type DispatchEffect } from './guard.ts';
 import type { Catalogue, ModelPolicy } from './selection.ts';
@@ -25,6 +26,7 @@ export interface ContextService extends ExecutionService, Reader {
 }
 
 export type Projection = {
+  recall?: Packet;
   remember?: true; receipts?: readonly Receipt[];
   task: string; result: Terms['result']; tools: readonly string[]; offered: readonly ResourceRef[];
   skills: readonly ResourceRef[]; trigger?: ResourceRef; persona: Material; materials: readonly Material[];

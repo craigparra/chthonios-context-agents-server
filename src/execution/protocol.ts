@@ -2,12 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { parseUnique } from '../json.ts';
 import type { Projection } from './context.ts';
-import { validText } from './terms.ts';
+import { command, packet, ref, text } from './recall-protocol.ts';
 
-const text = z.string().refine(validText);
-const ref = z.strictObject({
-  context: text, apiVersion: text, namespace: text, kind: text, name: text, revision: text,
-});
 const material = z.strictObject({
   purpose: z.enum(['persona', 'initial', 'read', 'describeSkill', 'loadSkill']),
   ref, text, sensitivity: z.enum(['public', 'restricted']), locations: z.array(text),
@@ -15,6 +11,7 @@ const material = z.strictObject({
 });
 const receipt = z.strictObject({ request: text });
 const projection = z.strictObject({
+  recall: packet.optional(),
   remember: z.literal(true).optional(), receipts: z.array(receipt).optional(),
   task: text, result: z.literal('finding-with-evidence'), tools: z.array(text),
   offered: z.array(ref), skills: z.array(ref), trigger: ref.optional(),
@@ -28,6 +25,7 @@ const init = z.strictObject({
 
 const reason = text.max(256);
 const decision = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('recall'), command }),
   z.strictObject({ kind: z.literal('describeSkill'), ref }),
   z.strictObject({ kind: z.literal('loadSkill'), ref }),
   z.strictObject({ kind: z.literal('read'), ref, tool: text }),
@@ -43,6 +41,7 @@ const request = z.union([
   decision,
 ]);
 const response = z.union([
+  z.strictObject({ kind: z.literal('recall'), packet }),
   z.strictObject({ kind: z.literal('accepted'), receipt }),
   z.strictObject({ kind: z.literal('ok'), text }),
   z.strictObject({ kind: z.literal('ok'), model: text }),
@@ -76,6 +75,11 @@ export function parseFrame(raw: unknown, limit: number): Frame {
 // Derive the only request the child may issue next from the parent's own reply.
 export function nextRequest(initial: Initial, sent: Request, reply: Response): Request | undefined {
   if (reply.kind === 'end' || reply.kind === 'cancel') return;
+  if (sent.kind === 'recall') {
+    if (!initial.projection.recall?.operations.includes(sent.command.kind) || reply.kind !== 'recall') invalid();
+    initial.projection.recall = structuredClone(reply.packet);
+    return { kind: 'turn' };
+  }
   if (sent.kind === 'remember') {
     if (!initial.projection.remember || reply.kind !== 'accepted') invalid();
     return { kind: 'turn' };
@@ -91,6 +95,7 @@ export function nextRequest(initial: Initial, sent: Request, reply: Response): R
     if (!('text' in reply) || sent.kind === 'answer' || sent.kind === 'stop') invalid();
     if (sent.kind === 'turn') {
       const next = parseDecision(reply.text);
+      if (next.kind === 'recall' && !initial.projection.recall?.operations.includes(next.command.kind)) invalid();
       if (next.kind === 'remember' && !initial.projection.remember) invalid();
       if (next.kind === 'switch' && initial.fixedModel && next.model !== initial.fixedModel) invalid();
       return next;
@@ -101,6 +106,7 @@ export function nextRequest(initial: Initial, sent: Request, reply: Response): R
 
 // Both peers advance independent state machines, including on local sends.
 function session(channel: string, initial: Initial) {
+  const local = structuredClone(initial);
   let seq = 0;
   let expected: Request | undefined = { kind: 'turn' };
   let pending: Request | undefined;
@@ -119,7 +125,7 @@ function session(channel: string, initial: Initial) {
     if (!expected || channel !== message.channel || message.seq !== seq) invalid();
     const reply = response.safeParse(message.body);
     if (!reply.success || (!pending && reply.data.kind !== 'cancel')) invalid();
-    expected = pending ? nextRequest(initial, pending, reply.data) : undefined;
+    expected = pending ? nextRequest(local, pending, reply.data) : undefined;
     pending = undefined;
     return reply.data;
   }

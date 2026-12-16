@@ -31,11 +31,23 @@ const system = [
   '{"kind":"answer","answer":string,"evidence":reference[]}, {"kind":"stop","reason":string}.',
 ].join(' ');
 
+const recall = [
+  'You may also return {"kind":"recall","command":command}. Use only context.recall.operations.',
+  'Each command has a kind and exactly the fields shown. Copy offer and receipt IDs and references exactly.',
+  'search(query), open(offer,level), release(ref), handover(receipt),',
+  'note(op) with op {kind,investigation,id,expected} plus text for save, optional commission for recover, or discard,',
+  'research(question) with question {requestId,question,scope,deliverable,deadline,maximum},',
+  'proof(items) with 1-8 distinct requirements. Each item has requirement,revision,reference,level,citations',
+  'and optional passage,observation,significance,disposition {effect,reason}.',
+  'Cite only delivered inputs, disclosures or handover findings. Reports do not deliver their underlying sources.',
+].join(' ');
+
 function buildPrompt(context: Context, history: readonly string[] = []) {
-  const instructions = context.projection.remember ? [
+  let instructions = context.projection.remember ? [
     system, 'You may also remember one delivered input. Limit requestId to 128 UTF-8 bytes.',
     '{"kind":"remember","requestId":string,"ref":reference,"interpretation":string}',
   ].join(' ') : system;
+  if (context.projection.recall) instructions += ' ' + recall;
   const text = JSON.stringify({ context: context.projection, history });
   const messages = [
     { role: 'system' as const, content: instructions },

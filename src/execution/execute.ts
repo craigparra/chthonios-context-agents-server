@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Receipt } from '../memory/acceptance.ts';
 import { submitMemory, type Submission } from '../memory/submission.ts';
+import { session, type Packet, type Retrieval, type Session } from '../retrieval/session.ts';
 import { admit, type Activation, type Handle, type Run, type Snapshot, type Start } from './admission.ts';
 import { contextOps, type ContextService, type Reader } from './context.ts';
 import { guard, type DispatchEffect } from './guard.ts';
@@ -14,6 +15,7 @@ import { resourceKey } from './terms.ts';
 export type Dependencies = {
   service: ContextService & { remaining(handle: Handle): number };
   memory?: Submission;
+  retrieval?: Retrieval;
   model: ModelAdapter;
   now(): number;
   reader?: Reader;
@@ -55,9 +57,9 @@ function deadline(start: Start, clock: () => number) {
 }
 
 async function execute(
-  { service, memory, model, reader = service, skills = reader, launcher }: Dependencies,
+  { service, memory, retrieval, model, reader = service, skills = reader, launcher }: Dependencies,
   handle: Handle, start: Start, caller: AbortSignal, authority: AbortSignal,
-  timeout: ReturnType<typeof deadline>, settle: (finish: Finish) => Snapshot['status'],
+  timeout: ReturnType<typeof deadline>, settle: (finish: Finish, recheck?: () => void) => Snapshot['status'],
 ) {
   const { messageBytes, outputBytes } = start.limits;
   const child = new AbortController();
@@ -65,6 +67,9 @@ async function execute(
   const stopChild = () => child.abort();
   const gate = guard(service, signal);
   const receipts: Receipt[] = [];
+  let broker: Session | undefined;
+  let seq = 0;
+  let sendingPacket = false;
   let remember = false;
   let failure = 'context';
   function check() {
@@ -76,11 +81,15 @@ async function execute(
       throw Error('Memory operation denied');
     }
   }
-  const atDispatch = (dispatch: DispatchEffect): DispatchEffect => effect => {
+  const atDispatch = (
+    dispatch: DispatchEffect, effectCheck = () => broker?.check('substantive'),
+  ): DispatchEffect => effect => {
     check();
+    effectCheck();
     return dispatch(() => {
       // Opening the action can itself change authority before the actual send.
-      if (remember) check();
+      if (remember || broker) check();
+      effectCheck();
       return effect();
     });
   };
@@ -95,12 +104,23 @@ async function execute(
   let current: string | undefined;
   let pending: Promise<Response> | undefined;
 
-  function choose(kind: 'initial' | 'switch' | 'turn', requested?: string) {
-    check();
+  function project(packet?: Packet) {
     const context = ops.current(handle);
+    if (packet) context.projection.recall = packet;
     if (receipts.length) context.projection.receipts = structuredClone(receipts);
     context.current = current;
     context.bytes = promptBytes(context, history);
+    return context;
+  }
+
+  function choose(kind: 'initial' | 'switch' | 'turn', requested?: string) {
+    check();
+    const context = project(broker?.current());
+    if (broker) {
+      const { locations, sensitivity } = broker.restrictions();
+      context.locations = context.locations.filter(l => locations.includes(l));
+      if (sensitivity === 'restricted') context.sensitivity = sensitivity;
+    }
     const { policy } = context;
     const selection = selectModel(policy, context, service.remaining(handle), timeout.now(), requested);
     const settings = { ...policy.trial, ...(requested && { model: requested }) };
@@ -123,18 +143,31 @@ async function execute(
     failure = 'model';
     const { selection, context } = choose('turn');
     if (selection.reason === 'reselect') return { kind: 'reselect' };
+    const checkModel = () => {
+      if (!broker) return;
+      broker.check('model');
+      const { locations, sensitivity } = broker.restrictions();
+      if (!locations.includes(selection.location) ||
+          (sensitivity === 'restricted' && context.sensitivity !== 'restricted')) throw Error('Model unavailable');
+    };
+    checkModel();
     const requested = { model: selection.model, reasoning: selection.reasoning };
     const input = { selection, context, history: [...history], outputBytes };
     const maximum = model.maximumCharge(input);
     if (maximum > selection.maximum) throw Error('Charge exceeds policy');
     const reply = await gate.deferred(handle, {
       kind: 'model', maximum, reason: selection.reason, requested, selected: selection,
-    }, (abort, dispatch) => model.generate(input, abort, atDispatch(dispatch)), value => {
+    }, (abort, dispatch) => model.generate(input, abort, atDispatch(dispatch, checkModel)), value => {
       const report = modelReport(value);
       if (report.failure) return report;
       try {
         if (Buffer.byteLength(value.text) <= outputBytes) {
           const decision = parseDecision(value.text);
+          if (decision.kind === 'recall' && (!context.projection.recall?.operations.includes(decision.command.kind) ||
+              Buffer.byteLength(JSON.stringify(decision)) > Math.min(outputBytes, messageBytes))) {
+            failure = 'invalid-output';
+            return { ...report, failure };
+          }
           if (decision.kind === 'remember' && !remember) {
             failure = 'remember';
             return { ...report, failure };
@@ -152,16 +185,30 @@ async function execute(
 
   async function dispatch(request: Request): Promise<Response> {
     check();
+    seq++;
+    sendingPacket = request.kind === 'recall';
     switch (request.kind) {
       case 'turn':
         // Only the next validated turn confirms receipt of init or a resource reply.
         service.acknowledgeDelivery(handle);
         return turn();
+      case 'recall': {
+        failure = 'retrieval';
+        if (!broker) throw Error('Unavailable');
+        const { command } = request;
+        // Decisions may quote any input. Drop copies before sizing a replacement.
+        if (command.kind === 'release' || command.kind === 'note') {
+          history.length = 0;
+        }
+        return { kind: 'recall', packet: broker.apply(command) };
+      }
       case 'remember': {
+        broker?.check('substantive');
         failure = 'remember';
         if (!remember || !memory) throw Error('Memory operation denied');
         const receipt = submitMemory(memory, handle, request, signal);
         receipts.push(receipt);
+        broker?.current();
         return { kind: 'accepted', receipt };
       }
       case 'switch': {
@@ -173,8 +220,10 @@ async function execute(
       case 'loadSkill':
       case 'read': {
         failure = 'resource';
+        broker?.check('substantive');
         const material = request.kind === 'read' ? await ops.readInput(handle, request.tool, request.ref)
           : await ops[request.kind](handle, request.ref);
+        broker?.current();
         return { kind: 'ok', text: material.text };
       }
       case 'stop':
@@ -187,12 +236,19 @@ async function execute(
         const result = { answer, evidence };
         const raw = JSON.stringify(result);
         const refs = new Set(delivered.map(resourceKey));
-        if (projection.result !== 'finding-with-evidence' || Buffer.byteLength(raw) > outputBytes ||
-            !evidence.every(ref => refs.has(resourceKey(ref)))) throw Error('Invalid finding');
+        if (projection.result !== 'finding-with-evidence' || Buffer.byteLength(raw) > outputBytes) {
+          throw Error('Invalid finding');
+        }
+        function validateFinding() {
+          check();
+          broker?.check('finish');
+          if (!evidence.every(ref => refs.has(resourceKey(ref)) || broker?.canCite(ref))) throw Error('Invalid finding');
+        }
         const reference = JSON.stringify([start.context, start.programme, start.attempt, 'finding']);
         const digest = createHash('sha256').update(raw).digest('hex');
-        check();
-        const status = settle({ reporter, status: 'succeeded', result, outputs: [{ reference, digest }] });
+        validateFinding();
+        const status = settle({ reporter, status: 'succeeded', result, outputs: [{ reference, digest }] },
+          broker && validateFinding);
         return { kind: status === 'succeeded' ? 'end' : 'cancel' };
       }
     }
@@ -201,12 +257,33 @@ async function execute(
   try {
     const { projection, policy } = await ops.assemble(handle);
     remember = projection.remember === true;
-    choose('initial');
-    const exit = await supervise({ projection, messageBytes, fixedModel: policy.trial?.model },
+    const initial = { projection, messageBytes, fixedModel: policy.trial?.model };
+    if (retrieval) {
+      const { terms, policies } = service.settings(handle);
+      if (terms.retrieval === true && policies.length >= 2 && policies.every(p => p.retrieval === true)) {
+        failure = 'retrieval';
+        broker = session(retrieval, handle, signal);
+        broker.measure(packet => {
+          const context = project(packet);
+          if (seq && !sendingPacket) return { bytes: context.bytes, messageBytes: 0 };
+          const body = seq === 0 ? { kind: 'init', initial: { ...initial, projection: context.projection } }
+            : { kind: 'recall', packet };
+          // The supervisor's randomUUID channel is always 36 ASCII bytes.
+          const frame = JSON.stringify({ channel: '0'.repeat(36), seq, body });
+          return { bytes: context.bytes, messageBytes: Buffer.byteLength(frame) };
+        });
+        broker.begin();
+      }
+    }
+    initial.projection = choose('initial').context.projection;
+    const exit = await supervise(initial,
       (request, abort) => {
         abort.addEventListener('abort', stopChild, { once: true });
         return pending = dispatch(request);
-      }, signal, launcher, check);
+      }, signal, launcher, () => {
+        check();
+        broker?.check('disclose');
+      });
     if (exit !== 'dispatch' && exit !== 'cancelled') failure = exit;
     // The child can exit while guard is still accounting for a cancelled call.
     await pending?.catch(() => {});
@@ -225,7 +302,7 @@ export function executor(deps: Dependencies) {
     const { handle, snapshot: { start } } = admission;
     let finishing = false;
     let timeout: ReturnType<typeof deadline> | undefined;
-    function settle(finish: Finish) {
+    function settle(finish: Finish, recheck?: () => void) {
       finishing = true;
       try {
         return service.finish(handle, finish).status;
@@ -239,6 +316,9 @@ export function executor(deps: Dependencies) {
             service.invalidate({ context: start.context, grant: start.commission },
               timeout?.signal.aborted ? 'deadline' : 'cancelled');
           }
+        }
+        try { recheck?.(); } catch {
+          return service.finish(handle, { status: 'failed', reporter, failure: 'authority' }).status;
         }
         return service.finish(handle, finish).status;
       }

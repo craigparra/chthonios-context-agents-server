@@ -12,7 +12,7 @@ import { discover, type Hit, type Page, type Source } from './discovery.ts';
 import { discretionary, fits, type Capacity } from './funding.ts';
 import { mandatory, resolve, type Binding, type Brief, type DutyFacts } from './policy.ts';
 import { commission, handover, type Handover, type Question, type ResearchReceipt, type ResearchStore } from './research.ts';
-import { edit, type Note, type NoteOp, type WindowState } from './window.ts';
+import { edit, fit, type Note, type NoteOp, type WindowState } from './window.ts';
 
 export type Command =
   | Readonly<{ kind: 'search'; query: string }>
@@ -137,6 +137,10 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     if (!Number.isSafeInteger(messageBytes) || messageBytes < 0 || messageBytes > a.limits.messageBytes) {
       return shortage(a, 'messageBytes', messageBytes - a.limits.messageBytes);
     }
+    // Discovery supplies offers only. Every active disclosure was selected
+    // explicitly, so the measured packet must fit intact before acquisition.
+    const available = a.left.bytes - cost.bytes - reserve.bytes;
+    if (!fit(state, () => bytes, available)) return shortage(a, 'bytes', bytes - available);
     const needed = { ...cost, bytes: cost.bytes + bytes };
     if (!fits(a.left, needed, reserve)) {
       for (const k of Object.keys(needed) as (keyof Capacity)[]) {
