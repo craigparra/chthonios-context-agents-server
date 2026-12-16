@@ -20,6 +20,12 @@ Use independently versioned retrieval policies with bindings to classes, mandate
 
 Each route has an explicit allowance. Record what the platform surfaced, what the agent pursued and what the agent identified as grounds for its judgement. These records let evaluators compare retrieval policies, including cases where a consequential memory came to light only later.
 
+## Ranking associative recall
+
+**Agreed.** Rank authorised discretionary candidates for relevance, then select a complementary set within the allowance. Retrieval policy can tune relevance and diversity independently. An auditor might seek counterexamples, an architect analogous designs and a historian continuity of provenance. Preserve the [reader’s safeguards](../../../src/memory/read.ts) for claims and their contrary evidence. Mandatory attention remains separate from ranking.
+
+Use provenance to distinguish repeated accounts of one observation from independent corroboration. Fifty recollections tracing back to one Statement can offer different interpretations of that Statement. Their number alone supplies no additional independent observations.
+
 ## Recall allowances
 
 **Agreed.** Retrieval policy protects capacity for mandatory attention, reconciliation and completing the determination. It caps automatic recall so unsolicited material cannot fill the working context. The agent can allocate the remaining discretionary capacity between its own investigation and commissioned research within its mandate. Account for context space, expenditure, time and actions separately.
