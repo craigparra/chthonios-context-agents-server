@@ -4,7 +4,7 @@ import { validText } from '../execution/terms.ts';
 import { pinKey, type Access, type Pin } from '../memory/policy.ts';
 import { sameBasis, type Basis } from '../retrieval/basis.ts';
 import { commit, type Entry, type Operation, type Result, type Store, type Transaction } from './operations.ts';
-import type { Audience } from './disclosure.ts';
+import { releaseCovers, type Audience } from './disclosure.ts';
 import type { Lesson } from './records.ts';
 
 const requirements = {
@@ -219,7 +219,7 @@ export function adopt(store: Store, access: Access, op: Operation<Adoption>): Re
     if (applicability === 'review' || review.conclusion !== 'satisfied') {
       return obligation(row, access.actor, now, tx);
     }
-    if (!tx.releaseCovers?.(row, now)) return undefined;
+    if (!releaseCovers(tx, row, now, scope.audience)) return undefined;
     return [entry('adoption', row.pin, row, access.actor, now, row)];
   }, permit);
 }

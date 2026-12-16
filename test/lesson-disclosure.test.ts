@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { adopt } from '../src/lessons/adoption.ts';
+import { adopt, continuity } from '../src/lessons/adoption.ts';
 import { guidance, release } from '../src/lessons/disclosure.ts';
 import { disclosureScenario } from './lesson-fixture.ts';
 
@@ -28,12 +28,24 @@ test('Billing learns the technique only', () => {
 });
 
 test('same visible account during private review', () => {
-  const { store, analyst, billingAccess, decision, adoption, approvedView, reader } = disclosureScenario();
+  const { store, analyst, billingAccess, decision, adoption, approvedView, reader, pin } = disclosureScenario();
   assert.equal(release(store, decision.access, decision.op).kind, 'committed');
   assert.equal(adopt(store, adoption.access, adoption.op).kind, 'committed');
   store.setGuidanceAccess(billingAccess, analyst.pin, { ...reader, clearanceRequired: true });
   const routinePending = guidance(store, billingAccess, analyst.pin);
   store.suspendAdoption(analyst.pin);
+  const protectedConditions = {
+    ...reader.conditions,
+    evidence: [pin('Criterion', 'reviewed-mappings', '2')],
+    dependencies: [pin('Resource', 'unique-aliases', '2')],
+  };
+  store.setBasis(adoption.op.target, {
+    ...adoption.op.basis, stamps: [{ scope: analyst.graph, collection: reader.now + 1 }],
+  });
+  store.setGuidanceAccess(billingAccess, analyst.pin, {
+    ...reader, clearanceRequired: true, conditions: protectedConditions,
+  });
+  assert.equal(continuity(analyst, protectedConditions), 'review');
   const confidentialHold = guidance(store, billingAccess, analyst.pin);
   assert.deepEqual(routinePending, confidentialHold);
   assert.deepEqual(confidentialHold, { ...approvedView, clearance: 'required', alternative: true });
@@ -56,7 +68,7 @@ test('delivery rechecks audience, limits, purpose and expiry after offer', () =>
 
   for (const conditions of [
     { ...reader.conditions, class: { ...reader.conditions.class, revision: '2' } },
-    { ...reader.conditions, dependencies: [pin('Resource', 'unique-aliases', '2')] },
+    { ...reader.conditions, skills: [pin('Skill', 'match-alias', '2')] },
   ]) {
     store.setGuidanceAccess(billingAccess, analyst.pin, { ...reader, conditions });
     assert.equal(guidance(store, billingAccess, analyst.pin), undefined);

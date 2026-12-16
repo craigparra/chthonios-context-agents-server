@@ -3,7 +3,7 @@ import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import type { Committed, Entry, Operation, Result, Store, Transaction } from '../src/lessons/operations.ts';
 import { adoptionScopeKey, type Adoption, type AdoptionScope, type DecisionAuthority } from '../src/lessons/adoption.ts';
-import { releaseCovers, type DisclosureAuthority, type GuidanceAccess } from '../src/lessons/disclosure.ts';
+import type { DisclosureAuthority, GuidanceAccess } from '../src/lessons/disclosure.ts';
 import { contributionBinding, type ContributionWork, type LessonAdmission } from '../src/lessons/contributions.ts';
 
 function grantKey({ context, programme, actor, recipient, purpose }: Access, owner: string, target: Pin) {
@@ -114,7 +114,7 @@ export class LessonStore implements Store {
     if (this.#inTransaction) throw Error('Nested lesson transaction');
     this.#inTransaction = true;
     try {
-      const tx: Transaction = {
+      return run({
         authorised: (access, { owner, target }, receipt) =>
           this.#grants.has(grantKey(access, owner, target)) &&
           (receipt === undefined || this.#effectGrants.has(grantKey(access, owner, receipt.effect))),
@@ -132,10 +132,8 @@ export class LessonStore implements Store {
         decisionAuthority: pin => structuredClone(this.#decisionAuthorities.get(pinKey(pin))),
         disclosureAuthority: pin => structuredClone(this.#disclosureAuthorities.get(pinKey(pin))),
         guidanceAccess: (access, adoption) => structuredClone(this.#guidanceAccess.get(grantKey(access, '', adoption))),
-        releaseCovers: (row, at) => releaseCovers(tx, row, at),
         append: (key, operation, entries) => this.#append(key, operation, entries),
-      };
-      return run(tx);
+      });
     } finally {
       this.#inTransaction = false;
     }

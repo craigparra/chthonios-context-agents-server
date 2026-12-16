@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { validText } from '../execution/terms.ts';
 import { pinKey, type Access, type Pin } from '../memory/policy.ts';
-import { continuity, type Adoption, type Conditions, type Level, type Period, type Review } from './adoption.ts';
+import type { Adoption, Conditions, Level, Period, Review } from './adoption.ts';
 import { commit, type Operation, type Result, type Store, type Transaction } from './operations.ts';
 
 export type Audience = Readonly<{ programme: string; role: string }>;
@@ -120,14 +120,20 @@ function approvedRelease(tx: Transaction, adoption: Adoption, at: number): Relea
       permits(row, tx.disclosureAuthority?.(row.authority), entry.issuer, at)) return row;
 }
 
-export function releaseCovers(tx: Transaction, adoption: Adoption, at: number): boolean {
+export function releaseCovers(tx: Transaction, adoption: Adoption, at: number, audience: Audience): boolean {
   const approved = approvedRelease(tx, adoption, at);
-  const audience = tx.adoptionScope?.(adoption)?.audience;
-  return approved !== undefined && audience !== undefined &&
+  return approved !== undefined &&
     audience.programme === approved.audience.programme && audience.role === approved.audience.role;
 }
 
+function samePublicConditions(approved: Conditions, current: Conditions): boolean {
+  return approved.purpose === current.purpose && samePin(approved.class, current.class) &&
+    samePin(approved.mandate, current.mandate) && samePin(approved.persona, current.persona) &&
+    isDeepStrictEqual(approved.skills.map(pinKey).sort(), current.skills.map(pinKey).sort());
+}
+
 // Offer, open and reuse can each project against the current transaction.
+// Protected evidence and dependencies are checked at the reliance decision.
 export function guidanceInTransaction(tx: Transaction, access: Access, pin: Pin): Guidance | undefined {
   if (access.context !== pin.context) return undefined;
   const scope = tx.guidanceAccess?.(access, pin);
@@ -139,8 +145,7 @@ export function guidanceInTransaction(tx: Transaction, access: Access, pin: Pin)
       !samePin(entry.graph, adoption.graph) || !samePin(entry.authority, adoption.authority) ||
       access.purpose !== adoption.purpose || !active(adoption.period, scope.now) ||
       entry.effectiveAt > scope.now || entry.recordedAt > scope.now ||
-      !samePin(scope.conditions.class, adoption.conditions.class) ||
-      continuity(adoption, scope.conditions) !== 'eligible') return undefined;
+      !samePublicConditions(adoption.conditions, scope.conditions)) return undefined;
 
   const approved = approvedRelease(tx, adoption, scope.now);
   if (!approved || approved.audience.programme !== access.programme ||

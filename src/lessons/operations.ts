@@ -50,7 +50,6 @@ export interface Transaction {
   decisionAuthority?(authority: Pin): DecisionAuthority | undefined;
   disclosureAuthority?(authority: Pin): DisclosureAuthority | undefined;
   guidanceAccess?(access: Access, adoption: Pin): GuidanceAccess | undefined;
-  releaseCovers?(adoption: Adoption, at: number): boolean;
   // The first entry is the effect named by the receipt. Publish the batch,
   // indexes and operation together, or return without changing any of them.
   append(key: string, op: Operation<unknown>, entries: readonly Entry[]): Result;
