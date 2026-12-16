@@ -2,8 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Handle, Snapshot } from '../execution/admission.ts';
 import type { ContextService } from '../execution/context.ts';
+import { lessonAction, lessonCard } from '../execution/lesson-protocol.ts';
 import type { Report } from '../execution/journal.ts';
-import { resourceKey, validText, type ResourceRef } from '../execution/terms.ts';
+import { allowsLessons, resourceKey, validText, type ResourceRef } from '../execution/terms.ts';
+import type { Action, Card } from '../lessons/actions.ts';
 import { pinKey, type Pin } from '../memory/policy.ts';
 import type { Assessment, Proof, Requirement, ResponsePolicy } from './attention.ts';
 import { sameBasis, type Basis } from './basis.ts';
@@ -21,6 +23,7 @@ export type Command =
   | Readonly<{ kind: 'note'; op: NoteOp }>
   | Readonly<{ kind: 'research'; question: Question }>
   | Readonly<{ kind: 'handover'; receipt: string }>
+  | Readonly<{ kind: 'lesson'; request: Action }>
   | Readonly<{ kind: 'proof'; items: readonly Proof[] }>;
 
 export type Shortfall = Readonly<{
@@ -31,6 +34,7 @@ type Attention = Readonly<{
 }>;
 type Restrictions = Pick<Delivery, 'sensitivity' | 'locations'>;
 export type Contract = Readonly<{
+  lesson?: Card;
   proofs: readonly (Pick<Requirement, 'revision' | 'purpose' | 'material' | 'level' | 'operation' | 'assurance' | 'passage'> &
     { requirement: string; requestId?: string })[];
   research?: Omit<Question, 'requestId' | 'question'>;
@@ -76,6 +80,9 @@ export interface Retrieval extends ResearchStore,
   receiptsFor(handle: Handle): readonly ResearchReceipt[];
   requestFor(handle: Handle, receipt: string): string | undefined;
   recordProof(handle: Handle, proof: Proof): Assessment;
+  // Resolve request aliases, authority and impact bounds synchronously. Subsequent
+  // contract reads must revalidate any page or receipt returned by this effect.
+  lesson?(handle: Handle, request: Action): Card;
 }
 
 export type Effect = 'commence' | 'reply' | 'disclose' | 'model' | 'substantive' | 'finish';
@@ -105,6 +112,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
   let state: WindowState;
   let packet: Packet | undefined;
   let original: Plan | undefined;
+  let withheld: Shortfall | undefined;
   const acquired = new Set<string>();
   const reports = new Map<string, Handover>();
   const noteRefs = new Map<string, ResourceRef>();
@@ -122,6 +130,12 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     if (signal.aborted) denied();
     api.check(handle);
     return blocking(effect, api.attention(handle).response);
+  }
+
+  function scopedLesson(card: Card, response: ResponsePolicy): Card {
+    if (response !== 'reconsider') return card;
+    return { ...card, actions: card.actions.filter(action => action === 'impact'),
+      bindings: card.bindings.filter(binding => binding.action === 'impact') };
   }
 
   function authority() {
@@ -145,32 +159,33 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       milliseconds: limits.deadline - now, bytes: limits.contextBytes };
     const brief = mandatory(profile, plan.facts);
     const requirement = attention.outstanding[0] ?? brief.obligations[0]?.id ?? profile.requirements[0] ?? 'account';
-    return { now, profile, plan, start, actions, left, limits, attention, brief, requirement };
+    return { now, profile, plan, start, actions, left, limits, attention, brief, requirement,
+      lessons: !!api.lesson && allowsLessons(terms, policies) && now < plan.expires };
   }
   type Audit = ReturnType<typeof authority>;
 
-  function shortage(a: Audit, missing: Shortfall['missing'], increase: number) {
+  function shortage(a: Audit, missing: Shortfall['missing'], increase: number, record = true) {
     const result = { requirement: a.requirement, missing,
       increase: Number.isSafeInteger(increase) && increase > 0 ? increase : 1 };
-    api.recordShortfall(handle, result);
+    if (record) api.recordShortfall(handle, result);
     return result;
   }
 
-  function room(a: Audit, candidate: Packet, cost: Capacity, reserve: Capacity) {
+  function room(a: Audit, candidate: Packet, cost: Capacity, reserve: Capacity, record = true) {
     const { bytes, messageBytes } = size(structuredClone(candidate));
     if (!Number.isSafeInteger(bytes) || bytes < 0) denied();
     if (!Number.isSafeInteger(messageBytes) || messageBytes < 0 || messageBytes > a.limits.messageBytes) {
-      return shortage(a, 'messageBytes', messageBytes - a.limits.messageBytes);
+      return shortage(a, 'messageBytes', messageBytes - a.limits.messageBytes, record);
     }
     // Discovery supplies offers only. Every active disclosure was selected
     // explicitly, so the measured packet must fit intact before acquisition.
     const available = a.left.bytes - cost.bytes - reserve.bytes;
-    if (!fit(state, () => bytes, available)) return shortage(a, 'bytes', bytes - available);
+    if (!fit(state, () => bytes, available)) return shortage(a, 'bytes', bytes - available, record);
     const needed = { ...cost, bytes: cost.bytes + bytes };
     if (!fits(a.left, needed, reserve)) {
       for (const k of Object.keys(needed) as (keyof Capacity)[]) {
         const deficit = needed[k] + reserve[k] - a.left[k];
-        if (deficit > 0) return shortage(a, k, deficit);
+        if (deficit > 0) return shortage(a, k, deficit, record);
       }
       denied();
     }
@@ -210,15 +225,18 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     });
     const active = state.active.map(({ ref, level, content, qualified, digest }) =>
       ({ ref, level, content, qualified, digest }));
-    const operations = a.plan.operations.filter(kind => (a.brief.complete || !optional(kind)) &&
-      (kind !== 'research' || a.attention.response !== 'reconsider'));
-    const { shortfall: previous, changes: _changes, research, recoverable, proofs, ...rest } = base;
-    const contract = sending
+    let operations = a.plan.operations.filter(kind => (a.brief.complete || !optional(kind)) &&
+      (kind !== 'research' || a.attention.response !== 'reconsider') && (kind !== 'lesson' || a.lessons));
+    const { shortfall: previous, changes: _changes, research, recoverable, proofs, lesson: previousLesson, ...rest } = base;
+    const { lesson: offeredLesson, ...contract } = sending
       ? api.contract(handle, a.attention.outstanding, operations, active, a.profile.limits.mandatory)
-      : { proofs, recoverable, ...(research && { research }) };
+      : { proofs, recoverable, ...(research && { research }), lesson: previousLesson };
+    const checked = operations.includes('lesson') && lessonCard.safeParse(offeredLesson);
+    const lesson = checked && checked.success ? scopedLesson(checked.data, a.attention.response) : undefined;
+    if (!lesson?.bindings.length) operations = operations.filter(kind => kind !== 'lesson');
     const shortfall = !a.brief.complete ? shortage(a, 'mandatory', 1)
       : previous?.missing === 'mandatory' ? undefined : previous;
-    return { ...rest, ...a.attention, ...contract, brief: a.brief, operations, offers, active, notes,
+    return { ...rest, ...a.attention, ...contract, ...(lesson && { lesson }), brief: a.brief, operations, offers, active, notes,
       ...(shortfall && { shortfall }), ...(changes?.length && { changes }),
       reports: [...reports.values()].filter(report => base.reports.some(r => same(r.finding, report.finding))),
       receipts: api.receiptsFor(handle) };
@@ -231,7 +249,8 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
         (row.acquired?.length && !row.delivered)))) denied();
   }
 
-  function dispatch(reason: Command['kind'] | 'account', effect: (a: Audit) => { next: Packet; report: Report }) {
+  function dispatch(reason: Command['kind'] | 'account',
+    effect: (a: Audit) => { next: Packet; report: Report; lesson?: Card }) {
     const protect = optional(reason);
     const ticket = api.begin(handle, { kind: 'retrieval', maximum: 0, reason });
     try {
@@ -240,13 +259,21 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       if (protect && (!before.brief.complete || !packet ||
           room(before, packet, before.plan.nextCall, before.plan.reserve))) denied();
       if (signal.aborted) denied();
-      const { next, report } = effect(before);
+      const { next, report, lesson } = effect(before);
       const after = authority();
-      const output = render(after, next);
+      const refreshed = render(after, next);
+      const cost = protect ? after.plan.nextCall : zero;
+      const reserve = protect ? after.plan.reserve : zero;
+      withheld = refreshed.lesson ? room(after, refreshed, cost, reserve) : undefined;
+      const output = withheld ? fitLesson(after, refreshed, withheld, cost, reserve) : refreshed;
+      if (lesson && !withheld && isDeepStrictEqual(scopedLesson(lesson, after.attention.response), output.lesson)) {
+        const newlyVisible = lesson.references.filter(({ ref }) => !acquired.has(resourceKey(ref)));
+        if (newlyVisible.length) report.acquired = newlyVisible.map(({ ref }) => ref);
+        report.digests = [digest(output.lesson)];
+      }
       validate();
       if ((protect && !after.brief.complete) || !isDeepStrictEqual(output.offers, next.offers) ||
-          !same(before.attention.account, after.attention.account) ||
-          room(after, output, protect ? after.plan.nextCall : zero, protect ? after.plan.reserve : zero) ||
+          !same(before.attention.account, after.attention.account) || room(after, output, cost, reserve) ||
           signal.aborted) denied();
       api.check(handle);
       api.recordProjection(handle, output);
@@ -322,8 +349,52 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     return dispatch('search', audit => search(audit, audit.plan.facts.trigger, initial));
   }
 
+  function fitLesson(a: Audit, base: Packet, shortfall: Shortfall, cost: Capacity, reserve: Capacity): Packet {
+    const { lesson, ...rest } = base;
+    if (!lesson) return base;
+    if (lesson.impact || lesson.receipt) {
+      const { impact, receipt: _receipt, cursor, ...controls } = lesson;
+      // A withheld page cannot arm review bindings or advance a continuation.
+      const ids = new Set([...(impact?.adoptions ?? []), ...(impact?.uses ?? [])]);
+      const reduced = impact ? { ...controls, actions: controls.actions.filter(action => action !== 'review'),
+        bindings: controls.bindings.filter(binding => binding.action !== 'review'),
+        references: controls.references.filter(ref => !ids.has(ref.id)) }
+        : { ...controls, ...(cursor !== undefined && { cursor }) };
+      const operations = reduced.bindings.length ? rest.operations : rest.operations.filter(op => op !== 'lesson');
+      const candidate = { ...rest, operations, lesson: reduced, shortfall };
+      if (!room(a, candidate, cost, reserve, false)) return candidate;
+    }
+    return { ...rest, operations: rest.operations.filter(op => op !== 'lesson'), shortfall };
+  }
+
+  // Measurement during a model turn has no IPC frame. Preserve a rejected
+  // release until another recall reply can preflight it for both limits.
+  function visible(a: Audit, base: Packet, sending = true) {
+    const refreshed = render(a, base, sending);
+    return withheld && sending
+      ? fitLesson(a, refreshed, withheld, a.plan.nextCall, a.plan.reserve)
+      : refreshed;
+  }
+
+  function lessonRequest(a: Audit, command: Extract<Command, { kind: 'lesson' }>, base: Packet, released?: Card) {
+    const { request } = command;
+    const width = bytes({ kind: 'recall', command });
+    if (!lessonAction.safeParse(request).success || width > Math.min(a.limits.messageBytes, a.limits.outputBytes)) denied();
+    function bound(card: Card | undefined) {
+      if (!card?.actions.includes(request.action) || !card.bindings.some(binding =>
+        binding.action === request.action && binding.requestId === request.requestId && binding.target === request.target) ||
+        (request.action === 'impact' && request.cursor !== card.cursor)) return;
+      const refs = request.references.map(id => card.references.find(ref => ref.id === id));
+      if (refs.every(ref => ref !== undefined)) return refs;
+    }
+    const refs = bound(base.lesson);
+    if (!refs || !isDeepStrictEqual(refs, bound(released)) ||
+        (request.action !== 'impact' && blocking('substantive', a.attention.response))) denied();
+  }
+
   function apply(command: Command) {
     if (!packet) denied();
+    const released = packet.lesson;
     let a = authority();
     ready(a);
     validate();
@@ -337,10 +408,23 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       }));
       a = authority();
     }
-    const { gap: _gap, shortfall: _shortfall, changes: _changes, ...previous } = render(a, packet);
+    const { gap: _gap, shortfall: _shortfall, changes: _changes, ...previous } = visible(a, packet);
     const base = { ...previous, assessments: [] };
     const { kind } = command;
     if (!base.operations.includes(kind) || (kind === 'proof' && (!command.items.length || command.items.length > 8))) denied();
+    if (command.kind === 'lesson') {
+      lessonRequest(a, command, base, released);
+      if (command.request.action === 'impact') {
+        const { receipt: _receipt, ...controls } = base.lesson!;
+        const minimum = { ...base, lesson: { ...controls,
+          impact: { state: 'partial' as const, examined: 0, adoptions: [], uses: [] } } };
+        const shortfall = room(a, minimum, { ...a.plan.nextCall, actions: a.plan.nextCall.actions + 1 }, a.plan.reserve);
+        if (shortfall) {
+          packet = { ...base, shortfall };
+          return current();
+        }
+      }
+    }
     if (optional(kind) && !allowed(a, base)) {
       const { nextCall, reserve } = a.plan;
       const shortfall = room(a, base, { ...nextCall, actions: nextCall.actions + 1 }, reserve);
@@ -401,6 +485,14 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
           report.digests = [item.finding.revision];
           return { next, report };
         }
+        case 'lesson': {
+          lessonRequest(audit, command, visible(audit, base), released);
+          api.check(handle);
+          if (signal.aborted || (command.request.action !== 'impact' && boundary('substantive'))) denied();
+          const result = lessonCard.safeParse(api.lesson?.(handle, command.request));
+          if (!result.success) break;
+          return { next, report, lesson: result.data };
+        }
         case 'proof': {
           const assessments = command.items.map(proof => {
             if (signal.aborted) denied();
@@ -417,7 +509,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     if (!packet) denied();
     const a = authority();
     validate();
-    const result = render(a, packet);
+    const result = visible(a, packet);
     if (room(a, result, zero, zero)) denied();
     api.recordProjection(handle, result);
     packet = result;
@@ -437,7 +529,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       notifications: packet.notifications, response: packet.response, outstanding: packet.outstanding };
     const { changes: _changes, ...withoutChanges } = packet;
     const checked = sending ? packet : withoutChanges;
-    if (!isDeepStrictEqual(checked, render({ ...a, attention }, checked, sending))) denied();
+    if (!isDeepStrictEqual(checked, visible({ ...a, attention }, checked, sending))) denied();
     if (effect === 'substantive' || effect === 'finish') {
       ready(a);
       if (!a.brief.complete) denied();
@@ -470,7 +562,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       const { actions } = authority();
       validate();
       return acquired.has(resourceKey(ref)) && (ref.kind === 'Disclosure' || ref.kind === 'Finding') &&
-        actions.some(row => row.kind === 'retrieval' && !row.pending && !row.failure &&
+        actions.some(row => row.kind === 'retrieval' && row.reason !== 'lesson' && !row.pending && !row.failure &&
           row.delivered?.some(r => same(r, ref)));
     } catch { return false; }
   }

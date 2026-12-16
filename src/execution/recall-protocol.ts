@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { levels } from '../retrieval/disclosure.ts';
 import type { Command, Packet } from '../retrieval/session.ts';
+import { lessonAction, lessonCard } from './lesson-protocol.ts';
 import { validText } from './terms.ts';
 
 export const text = z.string().refine(validText);
@@ -9,7 +10,7 @@ export const ref = z.strictObject({
 });
 const pin = ref.extend({ namespace: text.optional(), identity: text });
 const level = z.enum(levels);
-const operation = z.enum(['search', 'open', 'release', 'note', 'research', 'handover', 'proof']);
+const operation = z.enum(['search', 'open', 'release', 'note', 'research', 'handover', 'proof', 'lesson']);
 const address = { investigation: text, id: text, expected: z.int().nonnegative() };
 const op = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('save'), ...address, text }),
@@ -34,12 +35,14 @@ export const command: z.ZodType<Command> = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('note'), op }),
   z.strictObject({ kind: z.literal('research'), question }),
   z.strictObject({ kind: z.literal('handover'), receipt: text }),
+  z.strictObject({ kind: z.literal('lesson'), request: lessonAction }),
   z.strictObject({ kind: z.literal('proof'), items: z.array(proof).min(1).max(8)
     .refine(items => new Set(items.map(i => i.requirement)).size === items.length) }),
 ]);
 
 export const packet: z.ZodType<Packet> = z.strictObject({
   changes: z.array(z.strictObject({ requirement: text, revision: text })).optional(),
+  lesson: lessonCard.optional(),
   proofs: z.array(z.strictObject({
     requirement: text, revision: text, purpose: text, material: pin, level,
     operation: z.enum(['finding', 'research', 'recommend', 'approve']),

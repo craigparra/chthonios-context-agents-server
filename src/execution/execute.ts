@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Receipt } from '../memory/acceptance.ts';
 import { submitMemory, type Submission } from '../memory/submission.ts';
 import { session, type Effect, type Packet, type Retrieval, type Session } from '../retrieval/session.ts';
@@ -109,6 +110,7 @@ async function execute(
     },
   }, memory);
   const history: string[] = [];
+  let lastLesson: Packet['lesson'];
   let current: string | undefined;
   let pending: Promise<Response> | undefined;
 
@@ -117,13 +119,15 @@ async function execute(
     if (packet) context.projection.recall = packet;
     if (receipts.length) context.projection.receipts = structuredClone(receipts);
     context.current = current;
-    context.bytes = promptBytes(context, history);
+    context.bytes = promptBytes(context, isDeepStrictEqual(lastLesson, packet?.lesson) ? history : []);
     return context;
   }
 
   function choose(kind: 'initial' | 'switch' | 'turn', requested?: string) {
     check();
     const context = project(broker?.current());
+    if (!isDeepStrictEqual(lastLesson, context.projection.recall?.lesson)) history.length = 0;
+    lastLesson = context.projection.recall?.lesson;
     if (broker) {
       const { locations, sensitivity } = broker.restrictions();
       context.locations = context.locations.filter(l => locations.includes(l));
@@ -183,6 +187,11 @@ async function execute(
             failure = 'invalid-output';
             return { ...report, failure };
           }
+          if (decision.kind === 'recall' && decision.command.kind === 'lesson' &&
+              Buffer.byteLength(JSON.stringify({ channel: '0'.repeat(36), seq: seq + 1, body: decision })) > messageBytes) {
+            failure = 'invalid-output';
+            return { ...report, failure };
+          }
           if (decision.kind === 'remember' && !remember) {
             failure = 'remember';
             return { ...report, failure };
@@ -214,11 +223,12 @@ async function execute(
         failure = 'retrieval';
         if (!broker) throw Error('Unavailable');
         const { command } = request;
-        if (command.kind === 'research' || (command.kind === 'note' && command.op.kind !== 'recover')) {
+        if (command.kind === 'research' || (command.kind === 'note' && command.op.kind !== 'recover') ||
+            (command.kind === 'lesson' && command.request.action !== 'impact')) {
           attention('substantive');
         }
         // Decisions may quote any input. Drop copies before sizing a replacement.
-        if (command.kind === 'release' || command.kind === 'note') {
+        if (command.kind === 'release' || command.kind === 'note' || command.kind === 'lesson') {
           history.length = 0;
         }
         return { kind: 'recall', packet: broker.apply(command) };

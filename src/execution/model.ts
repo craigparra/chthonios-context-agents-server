@@ -45,12 +45,25 @@ const recall = [
   'Cite only delivered inputs, disclosures or handover findings. Reports do not deliver their underlying sources.',
 ].join(' ');
 
+const lesson = [
+  'The lesson card exposes task, actions, bindings, references and optional impact, cursor and receipt.',
+  'When recall.operations includes lesson, use lesson(request). The request has action, requestId, target and references.',
+  'Copy action, requestId and target together from one binding. Copy reference IDs from the card as references.',
+  'Allowed additional fields are contribute(observation,outcome), propose(guidance,purpose,conditions,limits,optional predecessor),',
+  'use(relationship,reason), challenge(counterexample,reason), impact(optional cursor), and review(reason).',
+  'Conditions and limits are lists of text. A predecessor or counterexample must be an ID in the request references.',
+  'Use relationships investigated, applied, relied-upon, rejected or challenged.',
+  'For impact, copy the current cursor when present. Impact lists visible adoption and use IDs, the state and the number examined.',
+  'A committed receipt carries kind and id. A lesson request does not itself authorise adoption or satisfy an obligation.',
+].join(' ');
+
 function buildPrompt(context: Context, history: readonly string[] = []) {
   let instructions = context.projection.remember ? [
     system, 'You may also remember one delivered input. Limit requestId to 128 UTF-8 bytes.',
     '{"kind":"remember","requestId":string,"ref":reference,"interpretation":string}',
   ].join(' ') : system;
   if (context.projection.recall) instructions += ' ' + recall;
+  if (context.projection.recall?.lesson) instructions += ' ' + lesson;
   const text = JSON.stringify({ context: context.projection, history });
   const messages = [
     { role: 'system' as const, content: instructions },
