@@ -153,3 +153,19 @@ test('independent obligations with local rule identifiers keep their governing p
   facts.requirements.push({ ...rule, policy: pin('Policy', 'Risk') });
   assert.equal(qualify(facts).intents.length, 2);
 });
+
+test('an operational shortage cannot hide a conflicting covered procedure in either order', () => {
+  const facts = monday();
+  const original = qualify(facts).intents[0]!;
+  const second = { ...structuredClone(facts.requirements[0]!), id: 'governance' };
+  second.acceptance!.operational = false;
+  second.procedure.pin.revision = '2';
+  facts.requirements.push(second);
+  const forward = qualify(facts);
+  const reverse = qualify({ ...facts, requirements: facts.requirements.toReversed() });
+  for (const result of [forward, reverse]) {
+    assert.equal(result.intents.length, 0);
+    assert.deepEqual(result.gaps.map(g => g.reason).sort(), ['capacity', 'conflict']);
+    assert.ok(result.gaps.every(g => g.group === original.group && g.coverage === 'covered'));
+  }
+});

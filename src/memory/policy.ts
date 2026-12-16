@@ -146,22 +146,23 @@ function select({ occurrence, subject, complete, requirements, authority }: Fact
     let unresolved = false;
     for (const requirement of rules) {
       const result = coverage(requirement, effectiveAt);
-      if (result === 'covered' && requirement.acceptance!.operational) {
+      if (result === 'covered') {
         matches.push(requirement);
-      } else {
-        gaps.push({ authority, occurrence, group, requirement, coverage: result,
-          reason: result === 'covered' ? 'capacity' : result });
-        if (result !== 'excluded') unresolved = true;
+        if (requirement.acceptance!.operational) continue;
       }
+      gaps.push({ authority, occurrence, group, requirement, coverage: result,
+        reason: result === 'covered' ? 'capacity' : result });
+      if (result !== 'excluded') unresolved = true;
     }
     const first = matches[0];
-    if (!first || unresolved) continue;
+    if (!first) continue;
     const { routing, terms } = instructions(first);
     const agreed = JSON.stringify(terms);
     if (matches.some(rule => JSON.stringify(instructions(rule).terms) !== agreed)) {
       gaps.push({ authority, occurrence, group, coverage: 'covered', reason: 'conflict' });
       continue;
     }
+    if (unresolved) continue;
     const key = JSON.stringify([group, routing]);
     const binding = JSON.stringify([group, trigger, effectiveAt, terms]);
     intents.push({
