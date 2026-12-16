@@ -96,7 +96,7 @@ test('Bound route work, results and bytes and stop cycling continuations', () =>
   assert.equal(graph.work.pages, 3);
   assert.equal(limited.routes[0]?.state, 'partial');
   assert.ok(limited.routes[0]?.continuation);
-  const cyclic: Source = { route: 'graph', page: () => graph.page(q) };
+  const cyclic: Source = { ...graph, page: () => graph.page(q) };
   const stopped = discover(q, [cyclic]);
   assert.equal(stopped.examined, 4);
   assert.equal(stopped.routes[0]?.state, 'partial');
@@ -122,8 +122,35 @@ test('A refused continuation withdraws the route and an over-budget page yields 
   assert.deepEqual(lost.hits, []);
   assert.equal(lost.examined, 1);
   const index = indexed(history())[0]!;
-  const ignored: Source = { route: 'graph', page: () => index.page(q) };
+  const ignored: Source = { ...index, page: () => index.page(q) };
   const exceeded = discover({ ...q, remaining: { ...q.remaining, bytes: 4, pages: 1 } }, [ignored]);
   assert.deepEqual(exceeded.hits, []);
   assert.equal(exceeded.routes[0]!.state, 'unavailable');
+});
+
+test('Authority loss after a page withdraws every route before returning the search', () => {
+  for (const pages of [5, 1]) {
+    let reads = 0;
+    const sources = indexed(facts, { authority: () => ++reads === 1 ? 'r1' : undefined });
+    const search = discover({ ...q, remaining: { ...q.remaining, pages } }, sources);
+    assert.ok(search.examined > 0);
+    assert.equal(search.hits.length, 0);
+    assert.equal(search.selected.length, 0);
+    for (const route of search.routes) {
+      assert.equal(route.state, 'unavailable');
+      assert.equal(route.hits.length, 0);
+      assert.equal(route.continuation, undefined);
+    }
+  }
+});
+
+test('Equivalent entry and origin names have a stable representative', () => {
+  const hit = indexed(facts)[0]!.page(q).hits[0]!;
+  const upper = { ...pins.mapping7, name: 'LEDGER' };
+  const lower = pins.mapping7;
+  const hits = [{ ...hit, entry: upper, origins: [lower] }, { ...hit, entry: lower, origins: [upper] }];
+  const ranked = rank(hits, profile);
+  assert.deepEqual(ranked, rank(hits.reverse(), profile));
+  assert.equal(ranked.length, 1);
+  assert.equal(ranked[0]?.origins.length, 1);
 });

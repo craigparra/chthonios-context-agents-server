@@ -29,7 +29,12 @@ export type Page = Readonly<{
   examined: number;
   hits: readonly Hit[];
 }>;
-export type Source = Readonly<{ route: Route; page(q: Query, cursor?: string): Page }>;
+export type Source = Readonly<{
+  route: Route;
+  // Query authority is shared across routes, independent of index availability.
+  authorised(q: Query): boolean;
+  page(q: Query, cursor?: string): Page;
+}>;
 export type Search = Readonly<{
   routes: readonly Page[];
   examined: number;
@@ -47,20 +52,27 @@ export function allowance({ profile: { limits }, remaining }: Query): Allowance 
 
 function merge(hits: readonly Hit[]): Hit[] {
   const groups = new Map<string, Hit[]>();
+  // pinKey folds names. Keep one observed spelling independent of page order.
+  const pins = new Map<string, Pin>();
   for (const hit of hits) {
+    for (const pin of [hit.entry, ...hit.origins]) {
+      const key = pinKey(pin);
+      const current = pins.get(key);
+      if (!current || pin.name < current.name) pins.set(key, pin);
+    }
     const id = pinKey(hit.entry);
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id)!.push(hit);
   }
   return [...groups.keys()].sort().map(id => {
     const group = groups.get(id)!;
-    const origins = new Map(group.flatMap(h => h.origins.map(p => [pinKey(p), p] as const)));
+    const origins = new Set(group.flatMap(h => h.origins.map(pinKey)));
     const routes = [...new Set(group.flatMap(h => h.routes))].sort();
     const reason = [...new Set(group.map(h => h.reason))].sort().join(', ');
     const perspective = group.map(h => h.perspective).sort()[0]!;
     const best = (key: keyof Hit['signals']) => group.reduce((n, h) => Math.max(n, h.signals[key]), 0);
-    return { entry: group[0]!.entry, routes, reason, perspective,
-      origins: [...origins.keys()].sort().map(key => origins.get(key)!),
+    return { entry: pins.get(id)!, routes, reason, perspective,
+      origins: [...origins].sort().map(key => pins.get(key)!),
       signals: { proximity: best('proximity'), significance: best('significance'),
         recency: best('recency'), similarity: best('similarity') } };
   });
@@ -131,6 +143,10 @@ export function discover(q: Query, sources: readonly Source[]): Search {
       cursors.add(next);
       pending.push(turn);
     }
+  }
+  if (sources.some(source => q.profile.routes.includes(source.route) && !source.authorised(q))) {
+    return { routes: routes.map(({ route, examined }) => ({ route, examined, hits: [], state: 'unavailable' })),
+      examined, hits: [], selected: [] };
   }
   const hits = rank(routes.flatMap(page => page.hits), q.profile);
   return structuredClone({ routes, examined,

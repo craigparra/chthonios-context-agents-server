@@ -45,19 +45,22 @@ export function indexed(facts: OrdersFacts, options: Options = {}): Index[] {
   const associations = new Map([[pinKey(finding), [correction]], [pinKey(plan), [finding]]]);
   const semantic = new Map([['ledger', [mapping7]]]);
 
+  function authorised({ access, profile, purpose, basis, authority }: Query): boolean {
+    const current = options.authority ? options.authority() : 'r1';
+    return !!current && authority === current && access.actor === start.actor && access.recipient === start.appointment &&
+      access.programme === start.programme && access.context === start.context &&
+      purpose === (options.purpose ?? 'review') && purpose === access.purpose &&
+      profile.commission === start.commission && profile.goalRevision === start.goalRevision &&
+      profile.context === start.context && profile.programme === start.programme && basis.context === start.context;
+  }
+
   function source(route: Route, index: ReadonlyMap<string, readonly Pin[]>): Index {
     const work = { pages: 0, examined: 0 };
     const cursors = new Map<string, { binding: string; progress: Progress }>();
     function page(q: Query, cursor?: string): Page {
       const { access, seed, profile, basis, authority, purpose } = q;
       const unavailable: Page = { route, state: 'unavailable', examined: 0, hits: [] };
-      const current = options.authority ? options.authority() : 'r1';
-      if (!current || authority !== current || access.actor !== start.actor || access.recipient !== start.appointment ||
-          access.programme !== start.programme || access.context !== start.context ||
-          purpose !== (options.purpose ?? 'review') || purpose !== access.purpose ||
-          profile.commission !== start.commission || profile.goalRevision !== start.goalRevision ||
-          profile.context !== start.context || profile.programme !== start.programme || basis.context !== start.context ||
-          !profile.routes.includes(route) || (route === 'semantic' && options.semantic === false)) return unavailable;
+      if (!authorised(q) || !profile.routes.includes(route) || (route === 'semantic' && options.semantic === false)) return unavailable;
       const binding = JSON.stringify([route, access, purpose, authority, profile, basis, seed]);
       const prior = cursor === undefined ? undefined : cursors.get(cursor);
       if (cursor !== undefined && prior?.binding !== binding) return unavailable;
@@ -107,7 +110,7 @@ export function indexed(facts: OrdersFacts, options: Options = {}): Index[] {
       const state = progress.queue.length || progress.clipped ? 'partial' : 'exhausted';
       return { route, examined, hits: structuredClone(hits), continuation, state };
     }
-    return { route, page, work };
+    return { route, authorised, page, work };
   }
   return [source('graph', graph), source('property', subject), source('temporal', time),
     source('association', associations), source('semantic', semantic)];
