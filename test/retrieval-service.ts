@@ -13,6 +13,7 @@ import { inherit, revise, type Note, type NoteOp } from '../src/retrieval/window
 import { MemoryService } from './memory-service.ts';
 
 type Recall = Omit<Review, 'access'> & Readonly<{ purpose: string; bindings: readonly Binding[] }>;
+type ExtractBinding = Pick<Delivery, 'digest' | 'location' | 'range'>;
 type Issued = Readonly<{ offer: Offer; record: Recall }>;
 
 export class RetrievalService extends MemoryService {
@@ -20,7 +21,7 @@ export class RetrievalService extends MemoryService {
   // commission, appointment and generation. No worker supplies Access.
   private recalls = new WeakMap<Handle, Map<string, Recall>>();
   private offers = new WeakMap<Handle, Map<string, Issued>>();
-  private disclosures = new Map<string, { handle: Handle; issued: Issued; level: Level; digest: string }>();
+  private disclosures = new Map<string, ExtractBinding & { handle: Handle; issued: Issued; level: Level }>();
 
   seedRecall(handle: Handle, record: Recall) {
     const rows = this.recalls.get(handle) ?? new Map<string, Recall>();
@@ -87,7 +88,8 @@ export class RetrievalService extends MemoryService {
       const delivery = project(current.view, level, current.checked);
       if (delivery.kind === 'delivery') {
         const ref = resourceKey(delivery.ref);
-        this.disclosures.set(ref, { handle, issued, level, digest: delivery.digest });
+        const { digest, location, range } = delivery;
+        this.disclosures.set(ref, { handle, issued, level, ...structuredClone({ digest, location, range }) });
         this.inputs(handle).set(ref, { kind: 'disclosure', ref,
           pin: structuredClone(delivery.pin), sensitivity: delivery.sensitivity, locations: [...delivery.locations] });
       }
@@ -122,6 +124,15 @@ export class RetrievalService extends MemoryService {
 
   housekeeping(note: Note) {
     return this.closed.has(investigationKey(note));
+  }
+
+  // Controlled fixture check. Archival preserves the exact private version
+  // without putting note text or a new read capability into the closure.
+  preservedNote(note: Note) {
+    const owner = this.identity.agents.get(note.owner);
+    const row = this.notes.get(JSON.stringify([investigationKey(note), note.id]));
+    return owner?.context === note.context && owner.state === 'archived' &&
+      !note.discarded && isDeepStrictEqual(row?.note, note);
   }
 
   allowNoteReuse(note: Note, commission: string, allowed: boolean) {
@@ -192,14 +203,15 @@ export class RetrievalService extends MemoryService {
             if (!terms.skills.some(matches) || !policies.every(p => p.skills.some(matches))) return gap;
           } else if (!terms.inputs.some(matches) || !this.permitted(access, pin, 'read')) return gap;
         } else {
-          const { issued, level, digest } = this.disclosures.get(input.ref)!;
+          const { issued, level, digest, location, range } = this.disclosures.get(input.ref)!;
           const current = this.review(handle, issued.record.hit);
           if (!current || current.record.purpose !== issued.record.purpose ||
               pinKey(current.record.entry) !== pinKey(issued.record.entry) ||
               pinKey(current.record.target) !== pinKey(pin)) return gap;
           const projected = project(current.view, level, current.checked);
-          if (projected.kind !== 'delivery' || projected.digest !== digest) return gap;
-          const dependencies = [pin, ...(projected.location ? [projected.location] : [])];
+          if (projected.kind !== 'delivery' || projected.digest !== digest ||
+              !isDeepStrictEqual(projected.location, location) || !isDeepStrictEqual(projected.range, range)) return gap;
+          const dependencies = [pin, ...(location ? [location] : [])];
           restrictions = inherit(restrictions, { ...projected, dependencies });
         }
       }
