@@ -257,3 +257,73 @@ test('An unconfigured adapter or a substituted trigger cannot dispatch retrieval
   assert.throws(() => broker.begin(), /Unavailable/);
   assert.deepEqual(service.inspect(request.actor, request).actions, []);
 });
+
+test('Ordinary work must leave both the reserved actions and the next model call', async () => {
+  const { service, run, plan } = await reviewOrders();
+  const request = run('first');
+  const admission = await admit(service, request);
+  assert.equal(admission.kind, 'created');
+  const { handle } = admission;
+  function reserve(actions: number) {
+    configure(service, request, plan, [], {
+      operations: ['proof'], reserve: { actions, money: 0, milliseconds: 1, bytes: 0, turns: 0 },
+    });
+  }
+  reserve(47);
+  const broker = session(service, handle, new AbortController().signal);
+  broker.begin();
+  service.acknowledgeDelivery(handle);
+  assert.throws(() => broker.check('model'));
+  assert.throws(() => broker.check('substantive'));
+  reserve(46);
+  broker.check('model');
+  assert.throws(() => broker.check('substantive'));
+  reserve(45);
+  broker.check('substantive');
+  const read = service.begin(handle, { kind: 'read', maximum: 0 });
+  broker.check('substantive');
+  service.complete(read, { cost: 0 });
+  assert.throws(() => broker.check('substantive'));
+  broker.check('finish');
+});
+
+test('A real History resource cannot replace the commissioned Plan trigger', async () => {
+  const { service, run, history } = await reviewOrders();
+  const request = run('first');
+  const admitted = await admit(service, request);
+  assert.equal(admitted.kind, 'created');
+  configure(service, request, history);
+  const broker = session(service, admitted.handle, new AbortController().signal);
+  assert.throws(() => broker.begin(), /Unavailable/);
+  assert.deepEqual(service.inspect(request.actor, request).actions, []);
+});
+
+test('Incomplete mandatory work stays visible and prevents discovery and delegation until resolved', async () => {
+  const { service, run, plan, question } = await reviewOrders();
+  const request = run('first');
+  const admitted = await admit(service, request);
+  assert.equal(admitted.kind, 'created');
+  const { handle } = admitted;
+  configure(service, request, plan);
+  const configured = service.retrieval(handle).plan;
+  let complete = false;
+  service.seedRetrieval(request, () => ({ ...configured, facts: { ...configured.facts, complete } }));
+  const broker = session(service, handle, new AbortController().signal);
+  const initial = broker.begin();
+  assert.equal(initial.shortfall?.missing, 'mandatory');
+  service.acknowledgeDelivery(handle);
+  const search = { kind: 'search', query: 'Ledger' } as const;
+  assert.throws(() => broker.apply(search));
+  assert.throws(() => broker.apply({ kind: 'research', question }));
+  const released = broker.apply({ kind: 'release', ref: initial.account });
+  assert.deepEqual(released.shortfall, initial.shortfall);
+  assert.deepEqual(service.researchReceipts(), []);
+  assert.ok(!broker.current().operations.includes('search'));
+  complete = true;
+  assert.equal(broker.current().shortfall, undefined);
+  assert.equal(broker.apply(search).brief.complete, true);
+  service.acknowledgeDelivery(handle);
+  complete = false;
+  assert.deepEqual(broker.current().shortfall, initial.shortfall);
+  assert.throws(() => broker.apply({ kind: 'research', question }));
+});

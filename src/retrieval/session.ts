@@ -105,7 +105,9 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     const { start, actions } = snapshot;
     const { terms, policies } = api.settings(handle);
     const profile = resolve(start, terms, policies, plan.bindings);
-    if (!profile || !sameBasis(plan.basis, plan.basis) || plan.basis.context !== start.context ||
+    const { trigger } = plan.facts;
+    if (!profile || !trigger?.namespace || resourceKey({ ...trigger, namespace: trigger.namespace }) !== profile.triggerKey ||
+        !sameBasis(plan.basis, plan.basis) || plan.basis.context !== start.context ||
         !isDeepStrictEqual(plan.basis.policies.map(pinKey), profile.bindings.map(pinKey)) ||
         !validText(plan.purpose) || !validText(plan.authority) ||
         (original && (!isDeepStrictEqual(original.bindings, plan.bindings) ||
@@ -168,7 +170,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
   }
 
   function render(a: Audit, base: Packet): Packet {
-    const offers = a.now < a.plan.expires && a.plan.operations.includes('open')
+    const offers = a.brief.complete && a.now < a.plan.expires && a.plan.operations.includes('open')
       ? base.offers.filter(o => api.validOffer(handle, o, a.plan)) : [];
     const notes = state.notes.map(n => {
       const { id, investigation, commission, text, version } = n;
@@ -176,8 +178,13 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     });
     const active = state.active.map(({ ref, level, content, qualified, digest }) =>
       ({ ref, level, content, qualified, digest }));
-    const operations = a.plan.operations.filter(kind => kind !== 'research' || a.attention.response !== 'reconsider');
-    return { ...base, ...a.attention, brief: a.brief, operations, offers, active, notes,
+    const operations = a.plan.operations.filter(kind => (a.brief.complete || !optional(kind)) &&
+      (kind !== 'research' || a.attention.response !== 'reconsider'));
+    const { shortfall: previous, ...rest } = base;
+    const shortfall = !a.brief.complete ? shortage(a, 'mandatory', 1)
+      : previous?.missing === 'mandatory' ? undefined : previous;
+    return { ...rest, ...a.attention, brief: a.brief, operations, offers, active, notes,
+      ...(shortfall && { shortfall }),
       reports: [...reports.values()].filter(report => base.reports.some(r => same(r.finding, report.finding))),
       receipts: api.receiptsFor(handle) };
   }
@@ -195,13 +202,15 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     try {
       const before = authority();
       if (reason !== 'account' && !before.plan.operations.includes(reason)) denied();
-      if (protect && packet && room(before, packet, before.plan.nextCall, before.plan.reserve)) denied();
+      if (protect && (!before.brief.complete || !packet ||
+          room(before, packet, before.plan.nextCall, before.plan.reserve))) denied();
       if (signal.aborted) denied();
       const { next, report } = effect(before);
       const after = authority();
       const output = render(after, next);
       validate();
-      if (!isDeepStrictEqual(output.offers, next.offers) || !same(before.attention.account, after.attention.account) ||
+      if ((protect && !after.brief.complete) || !isDeepStrictEqual(output.offers, next.offers) ||
+          !same(before.attention.account, after.attention.account) ||
           room(after, output, protect ? after.plan.nextCall : zero, protect ? after.plan.reserve : zero) ||
           signal.aborted) denied();
       api.check(handle);
@@ -264,10 +273,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       const { account } = current.attention;
       const next: Packet = { ...current.attention, brief: current.brief, notes: [], active: [], offers: [],
         routes: [], operations: [], reports: [], receipts: [], assessments: [] };
-      if (!current.brief.complete) {
-        const shortfall = shortage(current, 'mandatory', 1);
-        return { next: { ...next, shortfall }, report: { cost: 0 } };
-      }
+      if (!current.brief.complete) return { next, report: { cost: 0 } };
       return { next, report: { cost: 0, acquired: [account], digests: [digest([current.brief, current.attention])] } };
     });
     const current = authority();
@@ -384,6 +390,18 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     if (effect === 'substantive' || effect === 'finish') {
       ready(a);
       if (!a.brief.complete || a.attention.response === 'reconsider') denied();
+    }
+    if (effect === 'substantive') {
+      // Once begin() has opened this operation its action and charge
+      // already count against the remaining budget.
+      const last = a.actions.at(-1);
+      if (last?.pending) {
+        if (last.kind === 'model' || room(a, packet, a.plan.nextCall, a.plan.reserve)) denied();
+      } else if (!allowed(a, packet)) {
+        const { nextCall, reserve } = a.plan;
+        room(a, packet, { ...nextCall, actions: nextCall.actions + 1 }, reserve);
+        denied();
+      }
     }
     if (effect === 'model') {
       ready(a);
