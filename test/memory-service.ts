@@ -1,22 +1,35 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { Handle, Run } from '../src/execution/admission.ts';
+import { resourceKey, type ResourceRef } from '../src/execution/terms.ts';
 import type { Ticket } from '../src/execution/journal.ts';
 import {
-  attachRequirements, denied, fundingGaps, inScope, policyIntent,
+  accept, attachRequirements, denied, fundingGaps, inScope, policyIntent,
   type AcceptanceStore, type Activity, type Receipt,
 } from '../src/memory/acceptance.ts';
 import { pinKey, type Access, type Facts, type Gap, type Intent } from '../src/memory/policy.ts';
+import {
+  checkRetry, deliveredObservation, observationAllocation, submissionAccess, submissionKey,
+  type ObservationFacts, type Remember, type Submission,
+} from '../src/memory/submission.ts';
+import { pin } from './memory-fixture.ts';
 import { ExecutionFixture } from './execution-service.ts';
 
 function historyKey({ occurrence, subject }: Facts | Intent) {
   return JSON.stringify([occurrence.programme, occurrence.id, pinKey(occurrence.source), pinKey(subject)]);
 }
 
-type Permission = 'accept' | 'inspect';
+function observationGrant({ context, attempt, appointment, actor, commission }: Run, ref: ResourceRef, generation: number) {
+  return JSON.stringify([context, attempt, appointment, generation, actor, commission, resourceKey(ref)]);
+}
+
+const permissions = ['accept', 'inspect', 'source', 'retain'] as const;
+type Permission = typeof permissions[number];
 function permission({ actor, context, programme, purpose, recipient }: Access, key: string, action: Permission) {
   return JSON.stringify([actor, context, programme, purpose, recipient, key, action]);
 }
 
-export class MemoryService extends ExecutionFixture implements AcceptanceStore {
+export class MemoryService extends ExecutionFixture implements AcceptanceStore, Submission {
   private history = new Map<string, Facts>();
   private grants = new Set<string>();
   private funding = new Set<string>();
@@ -25,6 +38,111 @@ export class MemoryService extends ExecutionFixture implements AcceptanceStore {
   private groups = new Map<string, Receipt>();
   private shortfalls = new Map<string, Gap[]>();
   acceptanceFault?: 'before' | 'after';
+
+  private observations = new Map<string, ObservationFacts>();
+  private dispatched = new WeakMap<Ticket, { handle: Handle; input: Remember; signal: AbortSignal }>();
+  private submissions = new Map<string, { ticket: Ticket; receipt: Receipt; grant: string }>();
+  submissionFault?: 'unknown';
+  beforeSubmissionCommit?: () => void;
+  afterSubmissionCommit?: () => void;
+
+  // The protected service approves a destination and a separate allocation
+  // before the worker starts. It never needs to know the worker's request ID.
+  authoriseObservation(run: Run, ref: ResourceRef) {
+    const { actor, context, appointment, commission } = run;
+    const { principal, graph, request, generation } = this.identity.agents.get(appointment)!;
+    const { programme, mandate, term } = this.policy.commission(context, commission)!;
+    const { identity } = this.submissionMaterial(ref)!;
+    const subject = { ...ref, identity };
+    const access: Access = { actor, context, programme, recipient: appointment, purpose: 'remember' };
+    const grant = observationGrant(run, ref, generation);
+    const now = this.policy.now();
+    const criteria = pin('Criteria', 'retain');
+    const facts: ObservationFacts = {
+      complete: true, authority: programme, subject, sensitivity: 'public', location: 'AU',
+      occurrence: { id: grant, source: subject, programme, trigger: 'mutation', effectiveAt: now, recordedAt: now },
+      requirements: [{
+        id: 'observation', revision: '1', policy: pin('Policy', 'retention'), from: now, until: term,
+        trigger: 'duty-accepted', obligation: 'discretionary', perspective: 'personal', reuse: false, criteria,
+        scope: {
+          participant: appointment, capacity: 'personal', owner: appointment, graph: pin('Graph', graph),
+          mandate: pin('Mandate', mandate), decision: pin('Decision', request.decision),
+          principal, author: appointment, custodian: programme,
+        },
+        procedure: {
+          kind: 'retain', pin: pin('Procedure', 'retain'), executor: 'memory-service', criteria,
+          constraints: 'internal', assurance: 'routine', inputs: [subject], ceiling: 2,
+        },
+        funding: { payer: commission, decision: pin('Decision', commission + '-retention') },
+      }],
+    };
+    this.seedObservation(grant, facts);
+    for (const action of permissions) this.allowMemory(access, grant, action, true);
+    this.funding.add(observationAllocation(grant, facts.requirements[0]!));
+    return { access, grant, facts };
+  }
+
+  seedObservation(grant: string, facts: ObservationFacts) {
+    this.observations.set(grant, structuredClone(facts));
+  }
+
+  private observation(handle: Handle, input: Remember, signal: AbortSignal) {
+    const { terms } = this.settings(handle);
+    const snapshot = this.submissionContext(handle);
+    const access = submissionAccess(snapshot.start);
+    const grant = observationGrant(snapshot.start, input.ref, snapshot.start.generation);
+    const facts = this.observations.get(grant);
+    const material = this.submissionMaterial(input.ref);
+    const graph = facts?.requirements[0]?.scope.graph.name;
+    if (!facts || !material || !graph ||
+        !permissions.every(action => this.grants.has(permission(access, grant, action)))) denied();
+    const intent = deliveredObservation(snapshot, input, facts, terms, material, this.identity.graphs.get(graph));
+    signal.throwIfAborted();
+    return { intent, grant, access, facts };
+  }
+
+  submit(handle: Handle, input: Remember, signal: AbortSignal): Receipt {
+    try {
+      input = structuredClone(input);
+      signal.throwIfAborted();
+      const { start } = this.submissionContext(handle);
+      const key = submissionKey(start, input);
+      const access = submissionAccess(start);
+      if (this.operations.has(key)) {
+        const existing = this.recover(access, key);
+        if (!existing) denied();
+        checkRetry(this.activity(access, existing).intent, input);
+        return existing;
+      }
+      const { intent } = this.observation(handle, input, signal);
+      const ticket = this.begin(handle, { kind: 'remember', maximum: 1 });
+      this.dispatched.set(ticket, { handle, input, signal });
+      if (this.submissionFault === 'unknown') {
+        this.submissionFault = undefined;
+        this.dispatched.delete(ticket);
+        this.complete(ticket, { cost: 'unknown', failure: 'adapter' });
+        denied();
+      }
+      try {
+        this.beforeSubmissionCommit?.();
+        accept(this, access, intent, ticket);
+      } catch {
+        // A committed ticket is already paid, even if inspection has since
+        // been revoked. Never infer rejection from an inaccessible receipt.
+        if (this.submissions.get(key)?.ticket !== ticket) {
+          this.complete(ticket, { cost: 1, failure: 'rejected' });
+          denied();
+        }
+      } finally {
+        this.dispatched.delete(ticket);
+      }
+      this.afterSubmissionCommit?.();
+      signal.throwIfAborted();
+      return this.recover(access, key) ?? denied();
+    } catch {
+      denied();
+    }
+  }
 
   seedFacts(facts: Facts) {
     this.history.set(historyKey(facts), structuredClone(facts));
@@ -59,8 +177,11 @@ export class MemoryService extends ExecutionFixture implements AcceptanceStore {
 
   private visible(access: Access, receipt: Receipt) {
     const row = this.activities.get(receipt.request);
-    if (row && inScope(access, row.intent.occurrence) &&
-        this.grants.has(permission(access, row.intent.key, 'inspect'))) return row;
+    if (!row || !inScope(access, row.intent.occurrence)) return;
+    const submission = this.submissions.get(row.intent.key);
+    const grant = submission?.grant ?? row.intent.key;
+    if (this.grants.has(permission(access, grant, 'inspect')) &&
+        (!submission || this.grants.has(permission(access, grant, 'source')))) return row;
   }
 
   activity(access: Access, receipt: Receipt): Activity {
@@ -71,20 +192,35 @@ export class MemoryService extends ExecutionFixture implements AcceptanceStore {
 
   commit(access: Access, intent: Intent, ticket?: Ticket): Receipt {
     try {
-      return this.publish(structuredClone(access), structuredClone(intent), ticket);
+      return this.publishAcceptance(structuredClone(access), structuredClone(intent), ticket);
     } catch {
       denied();
     }
   }
 
-  private publish(access: Access, proposed: Intent, ticket?: Ticket): Receipt {
+  private publishAcceptance(access: Access, proposed: Intent, ticket?: Ticket): Receipt {
     const { key } = proposed;
-    if (!this.grants.has(permission(access, key, 'inspect')) || !this.grants.has(permission(access, key, 'accept'))) denied();
-    // Only a verified journal participant can supply deliberate requests.
-    if (proposed.origin !== 'policy' || ticket) denied();
-    const facts = this.history.get(historyKey(proposed));
-    if (!facts) denied();
-    const intent = policyIntent(access, proposed, facts);
+    let intent: Intent;
+    let authority: string;
+    let grant = key;
+    let apply: (() => void) | undefined;
+    if (ticket) {
+      const pending = this.dispatched.get(ticket);
+      if (!pending) denied();
+      const current = this.observation(pending.handle, pending.input, pending.signal);
+      if (!isDeepStrictEqual(access, current.access) || !isDeepStrictEqual(proposed, current.intent)) denied();
+      intent = current.intent;
+      authority = current.facts.authority;
+      grant = current.grant;
+      apply = this.prepareCompletion(ticket, { cost: 1 });
+    } else {
+      if (proposed.origin !== 'policy' || !this.grants.has(permission(access, key, 'inspect')) ||
+          !this.grants.has(permission(access, key, 'accept'))) denied();
+      const facts = this.history.get(historyKey(proposed));
+      if (!facts) denied();
+      intent = policyIntent(access, proposed, facts);
+      authority = facts.authority;
+    }
     const occupied = this.groups.get(intent.group);
     const previous = occupied && this.activities.get(occupied.request);
     const requirements = attachRequirements(intent, previous);
@@ -98,7 +234,8 @@ export class MemoryService extends ExecutionFixture implements AcceptanceStore {
 
     const { context, programme } = access;
     const { ceiling } = intent.procedure;
-    const chain = this.funding.has(intent.binding) &&
+    const allocation = ticket ? observationAllocation(grant, intent) : intent.binding;
+    const chain = this.funding.has(allocation) &&
       this.policy.fundingChain(context, programme, intent.funding.payer);
     const receipt = { request: randomUUID() };
     const activity: Activity = {
@@ -110,8 +247,12 @@ export class MemoryService extends ExecutionFixture implements AcceptanceStore {
       denied();
     }
     if (!chain || !this.policy.reserve(context, chain, receipt.request, ceiling, 'formation')) {
-      this.shortfalls.set(key, fundingGaps(intent, facts.authority));
+      if (!ticket) this.shortfalls.set(key, fundingGaps(intent, authority));
       denied();
+    }
+    if (ticket && apply) {
+      apply();
+      this.submissions.set(key, { ticket, grant, receipt });
     }
     this.activities.set(receipt.request, activity);
     this.operations.set(key, receipt);

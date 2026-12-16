@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { startPermit } from '../src/identity.ts';
 import type {
@@ -7,7 +7,7 @@ import type {
 import type { Content, ContextService, ReadQuery } from '../src/execution/context.ts';
 import type { Catalogue } from '../src/execution/selection.ts';
 import type { DispatchEffect } from '../src/execution/guard.ts';
-import { resourceKey, validTerms, validText, type ExecutionPolicy, type Terms } from '../src/execution/terms.ts';
+import { resourceKey, validTerms, validText, type ExecutionPolicy, type ResourceRef, type Terms } from '../src/execution/terms.ts';
 import {
   actionRecord, finishRecord, reportRecord, totals, units,
   type Action, type Finish, type Measurement, type Report, type Ticket,
@@ -46,7 +46,7 @@ export class ExecutionFixture implements ContextService {
   private terms = new Map<string, Terms>();
   private policies = new Map<string, ExecutionPolicy>();
   private catalogues = new Map<string, Catalogue>();
-  private materials = new Map<string, Content>();
+  private materials = new Map<string, { content: Content; identity: string }>();
   private readers = new Set<string>();
   readonly handoffs: Handoff[] = [];
   private activations = new WeakMap<Activation, Registration>();
@@ -141,15 +141,25 @@ export class ExecutionFixture implements ContextService {
     this.catalogues.set(id, structuredClone(catalogue));
   }
 
-  seedMaterial(content: Content, description = false) {
+  seedMaterial(content: Content, description = false, identity: string = randomUUID()) {
     const id = JSON.stringify([resourceKey(content.ref), description]);
     if (this.materials.has(id)) throw Error('Immutable material');
-    this.materials.set(id, structuredClone(content));
+    this.materials.set(id, { content: structuredClone(content), identity });
+  }
+
+  protected submissionMaterial(ref: ResourceRef) {
+    const id = JSON.stringify([resourceKey(ref), false]);
+    const material = this.materials.get(id);
+    if (material) return { ...structuredClone(material.content), identity: material.identity };
+  }
+
+  protected submissionContext(handle: Handle): Snapshot {
+    return structuredClone(this.owner(handle).snapshot);
   }
 
   async read({ ref, purpose, limit }: ReadQuery, _signal: AbortSignal, dispatch: DispatchEffect) {
     return dispatch(() => {
-      const data = this.materials.get(JSON.stringify([resourceKey(ref), purpose === 'describeSkill']));
+      const data = this.materials.get(JSON.stringify([resourceKey(ref), purpose === 'describeSkill']))?.content;
       if (!data || Buffer.byteLength(data.text) > limit) throw Error('Unavailable material');
       return structuredClone(data);
     });
@@ -351,13 +361,17 @@ export class ExecutionFixture implements ContextService {
   }
 
   complete(ticket: Ticket, report: Report) {
+    this.prepareCompletion(ticket, report)();
+  }
+
+  protected prepareCompletion(ticket: Ticket, report: Report): () => void {
     const { snapshot, action } = this.lookup(ticket);
     if (snapshot.status !== 'running' || !action.pending || ticket.sequence !== snapshot.actions.length) {
       throw Error('No outstanding action');
     }
     const result = reportRecord(report, action.maximum);
     if (result.cost !== 'unknown') units(totals(snapshot.actions).measured + result.cost);
-    Object.assign(action, result, { pending: false });
+    return () => { Object.assign(action, result, { pending: false }); };
   }
 
   acknowledgeDelivery(handle: Handle) {

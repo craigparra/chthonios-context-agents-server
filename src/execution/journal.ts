@@ -4,7 +4,7 @@ import type { ResourceRef } from './terms.ts';
 export type Ticket = Readonly<AttemptKey & { sequence: number }>;
 type Settings = { model?: string; reasoning?: string; provider?: string };
 export type Action = {
-  kind: 'model' | 'read' | 'loadSkill' | 'select' | 'context';
+  kind: 'model' | 'read' | 'loadSkill' | 'select' | 'context' | 'remember';
   maximum: number;
   requested?: Settings;
   selected?: Settings & { location: string; revision: string };
