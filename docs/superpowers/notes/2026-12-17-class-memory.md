@@ -120,3 +120,9 @@ For example, when two namespaces reuse an alias, the Curator can commission a sp
 | The architect class changes how it uses the technique. | Revise that class’s adoption. |
 
 A material challenge can suspend authorised reliance on revision 3 before anyone formulates revision 4. Apply the [3.3c reconciliation rules](2026-12-16-bounded-retrieval.md#keeping-a-decision-current) at consequential decision boundaries. A change to a relevant `ResourceScope` signals that the agent must check what changed. The outcome of that check determines whether the change matters for the proposed use.
+
+## A general lesson vocabulary
+
+**Agreed.** Give lessons an independent vocabulary in `chthonios-context`. A lesson can draw on the work of people, agents and automated processes. Its identity and revision history can survive the retirement of every contributing class. A recollection records who retained the lesson. An adoption records how a class or programme uses it.
+
+**Open question.** What needs an identity above the triple? The [memory vocabulary design](../../../../chthonios-context/docs/superpowers/specs/2026-12-16-memory-vocabulary-design.md) already distinguishes the service’s `context.chthonios.org/v1` Statement from `rdf:Statement`. Two graphs can assert the same triple with different evidence and curation histories. Consider whether any shared claim needs an identity of its own across those assertions.
