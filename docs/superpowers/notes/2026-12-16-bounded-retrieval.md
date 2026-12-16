@@ -14,6 +14,12 @@ A month after the Ledger review, the architect’s plan arrives. The Secretariat
 
 Use independently versioned retrieval policies with bindings to classes, mandates or commissions. Follow explicit relationships from the commission, trigger and obligations to findings, evidence, challenges and revisions. Semantic search and ranking can enrich the remaining context. A low relevance score cannot waive a mandatory requirement. Preserve the applicable policy revisions so retrieval choices can be evaluated later.
 
+## Discretionary recall
+
+**Agreed.** Alongside mandatory context, retrieval policy lets the platform surface a small selection of potentially useful memories automatically (associative recall). The agent can investigate those leads or pursue its own questions through its skills (deliberate recall). It can commission the Librarian or another specialist for substantial research.
+
+Each route has an explicit allowance. Record what the platform surfaced, what the agent pursued and what the agent identified as grounds for its judgement. These records let evaluators compare retrieval policies, including cases where a consequential memory came to light only later.
+
 ## When the material exceeds the window
 
 Retrieval policy establishes attention obligations under the [commitment framework](../../commitments-and-custody.md). It specifies both the attention required and the evidence needed to demonstrate fulfilment.
