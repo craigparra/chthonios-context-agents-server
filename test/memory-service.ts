@@ -182,10 +182,14 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
     for (const action of ['inspect', 'source', 'assess'] as const) this.allowMemory(access, intent.key, action, true);
   }
 
+  private assessmentGrant(access: Access, key: string, action: 'assess' | 'replace') {
+    return this.grants.has(permission(access, key, action)) &&
+      this.grants.has(permission(access, key, 'inspect')) && this.grants.has(permission(access, key, 'source'));
+  }
+
   facts(access: Access, rule: Requirement) {
     return this.ledger.lookup(access, rule, this.activities.values(), {
-      check: (key, action) => this.grants.has(permission(access, key, action)) &&
-        this.grants.has(permission(access, key, 'inspect')) && this.grants.has(permission(access, key, 'source')),
+      check: (key, action) => this.assessmentGrant(access, key, action),
       funded: intent => this.funding.has(intent.binding),
       read: request => this.readable(access, { request }),
     });
@@ -193,7 +197,14 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
 
   history(access: Access, rule: Requirement) {
     const history = this.ledger.history(rule, this.facts(access, rule));
-    for (const decision of history) this.readable(access, decision.activity);
+    // A reused candidate and the policy that assessed it can have different grants.
+    for (const decision of history) {
+      if (!this.assessmentGrant(access, decision.assessmentKey, 'assess')) denied();
+      this.readable(access, decision.activity);
+      const criteria = decision.requirement.assessment;
+      if (criteria?.candidate) this.readable(access, criteria.candidate);
+      if (criteria?.replaces) this.readable(access, criteria.replaces);
+    }
     return history;
   }
 
@@ -327,7 +338,7 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
         this.archived.has(pinKey(scope.graph)) || this.identity.agents.get(scope.owner)?.state === 'archived' ||
         !this.funding.has(allocation) ||
         !isDeepStrictEqual(chain, this.policy.fundingChain(access.context, access.programme, funding.payer)) ||
-        !(settled ? action === 'verify' || action === 'settle' :
+        !(settled ? action === 'verify' || action === 'settle' || action === 'terminate' :
           this.policy.holds(access.context, chain, receipt.request, ceiling, 'formation'))) denied();
     if (intent.origin === 'policy') {
       if (action !== 'terminate' && !(activity.state === 'terminated' && action === 'settle')) {
@@ -453,8 +464,9 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
 
   terminate(access: Access, receipt: Receipt, version: number) {
     const { activity, history, now } = this.conditional(access, receipt, version, 'terminate');
-    checkTermination(activity);
-    if (this.ledger.disputed(activity)) this.ledger.resolve(activity, access, now, 'terminate');
+    const disputed = this.ledger.disputed(activity);
+    checkTermination(activity, disputed);
+    if (disputed) this.ledger.resolve(activity, access, now, 'terminate');
     cancelUndispatched(activity);
     history.termination = { authority: structuredClone(access), at: now };
     this.reviews.set(receipt.request, history);

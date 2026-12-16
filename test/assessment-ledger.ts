@@ -24,7 +24,9 @@ export class AssessmentLedger {
       if (row.intent.origin !== 'policy' || row.state === 'terminated' || historyKey(row.intent) !== key ||
           !conflicting(row.intent, facts)) continue;
       const history = this.conflicts.get(row.receipt.request) ?? [];
-      if (!matches(history.at(-1)?.facts, facts)) history.push({ facts: structuredClone(facts), at });
+      if (matches(history.at(-1)?.facts, facts)) continue;
+      history.push({ facts: structuredClone(facts), at });
+      row.version++;
       this.conflicts.set(row.receipt.request, history);
     }
   }

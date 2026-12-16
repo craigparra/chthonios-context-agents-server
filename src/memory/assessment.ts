@@ -16,10 +16,10 @@ export type Basis = Omit<PolicyFacts, 'requirements'> & {
   duty?: { commitment: Pin; open: boolean };
 };
 export type Facts = Basis & {
-  assigned?: Receipt; disputed: boolean; replacement: 'none' | 'authorised' | 'blocked';
+  assessmentKey: string; assigned?: Receipt; disputed: boolean; replacement: 'none' | 'authorised' | 'blocked';
 };
 export type Determination = {
-  requirement: Rule; occurrence: Basis['occurrence']; subject: Pin; interval: Interval;
+  assessmentKey: string; requirement: Rule; occurrence: Basis['occurrence']; subject: Pin; interval: Interval;
   activity: Receipt; manifest?: Manifest; verdict?: Verdict; preservation?: Preservation;
   assessor: string; authority: Access; at: number; custodian: string;
   reasons: string[]; result: 'satisfied' | 'unmet' | 'indeterminate';
@@ -113,12 +113,15 @@ export function assessmentFacts(basis: Basis, rule: Requirement, activities: Ite
   if (!key || !check(key, 'assess')) denied();
   const pinned = facts.requirements.find(r => matches(r, rule)) ?? denied();
   const assigned = original ? prior?.receipt : undefined;
-  const target = assigned ?? pinned.assessment?.candidate;
-  const frozen = !!((target && disputed(read(target.request))) || (prior && disputed(prior)));
-  if (prior && !original) read(prior.receipt.request);
+  if (prior) read(prior.receipt.request);
+  const { candidate, replaces } = pinned.assessment ?? {};
+  const reuse = candidate && read(candidate.request);
+  if (replaces) read(replaces.request);
+  const frozen = !!((prior && disputed(prior)) || (!assigned && reuse && disputed(reuse)));
   const replacement = replacementStatus(pinned, prior, intent, !!intent && check(key, 'replace') && funded(intent));
   // Qualify against all instructions before projecting only the authorised rule.
-  return structuredClone({ ...facts, complete: !!intent, requirements: [pinned], assigned, disputed: frozen, replacement });
+  return structuredClone({ ...facts, complete: !!intent, requirements: [pinned],
+    assessmentKey: key, assigned, disputed: frozen, replacement });
 }
 
 function qualified(facts: Facts, rule: Rule) {
@@ -177,7 +180,8 @@ function evaluate(store: AssessmentStore, access: Access, facts: Facts, rule: Ru
     }
   }
   return {
-    requirement: rule, occurrence, subject, interval, activity: receipt, manifest, verdict, preservation,
+    assessmentKey: facts.assessmentKey, requirement: rule, occurrence, subject, interval,
+    activity: receipt, manifest, verdict, preservation,
     assessor: access.actor, authority: access, at: history.now, custodian: rule.scope.custodian, reasons, result,
   };
 }

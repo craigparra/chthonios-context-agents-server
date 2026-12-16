@@ -164,7 +164,7 @@ test('additional compatible requirements attach once without replacing the origi
   const changed = qualify(facts).intents[0]!;
   assert.equal(changed.key, intent.key);
   assert.throws(() => accept(service, access, changed), denied);
-  assert.deepEqual(service.activity(access, receipt), updated);
+  assert.deepEqual(service.activity(access, receipt), { ...updated, version: updated.version + 1 });
 });
 
 test('an accepted key cannot be rebound to a changed original occurrence or a different programme', () => {

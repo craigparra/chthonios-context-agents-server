@@ -121,7 +121,9 @@ export function verify(store: VerificationStore, access: Access, receipt: Receip
   }
 }
 
-export function checkTermination(activity: Activity) {
+export function checkTermination(activity: Activity, disputed = false) {
+  // Disposition ends use of a disputed act without reversing completed checks or charges.
+  if (disputed && activity.state === 'verified') return;
   if (activity.state !== 'forming' && activity.state !== 'accepted') denied();
 }
 

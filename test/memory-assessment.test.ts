@@ -340,3 +340,119 @@ test('same-pin damage invalidates current satisfaction without rewriting the ver
   assert.deepEqual(store.verification(access, receipt).manifests, [original.manifest]);
   assert.equal(store.policy.balance('orders', 'office')!.spent, 1);
 });
+
+function replacementOf(facts: Basis, receipt: Receipt): Basis {
+  const replacement = structuredClone(facts);
+  const rule = replacement.requirements[0]!;
+  rule.share = 'replacement';
+  rule.scope.decision = pin('Decision', 'replace');
+  rule.funding.decision = pin('Decision', 'replace-funds');
+  rule.assessment = { replaces: receipt };
+  rule.reuse = false;
+  return replacement;
+}
+
+test('replacement history requires each assessment grant and access to its actual candidate', () => {
+  for (const reused of [false, true]) {
+    const { store, receipt, rule, facts, intent, finish, seed, submit } = fixture();
+    finish();
+    store.policy.setTime(51);
+    const basis = reused ? friday(receipt) : facts;
+    const assessed = reused ? basis.requirements[0]! : rule;
+    let original = intent;
+    let assigned = receipt;
+    if (reused) {
+      assessed.assessment = { candidate: receipt, fallback: true, claims: 1 };
+      original = seed(basis);
+    }
+    const decision = assess(store, access, assessed, receipt);
+    if (reused) {
+      assert.equal(decision.result, 'unmet');
+      assigned = submit(original);
+      finish(assigned);
+    } else assert.equal(decision.result, 'satisfied');
+    const replacement = replacementOf(basis, assigned);
+    const next = replacement.requirements[0]!;
+    const proposal = seed(replacement);
+    store.allowMemory(access, proposal.key, 'replace', true);
+    submit(proposal);
+    const history = () => store.history(access, next);
+    store.allowMemory(access, original.key, 'source', false);
+    assert.throws(() => store.facts(access, next));
+    store.allowMemory(access, original.key, 'source', true);
+    assert.deepEqual(history(), [decision]);
+    for (const grant of ['assess', 'inspect', 'source'] as const) {
+      store.allowMemory(access, original.key, grant, false);
+      assert.throws(history);
+      store.allowMemory(access, original.key, grant, true);
+    }
+    store.allowMemory(access, intent.key, 'source', false);
+    assert.throws(history);
+    store.allowMemory(access, intent.key, 'source', true);
+    assert.deepEqual(history(), [decision]);
+  }
+});
+
+test('each distinct dispute fences both stale confirmation and stale termination', () => {
+  const { store, receipt, activity, rule, facts, intent } = fixture();
+  store.allowMemory(access, intent.key, 'resolve', true);
+  store.allowMemory(access, intent.key, 'terminate', true);
+  const first = { ...rule, id: 'risk', procedure: procedure('investigate') };
+  const second = { ...first, id: 'compliance' };
+  store.seedFacts({ ...facts, requirements: [rule, first] });
+  const stale = activity().version;
+  store.seedFacts({ ...facts, requirements: [rule, second] });
+  const current = activity().version;
+  store.seedFacts({ ...facts, requirements: [rule, second] });
+  assert.equal(activity().version, current);
+  assert.throws(() => store.confirm(access, receipt, stale));
+  assert.throws(() => store.terminate(access, receipt, stale));
+  assert.ok(store.disputed(access, receipt));
+  assert.ok(current > stale);
+  store.confirm(access, receipt, current);
+  assert.equal(store.disputed(access, receipt), false);
+});
+
+test('authorised disposition of settled work preserves history and permits a funded replacement', () => {
+  const { store, receipt, activity, facts, rule, intent, seed, finish, submit } = fixture();
+  finish();
+  const decision = assess(store, access, rule, receipt);
+  const outputs = store.outputs(access, receipt);
+  const before = store.verification(access, receipt);
+  const balance = store.policy.balance('orders', 'office');
+  store.allowMemory(access, intent.key, 'terminate', true);
+  const terminate = () => store.terminate(access, receipt, activity().version);
+  assert.throws(terminate);
+  const changed = structuredClone(facts);
+  changed.requirements[0]!.scope.graph = pin('Graph', 'other');
+  seed(changed);
+  store.allowMemory(access, intent.key, 'resolve', true);
+  assert.throws(() => store.confirm(access, receipt, activity().version));
+  assert.ok(store.disputed(access, receipt));
+  store.allowMemory(access, intent.key, 'terminate', false);
+  assert.throws(terminate);
+  const replacement = replacementOf(changed, receipt);
+  const next = replacement.requirements[0]!;
+  const proposal = seed(replacement);
+  store.allowMemory(access, proposal.key, 'replace', true);
+  assert.equal(remedy(store, access, next), 'wait');
+  assert.throws(() => submit(proposal));
+  store.allowMemory(access, intent.key, 'terminate', true);
+  terminate();
+  assert.equal(activity().state, 'terminated');
+  assert.equal(advance(store, access, receipt), 'blocked');
+  assert.equal(verify(store, access, receipt), undefined);
+  assert.deepEqual(store.outputs(access, receipt), outputs);
+  assert.deepEqual(store.history(access, next), [decision]);
+  const after = store.verification(access, receipt);
+  assert.deepEqual(after.verdicts, before.verdicts);
+  assert.deepEqual(after.manifests, before.manifests);
+  assert.deepEqual(after.settlement, before.settlement);
+  assert.deepEqual(after.termination?.authority, access);
+  assert.ok(settleFormation(store, access, receipt));
+  assert.deepEqual(store.policy.balance('orders', 'office'), balance);
+  assert.equal(remedy(store, access, next), 'form');
+  assert.notDeepEqual(submit(proposal), receipt);
+  assert.deepEqual(store.acceptanceCounts(), { requests: 2, formationHolds: 1 });
+  assert.equal(store.policy.balance('orders', 'office')!.spent, 1);
+});
