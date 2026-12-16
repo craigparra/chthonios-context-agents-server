@@ -156,3 +156,17 @@ A reviewer can challenge the effectiveness of the namespace check while acceptin
 | Mandatory | Follow the governing policy. A departure requires an authorised exception. |
 
 Only an authority empowered to impose the obligation can make compliance mandatory. Learning or endorsing a lesson alone grants no such power. Apply the [3.3c attention and evidence rules](../specs/2026-12-16-bounded-retrieval-design.md#attention-and-conditional-decisions) to the operation concerned. For example, an auditor can show that they considered the namespace check by recording their assessment. To show compliance, they must demonstrate that they performed the required check or obtained an authorised exception.
+
+## Policy-governed succession
+
+**Agreed.** The adopting authority sets the conditions under which a later lesson revision can replace the one adopted for a particular use. It can delegate specified succession decisions to the Curator within defined limits. Authority to improve a lesson alone confers no power to change an obligation.
+
+| Change | Example response under an adoption policy |
+| --- | --- |
+| Clarification or additional examples within the existing conditions | Allow automatic succession if a new revision is issued. |
+| Narrower applicability | Reassess the affected uses. |
+| Additional mandatory procedure | Require explicit approval by the empowered authority. |
+| Material challenge | Suspend affected reliance pending assessment. |
+| Withdrawal | Initiate review and seek a replacement. |
+
+For example, an auditor starts under revision 3. Revision 4 introduces an additional check that requires explicit approval under the certification policy. Publishing revision 4 alone leaves that check unapproved. Before certification, apply the [rules for work in progress](2026-12-16-bounded-retrieval.md#when-knowledge-changes) to establish which requirements now apply and whether reliance on revision 3 remains authorised. Preserve the exact adoption and lesson revision behind each earlier decision.
