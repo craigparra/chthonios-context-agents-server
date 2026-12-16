@@ -156,6 +156,28 @@ test('No partial allocation on invalid beneficiary, amount, chain or authority',
   for (const ref of ['root', 'panel', 'review']) assert.equal(balance(ref).held, 20);
 });
 
+test('A fresh request cannot earmark funds for a cancelled commission', async () => {
+  const { service, policy, run, plans, balance, handle, child } = await setup();
+  service.finish(handle, failure);
+  const plan = plans[0]!;
+  assert.ok(allocate(policy, [plan]));
+  const outcome = { ref: 'cancel', actor: 'Orders', target: run.appointment, programme: 'Orders',
+    commission: run.commission, mandate: 'root', status: 'cancelled' as const };
+  policy.approve({ context, actor: 'Orders', action: 'outcome', target: run.appointment, outcome },
+    'programme-outcome', 'Review cancelled');
+  assert.ok(policy.releaseEarmarks(context, run.commission, outcome.ref));
+  assert.equal(balance().available, 80);
+  assert.equal((await admit(service, { ...run, attempt: 'next' })).kind, 'denied');
+  const fresh = { ...plan, requestKey: 'fresh' };
+  assert.equal(allocate(policy, [fresh]), false);
+  assert.equal(allocate(policy.withCommission(context, child), [plans[2]!, fresh]), false);
+  assert.equal(policy.commission(context, child.ref), undefined);
+  for (const ref of ['review', 'panel', 'root']) assert.equal(balance(ref).held, 0);
+  policy.setWithdrawn(outcome.ref, true);
+  assert.ok(allocate(policy, [fresh]));
+  assert.equal(balance().available, 60);
+});
+
 test('Expiry or withdrawal after preparation cannot convert or release a hold', async () => {
   for (const expire of [true, false]) {
     const { service, policy, accept, assign, research, balance } = await setup();

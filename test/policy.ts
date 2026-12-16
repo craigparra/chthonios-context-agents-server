@@ -122,17 +122,20 @@ export class TestPolicy implements Policy, FundingLedger {
   // Check both cancellation of the appointment and outcomes of the exact commission.
   // A withdrawn cancellation can be restored after assignment.
   private *effectiveOutcomes(current: Appointment, commission?: string) {
-    const { context, id: target } = current;
-    for (const work of commission ? [undefined, commission] : [undefined]) {
-      const issued = work ? this.commission(context, work) : undefined;
-      const programme = work ? issued?.programme : current.request.programme;
-      if (!programme) continue;
-      const key = JSON.stringify([context, target, programme, work, issued?.mandate]);
-      for (const ref of this.outcomes.get(key) ?? []) {
-        const permit = this.checkOutcome({ action: 'outcome', context, target, current, actor: programme, ref });
-        if (!permit || (!work && permit.evidence.outcome?.status !== 'cancelled')) continue;
-        yield ref;
-      }
+    const { context, id, request } = current;
+    yield* this.terminalDecisions(context, id, request.programme, current.commission);
+    const issued = commission && this.commission(context, commission);
+    if (issued) yield* this.terminalDecisions(context, id, issued.programme, current.commission, issued);
+  }
+
+  private *terminalDecisions(
+    context: string, target: string, programme: string | undefined, assigned?: string, work?: Commission,
+  ) {
+    if (!programme) return;
+    const key = JSON.stringify([context, target, programme, work?.ref, work?.mandate]);
+    for (const ref of this.outcomes.get(key) ?? []) {
+      const permit = this.checkOutcome({ context, target, actor: programme, ref }, assigned);
+      if (permit && (work || permit.evidence.outcome?.status === 'cancelled')) yield ref;
     }
   }
 
@@ -254,6 +257,8 @@ export class TestPolicy implements Policy, FundingLedger {
           !isDeepStrictEqual(this.resolveChain(context, work.programme, beneficiary, pending), [beneficiary, ...chain])) {
         return false;
       }
+      if (!this.terminalDecisions(context, work.recipient, work.programme, work.ref).next().done ||
+          !this.terminalDecisions(context, work.recipient, work.programme, work.ref, work).next().done) return false;
       if (replay) continue;
 
       // A new child has an exact, dedicated ceiling. It has no account
@@ -531,8 +536,8 @@ export class TestPolicy implements Policy, FundingLedger {
       (fact.expiresAt === undefined || this.time < fact.expiresAt);
   }
 
-  private checkOutcome(query: Extract<Query, { action: 'outcome' }>): Permit | undefined {
-    const { context, ref, target, current } = query;
+  private checkOutcome(query: Scope & { ref: string }, assigned?: string): Permit | undefined {
+    const { context, ref, target } = query;
     const fact = this.facts.get(JSON.stringify([context, ref]));
     if (
       !this.effective(fact) || fact.grant.action !== 'outcome' || fact.grant.target !== target ||
@@ -540,7 +545,7 @@ export class TestPolicy implements Policy, FundingLedger {
     ) return undefined;
     const { outcome } = fact.grant;
     if (outcome.status === 'expired') {
-      const issued = current.commission && this.commission(context, current.commission);
+      const issued = assigned && this.commission(context, assigned);
       if (!issued || !validWork(issued) || this.time < issued.term) return undefined;
     }
     // The approval being checked belongs to the recorded issuer. The permit
@@ -552,7 +557,7 @@ export class TestPolicy implements Policy, FundingLedger {
   }
 
   check(query: Query): Permit | undefined {
-    if (query.action === 'outcome') return this.checkOutcome(query);
+    if (query.action === 'outcome') return this.checkOutcome(query, query.current.commission);
     const bound = (principal: string) =>
       this.bindings.has(JSON.stringify([query.context, query.target, principal]));
     if (query.action === 'start') {
