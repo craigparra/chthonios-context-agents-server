@@ -88,6 +88,7 @@ test('one pinned original, individually contestable claims', async () => {
     activity.requirements[0]!.policy, ...activity.intent.procedure.inputs]) {
     assert.ok(investigation.prov.used.some(p => p.identity === input.identity));
   }
+  assert.equal(activity.ceiling, claims.length);
   assert.deepEqual(claims.map(o => o.ordinal), [1, 2, 3]);
   for (const claim of claims) {
     const group = outputs.filter(o => o.ordinal === claim.ordinal);

@@ -45,7 +45,7 @@ export function procedure(kind: 'record' | 'retain' | 'investigate'): Intent['pr
     criteria: pin('Criteria', kind), constraints: 'internal',
     assurance: kind === 'investigate' ? 'independent' : 'routine',
     inputs: kind === 'investigate' ? ['acceptance', 'assignment', 'closure'].map(name => pin('Evidence', name)) : [],
-    ceiling: kind === 'investigate' ? 5 : 2,
+    ceiling: kind === 'investigate' ? 3 : 2,
   };
 }
 
