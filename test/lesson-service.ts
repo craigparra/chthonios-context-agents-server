@@ -28,6 +28,8 @@ const alias = (pin: Pin) => pin.kind + '/' + pin.name + '/' + pin.revision;
 const key = (run: Run) => JSON.stringify([run.context, run.attempt]);
 
 export class LessonService extends RetrievalService {
+  protected override monotonicNow() { return this.policy.now(); }
+
   readonly store = new LessonStore();
   private assignments = new Map<string, Assignment>();
   private lessonResults = new WeakMap<Handle, Result>();

@@ -41,6 +41,8 @@ type Entry = {
 const digest = (input: Finish) => createHash('sha256').update(JSON.stringify(input)).digest('hex');
 
 export class ExecutionFixture implements ContextService {
+  protected monotonicNow() { return performance.now(); }
+
   readonly revision = 'reader-r1';
   readonly identity = setup().service;
   readonly policy = this.identity.policy;
@@ -298,7 +300,7 @@ export class ExecutionFixture implements ContextService {
     const handle = Object.freeze({ owner: Symbol() });
     const entry: Entry = {
       wait: registration?.wait,
-      monotonicStart: performance.now(),
+      monotonicStart: this.monotonicNow(),
       request, controller: new AbortController(),
       snapshot: { invalidated: false, actions: [], start: { ...start, startedAt }, status: 'running' },
     };
@@ -431,7 +433,7 @@ export class ExecutionFixture implements ContextService {
     const charges = totals(actions);
     const record = {
       ...input, ...charges, released: start.reserved - charges.charged,
-      performer: start.performer, elapsed: performance.now() - entry.monotonicStart,
+      performer: start.performer, elapsed: this.monotonicNow() - entry.monotonicStart,
     };
     this.policy.settle(start.context, start.chain, start.attempt, start.reserved, charges.charged);
     snapshot.finish = record;

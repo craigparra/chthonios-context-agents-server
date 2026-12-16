@@ -62,6 +62,7 @@ An ordinary check can finish with these direct references. For a wider historica
 | [Supervised execution](execution.md) | A worker reads mapping revision 7 and returns an evidence-backed finding. |
 | [Memory formation and reconciliation](memory.md) | After a failed attempt and a lost notification, a replacement client recovers two independently funded recollections. |
 | [Bounded retrieval and attention](retrieval.md) | A replacement Secretariat worker uses the Librarian’s comparison and reopens the evidence before recommending an amendment. |
+| [Class memory](class-memory.md) | A Billing analyst challenges an alias check and verifies the dependency against the contract. |
 | [HTTP dispatch](agent-dispatch.md) | A publication can record an observation without a model call or resume an eligible wait. |
 
 These demonstrations use an in-memory test service. The context pack and Chthonios exercise related behaviour independently.
@@ -73,14 +74,14 @@ These demonstrations use an in-memory test service. The context pack and Chthoni
 
 ## Memory and continuity
 
-The [Phase 3 roadmap](../../chthonios-context-agents/docs/chthonios-vision.md#the-agent-server) groups this work under 3.3. The vocabulary and offline rehearsals through 3.3c are available now. **Next is 3.3d — class memory.** The [identity service](identity-and-lifecycle.md) already keeps a stable class graph across revisions. The next question is how an authorised lesson reaches a later analyst.
+The [Phase 3 roadmap](../../chthonios-context-agents/docs/chthonios-vision.md#the-agent-server) groups this work under 3.3. The offline rehearsals now cover 3.3d. The [identity service](identity-and-lifecycle.md) keeps a stable class graph across revisions. Explicit disclosure and adoption govern which lessons reach a later analyst.
 
 | Increment | What the Ledger review should demonstrate |
 | --- | --- |
 | [3.3a · Vocabulary](../../chthonios-context/memory/index.md) | One acceptance supports several attributed recollections. Each disputed interpretation can have its own evidence and correction. |
 | [3.3b · Formation and reconciliation](memory.md) · [Design](superpowers/specs/2026-12-16-memory-formation-design.md) | Recover the analyst’s deliberate request and the policy record of a failed attempt after worker exit and a lost notification. Recover the Secretariat’s open duty independently of its recollections. |
 | [3.3c · Retrieval](retrieval.md) · [Approved design](superpowers/specs/2026-12-16-bounded-retrieval-design.md) · [Plan](superpowers/plans/2026-12-16-bounded-retrieval.md) · [Working decisions](superpowers/notes/2026-12-16-bounded-retrieval.md) | The Secretariat commissions the Librarian, recovers its notes and reconsiders a Ledger counterexample even when its notification is lost. |
-| 3.3d · Class memory · [Approved design](superpowers/specs/2026-12-17-class-memory-design.md) · [Plan](superpowers/plans/2026-12-17-class-memory.md) · [Working decisions](superpowers/notes/2026-12-17-class-memory.md) | A new analyst can learn an authorised lesson about aliases after the original analyst retires. Private working notes stay with their owner. |
+| [3.3d · Class memory](class-memory.md) · [Approved design](superpowers/specs/2026-12-17-class-memory-design.md) · [Plan](superpowers/plans/2026-12-17-class-memory.md) · [Working decisions](superpowers/notes/2026-12-17-class-memory.md) | A new analyst can learn an authorised lesson about aliases after both original analysts retire. Private working notes stay with their owner. |
 | 3.3e · Preservation and curation | Follow an authorised citation to the retained revision or report a gap. Routine searches stay out of the archive. |
 | 3.3f · Live integration and scale | Verify persistence across restarts and measure retrieval quality and cost as the history grows to millions of observations. |
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import type { Projection } from '../src/execution/context.ts';
 import { executor } from '../src/execution/execute.ts';
 import { modelAdapter } from '../src/execution/model.ts';
@@ -28,6 +29,8 @@ async function perform(world: World, job: Job, turns: scripts.Turn[]) {
   const { run } = job;
   const packets: Packet[] = [];
   const prompts: string[] = [];
+  const replies: object[] = [];
+  const clock: number[] = [];
   let outputBytes = 0;
   let failure: unknown;
   const steps = turns.map(turn => (prompt: string) => {
@@ -43,6 +46,7 @@ async function perform(world: World, job: Job, turns: scripts.Turn[]) {
         assert.doesNotMatch(prompt, /mapping-7|alias-found-reader|first-reader|Orders analyst|Orders-reviewer/);
       }
       const result = turn(context, packet);
+      replies.push(result);
       outputBytes = Math.max(outputBytes, Buffer.byteLength(JSON.stringify(result)));
       return result;
     } catch (error) {
@@ -51,14 +55,15 @@ async function perform(world: World, job: Job, turns: scripts.Turn[]) {
     }
   });
   const count = store.effectCount();
-  const provider = byTurn(steps, () => policy.setTime(policy.now() + 1));
+  const provider = byTurn(steps, () => { policy.setTime(policy.now() + 1); clock.push(policy.now()); });
   let worker: ReturnType<typeof launchWorker> | undefined;
   const result = await executor({ service, retrieval: service, now: () => policy.now(),
     model: modelAdapter(() => provider), launcher: () => worker = launchWorker() }).run(run);
   if (failure) throw failure;
   assert.equal(result.kind, 'finished');
   assert.ok(worker && (worker.exitCode !== null || worker.signalCode !== null));
-  const { start, actions, finish } = service.inspect(run.actor, run);
+  const snapshot = service.inspect(run.actor, run);
+  const { start, actions, finish } = snapshot;
   assert.equal(finish?.status, 'succeeded', run.attempt + ' ' + JSON.stringify(finish));
   assert.equal(start.performer, run.appointment);
   assert.equal(finish.performer, start.performer);
@@ -80,7 +85,7 @@ async function perform(world: World, job: Job, turns: scripts.Turn[]) {
   for (const citation of finish.result.evidence) assert.ok(delivered.some(r => resourceKey(citation) === resourceKey(r)));
   const effects = [...new Set(packets.flatMap(p => p.lesson?.receipt?.id ?? []))];
   assert.equal(store.effectCount() - count, effects.length);
-  return { start, actions, finish, delivered, effects, prompts, packets, proofs: service.assessments(run),
+  return { ...snapshot, finish, delivered, effects, prompts, packets, replies, clock, proofs: service.assessments(run),
     graph: job.workGraph.name, usage: { peak, outputBytes, calls, actions: actions.length,
       charged: finish.charged, released: finish.released, milliseconds: policy.now() - start.startedAt } };
 }
@@ -340,4 +345,71 @@ export async function rehearse(change: Change) {
     decisions: prior.prior, reviewTargets: review?.decisions ?? [], reaffirmation,
     earlierState: review && b.state(review.obligation.pin), balances: accounts,
     outstandingHolds: accounts.reduce((sum, row) => sum + row.held, 0) };
+}
+
+// Only committed receipt UUIDs vary. Match their exact journal hashes as well,
+// so a changed card or incorrect digest still fails the comparison.
+function canonicalReceipts(attempts: Attempt[]) {
+  const ids = new Map<string, string>();
+  const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+  const hashes = new Map<string, string>();
+  for (const { packets } of attempts) for (const { lesson } of packets) {
+    if (!lesson?.receipt) continue;
+    const { id } = lesson.receipt;
+    assert.match(id, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+    if (!ids.has(id)) ids.set(id, String(ids.size + 1).padStart(id.length, '0'));
+    const card = JSON.stringify(lesson);
+    hashes.set(digest(card), digest(card.replaceAll(id, ids.get(id)!)));
+  }
+  let text = JSON.stringify(attempts);
+  assert.ok(!text.includes(scripts.privateNote));
+  assert.doesNotMatch(text, /protected-briefing|private-billing-review|namespace-ambiguity|second-namespace|protected-work/);
+  for (const [raw, canonical] of [...ids, ...hashes]) text = text.replaceAll(raw, canonical);
+  return JSON.parse(text) as Attempt[];
+}
+
+export type VisibleTrace = Awaited<ReturnType<typeof observePending>>;
+
+export async function pendingView(hidden: boolean): Promise<VisibleTrace> {
+  return observePending(hidden);
+}
+
+async function observePending(hidden: boolean) {
+  const { w, b, attempts, agent, adoption, original } = await pending();
+  const { policy, store, service } = w;
+  const initial = attempts.at(-1)!;
+  const observe = () => ({
+    at: policy.now(),
+    offers: service.select(b.base, [adoption.pin], 1),
+    scope: store.atomic(tx => tx.certification!.scope(original.target, 'visible')),
+  });
+  const before = observe();
+  policy.setTime(policy.now() + 1);
+  if (hidden) b.correctNamespace(true);
+  else b.pendingProtectedReview();
+  assert.equal(store.read(b.correction)?.tag, hidden ? 'lesson-challenge' : undefined);
+  const assurance = store.atomic(tx => tx.certification!.admission(b.certifier, original.target)!.assurance!);
+  assert.equal(store.atomic(tx => assurance.workGraphs.some(graph =>
+    tx.adoptionSuspended!(adoption, graph, [b.alias]))), hidden);
+  const response = certify(store, b.certifier, original);
+  assert.deepEqual(response, { kind: 'pending' });
+  assert.equal(store.read(original.target), undefined);
+  assert.equal(store.read(assurance.pin), undefined);
+  assert.equal(b.state(b.billing), 'open');
+  w.grantGuidance(b.base, adoption, true, true);
+  const after = observe();
+  assert.equal(after.scope?.pages.length, 2);
+  assert.deepEqual(after.scope, before.scope);
+  assert.deepEqual(after.offers, before.offers);
+  assert.equal(after.offers[0]?.clearance, 'required');
+  const job = w.prepare(agent, 'historical', { task: 'Read historical guidance while clearance is pending.',
+    duty: b.billing, materials: [], adoptions: [adoption.pin], commands: [] });
+  const read = await perform(w, job, [({ materials }) => {
+    assert.equal(materials[0]?.text, after.offers[0]!.content);
+    assert.deepEqual(JSON.parse(materials[1]!.text), after.offers[0]);
+    return { kind: 'answer', answer: materials[0]!.text, evidence: [materials[0]!.ref] };
+  }]);
+  assert.ok(balances(w, [...attempts, read]).every(row => row.held === 0));
+  return { attempts: canonicalReceipts([initial, read]), response, decision: response.kind,
+    alternativeAvailable: after.offers[0]!.alternative, before, after };
 }
