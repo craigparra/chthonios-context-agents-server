@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { accept } from '../src/memory/acceptance.ts';
 import { advance } from '../src/memory/formation.ts';
-import { qualify, type Access } from '../src/memory/policy.ts';
+import { qualify, type Access, type Pin } from '../src/memory/policy.ts';
 import { buildOutputs } from '../src/memory/profile.ts';
 import { settleFormation, verify } from '../src/memory/verification.ts';
 import { monday, procedure } from './memory-fixture.ts';
@@ -13,11 +13,12 @@ const executor: Access = {
 };
 const reviewer = { ...executor, actor: 'reviewer', purpose: 'verification' };
 
-function fixture(kind: 'record' | 'investigate' = 'investigate') {
+function fixture(kind: 'record' | 'investigate' = 'investigate', extraInput?: Pin) {
   const store = new MemoryService();
   const facts = monday();
   const rule = facts.requirements[0]!;
   rule.procedure = procedure(kind);
+  if (extraInput) rule.procedure.inputs.push(extraInput);
   rule.scope.author = rule.procedure.executor;
   const intent = qualify(facts).intents[0]!;
   store.policy.setTime(30);
@@ -223,4 +224,22 @@ test('settlement cannot use a verdict for different bytes at the same pin', () =
   assert.equal(store.policy.balance('orders', 'root')!.held, 2);
   store.changeOutput(receipt, 'entry', 0, original);
   assert.equal(settle(), true);
+});
+
+test('a declared routine input needs a digest of the retained record, even for a valid target', () => {
+  const missing = fixture('record', procedure('investigate').inputs[0]!);
+  assert.equal(missing.next(), 'progress');
+  assert.equal(missing.review(), undefined);
+  assert.equal(missing.history().manifests.length, 0);
+  assert.equal(missing.settle(), false);
+  assert.equal(missing.store.policy.balance('orders', 'root')!.held, 2);
+
+  const source = monday().occurrence.source;
+  const available = fixture('record', source);
+  assert.equal(available.next(), 'progress');
+  assert.equal(available.review()?.result, 'verified');
+  const record = available.history().manifests[0]!.inputs.find(input => input.pin.identity === source.identity)!;
+  assert.deepEqual(record.pin, source);
+  assert.match(record.digest, /^[a-f0-9]{64}$/);
+  assert.equal(available.settle(), true);
 });

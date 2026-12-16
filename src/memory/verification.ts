@@ -61,11 +61,14 @@ function currentManifest({ activity, profile, outputs, history }: Review): Manif
     inputs.push({ pin: subject, digest: history.sourceDigest ?? denied() });
   } else {
     inputs.push(item(occurrence.source, occurrence));
-    if (pinKey(subject) !== pinKey(occurrence.source)) inputs.push(item(subject, subject));
     for (const rule of intent.requirements) inputs.push(item(rule.policy, rule));
   }
   const evidence = profile.investigation.map(record => item(record.evidence, record));
   inputs.push(...evidence);
+  // A known target address does not prove the service retained its contents.
+  const retained = new Set(inputs.map(input => pinKey(input.pin)));
+  if (procedure.inputs.some(pin => !retained.has(pinKey(pin)))) denied();
+  if (!retained.has(pinKey(subject))) inputs.push(item(subject, subject));
   const previous = history.manifests.at(-1);
   const manifest: Manifest = {
     activity: activity.receipt, version: previous?.version ?? 0, procedure: procedure.pin,
