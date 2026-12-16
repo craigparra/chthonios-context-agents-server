@@ -78,3 +78,17 @@ When a class changes, compare the new operating conditions with the conditions o
 | Broader mandate | Keep the original scope until an authorised assessment covers the additional uses. |
 
 A lesson can apply across class revisions, personas and agent classes. Check the proposed use against the endorsement and the recipient’s [disclosure authority](#sharing-across-programmes) separately. For example, an architect may be authorised to use an analyst’s alias technique to identify dependencies worth investigating. That use alone cannot establish a confirmed dependency.
+
+## One lesson, several adoptions
+
+**Agreed.** Give the lesson its own identity, revision history, provenance and stewardship. Use Statements to relate it to contributions, evidence, assessments, other lessons and the classes that use it. Each class records its own adoption in its memory graph, including the intended use, conditions, endorsement, assessments and subsequent experience. A class can both contribute to a lesson and adopt it.
+
+| Adopting class | Use of the alias lesson |
+| --- | --- |
+| Dependency analyst | Find indirect readers of a field. |
+| Architect | Identify changes that may affect downstream systems. |
+| Auditor | Check a dependency report for omissions. |
+
+A revision to the shared lesson can trigger reassessment across all adopting classes. A restriction specific to architectural impact analysis can affect the architect’s adoption alone. Preserve the exact lesson revision and applicable adoption behind each recorded use.
+
+The lesson can outlive its originating class. Preserve attribution to the original contributors and account for continuing stewardship under the [custody arrangements](../../commitments-and-custody.md#standing-acceptance-and-custody). Adoption alone grants no access to the originating class’s private records.
