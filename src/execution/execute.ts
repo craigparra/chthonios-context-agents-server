@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Receipt } from '../memory/acceptance.ts';
 import { submitMemory, type Submission } from '../memory/submission.ts';
-import { session, type Packet, type Retrieval, type Session } from '../retrieval/session.ts';
+import { session, type Effect, type Packet, type Retrieval, type Session } from '../retrieval/session.ts';
 import { admit, type Activation, type Handle, type Run, type Snapshot, type Start } from './admission.ts';
 import { contextOps, type ContextService, type Reader } from './context.ts';
 import { guard, type DispatchEffect } from './guard.ts';
@@ -81,6 +81,13 @@ async function execute(
       throw Error('Memory operation denied');
     }
   }
+  function attention(effect: Effect) {
+    const response = broker?.boundary(effect);
+    if (response) {
+      failure = response === 'suspend' ? 'suspended' : response;
+      throw Error('Unavailable');
+    }
+  }
   const atDispatch = (
     dispatch: DispatchEffect, effectCheck = () => broker?.check('substantive'),
   ): DispatchEffect => effect => {
@@ -97,7 +104,8 @@ async function execute(
     get revision() { return reader.revision; },
     read(query, abort, dispatch) {
       const adapter = query.purpose === 'loadSkill' || query.purpose === 'describeSkill' ? skills : reader;
-      return adapter.read(query, abort, atDispatch(dispatch));
+      const initial = query.purpose === 'persona' || query.purpose === 'initial';
+      return adapter.read(query, abort, atDispatch(dispatch, initial ? () => attention('commence') : undefined));
     },
   }, memory);
   const history: string[] = [];
@@ -206,6 +214,9 @@ async function execute(
         failure = 'retrieval';
         if (!broker) throw Error('Unavailable');
         const { command } = request;
+        if (command.kind === 'research' || (command.kind === 'note' && command.op.kind !== 'recover')) {
+          attention('substantive');
+        }
         // Decisions may quote any input. Drop copies before sizing a replacement.
         if (command.kind === 'release' || command.kind === 'note') {
           history.length = 0;
@@ -250,6 +261,7 @@ async function execute(
         }
         function validateFinding() {
           check();
+          attention('finish');
           broker?.check('finish');
           if (!confirmed(evidence)) throw Error('Invalid finding');
         }
@@ -264,25 +276,28 @@ async function execute(
   }
 
   try {
-    const { projection, policy } = await ops.assemble(handle);
-    remember = projection.remember === true;
-    const initial = { projection, messageBytes, fixedModel: policy.trial?.model };
     if (retrieval) {
       const { terms, policies } = service.settings(handle);
       if (terms.retrieval === true && policies.length >= 2 && policies.every(p => p.retrieval === true)) {
         failure = 'retrieval';
         broker = session(retrieval, handle, signal);
-        broker.measure(packet => {
-          const context = project(packet);
-          if (seq && !sendingPacket) return { bytes: context.bytes, messageBytes: 0 };
-          const body = seq === 0 ? { kind: 'init', initial: { ...initial, projection: context.projection } }
-            : { kind: 'recall', packet };
-          // The supervisor's randomUUID channel is always 36 ASCII bytes.
-          const frame = JSON.stringify({ channel: '0'.repeat(36), seq, body });
-          return { bytes: context.bytes, messageBytes: Buffer.byteLength(frame) };
-        });
-        broker.begin();
+        attention('commence');
       }
+    }
+    const { projection, policy } = await ops.assemble(handle);
+    remember = projection.remember === true;
+    const initial = { projection, messageBytes, fixedModel: policy.trial?.model };
+    if (broker) {
+      broker.measure(packet => {
+        const context = project(packet);
+        if (seq && !sendingPacket) return { bytes: context.bytes, messageBytes: 0 };
+        const body = seq === 0 ? { kind: 'init', initial: { ...initial, projection: context.projection } }
+          : { kind: 'recall', packet };
+        // The supervisor's randomUUID channel is always 36 ASCII bytes.
+        const frame = JSON.stringify({ channel: '0'.repeat(36), seq, body });
+        return { bytes: context.bytes, messageBytes: Buffer.byteLength(frame) };
+      });
+      broker.begin();
     }
     initial.projection = choose('initial').context.projection;
     const exit = await supervise(initial,
@@ -291,7 +306,7 @@ async function execute(
         return pending = dispatch(request);
       }, signal, launcher, () => {
         check();
-        broker?.check('disclose');
+        broker?.check(seq && !sendingPacket ? 'reply' : 'disclose');
       });
     if (exit !== 'dispatch' && exit !== 'cancelled') failure = exit;
     // The child can exit while guard is still accounting for a cancelled call.

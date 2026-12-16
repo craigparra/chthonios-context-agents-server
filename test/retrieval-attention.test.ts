@@ -138,7 +138,10 @@ test('Late interruptions govern the operation even with no subsequent model turn
     assert.equal(snapshot.status, ['inform', 'notify'].includes(response) ? 'succeeded' : 'failed');
     if (response === 'suspend') {
       assert.equal((await admit(service, run('second'))).kind, 'denied');
-      service.resolveSuspension(first);
+      const access = { ...fixture.toSecretariat, purpose: 'resolution' };
+      const resolution = { ...fixture.plan, kind: 'Resolution', name: first.commission, identity: 'resolution-original' };
+      service.allowPin(access, resolution, 'resolve', true);
+      service.liftHold(access, first.commission, resolution);
       assert.equal((await admit(service, run('second'))).kind, 'created');
     }
   }

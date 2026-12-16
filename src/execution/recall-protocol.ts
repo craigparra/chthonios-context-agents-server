@@ -39,6 +39,7 @@ export const command: z.ZodType<Command> = z.discriminatedUnion('kind', [
 ]);
 
 export const packet: z.ZodType<Packet> = z.strictObject({
+  changes: z.array(z.strictObject({ requirement: text, revision: text })).optional(),
   account: ref, outstanding: z.array(text), notifications: z.array(text),
   response: z.enum(['inform', 'notify', 'reconsider']),
   brief: z.strictObject({

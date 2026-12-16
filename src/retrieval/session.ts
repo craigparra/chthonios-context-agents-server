@@ -32,6 +32,7 @@ type Attention = Readonly<{
 type Restrictions = Pick<Delivery, 'sensitivity' | 'locations'>;
 export type Packet = Attention & Readonly<{
   brief: Brief;
+  changes?: readonly Readonly<{ requirement: string; revision: string }>[];
   offers: readonly Offer[];
   routes: readonly Pick<Page, 'route' | 'state'>[];
   active: readonly Pick<Delivery, 'ref' | 'level' | 'content' | 'qualified' | 'digest'>[];
@@ -57,6 +58,7 @@ export interface Retrieval extends ResearchStore,
   remaining(handle: Handle): number;
   recordShortfall(handle: Handle, shortage: Shortfall): void;
   attention(handle: Handle): Attention;
+  informationalChanges(handle: Handle): NonNullable<Packet['changes']>;
   offer(handle: Handle, hit: Hit): Offer;
   validOffer(handle: Handle, offer: Offer, plan: Plan): boolean;
   open(handle: Handle, id: string, level: Level): Delivery | Gap;
@@ -67,12 +69,13 @@ export interface Retrieval extends ResearchStore,
   recordProof(handle: Handle, proof: Proof): Assessment;
 }
 
-type Effect = 'disclose' | 'model' | 'substantive' | 'finish';
+export type Effect = 'commence' | 'reply' | 'disclose' | 'model' | 'substantive' | 'finish';
 type Measure = (packet: Packet) => { bytes: number; messageBytes: number };
 export interface Session {
   begin(): Packet;
   apply(command: Command): Packet;
   current(): Packet;
+  boundary(effect: Effect): ResponsePolicy | undefined;
   check(effect: Effect): void;
   canCite(ref: ResourceRef): boolean;
   restrictions(): Restrictions;
@@ -99,6 +102,19 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
   const noteKey = (n: Note) => JSON.stringify([n.commission, n.investigation, n.id, n.version]);
   const same = (a: ResourceRef, b: ResourceRef) => resourceKey(a) === resourceKey(b);
 
+  function blocking(effect: Effect, response: ResponsePolicy) {
+    if (response === 'suspend' || response === 'invalidate' ||
+        (response === 'reconsider' && (effect === 'substantive' || effect === 'finish'))) return response;
+  }
+
+  // Only a blocking response interrupts this operation. Changes that need
+  // attention on the next turn remain in the service's account.
+  function boundary(effect: Effect) {
+    if (signal.aborted) denied();
+    api.check(handle);
+    return blocking(effect, api.attention(handle).response);
+  }
+
   function authority() {
     if (signal.aborted) denied();
     const { snapshot, now, plan } = api.retrieval(handle);
@@ -113,7 +129,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
         (original && (!isDeepStrictEqual(original.bindings, plan.bindings) ||
           original.purpose !== plan.purpose || original.authority !== plan.authority))) denied();
     const attention = api.attention(handle);
-    if (attention.response === 'suspend' || attention.response === 'invalidate') denied();
+    if (blocking('disclose', attention.response)) denied();
     const { limits } = start;
     const left = { actions: limits.actions - actions.length, money: api.remaining(handle),
       turns: limits.turns - actions.filter(a => a.kind === 'model').length,
@@ -174,6 +190,10 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
   }
 
   function render(a: Audit, base: Packet): Packet {
+    if (base.changes) {
+      const current = api.informationalChanges(handle);
+      if (!base.changes.every(c => current.some(r => r.requirement === c.requirement && r.revision === c.revision))) denied();
+    }
     const offers = a.brief.complete && a.now < a.plan.expires && a.plan.operations.includes('open')
       ? base.offers.filter(o => api.validOffer(handle, o, a.plan)) : [];
     const notes = state.notes.map(n => {
@@ -242,7 +262,8 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       authority, basis, purpose, seed, remaining: { ...profile.limits, hits: profile.limits.fanout } }, sources);
     const offers: Offer[] = [];
     const routes = result.routes.map(({ route, state }) => ({ route, state }));
-    const next = { ...base, routes, offers };
+    const changes = typeof seed === 'string' ? api.informationalChanges(handle).slice(0, profile.limits.fanout) : [];
+    const next = { ...base, routes, offers, ...(changes.length && { changes }) };
     const measured = size(structuredClone(next));
     if (measured.messageBytes > a.limits.messageBytes || !fits(a.left,
       { ...plan.nextCall, bytes: plan.nextCall.bytes + measured.bytes }, plan.reserve)) {
@@ -301,7 +322,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       }));
       a = authority();
     }
-    const { gap: _gap, shortfall: _shortfall, ...previous } = render(a, packet);
+    const { gap: _gap, shortfall: _shortfall, changes: _changes, ...previous } = render(a, packet);
     const base = { ...previous, assessments: [] };
     const { kind } = command;
     if (!base.operations.includes(kind) || (kind === 'proof' && (!command.items.length || command.items.length > 8))) denied();
@@ -328,6 +349,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
           return { next, report };
         }
         case 'note': {
+          if (command.op.kind !== 'recover' && blocking('substantive', audit.attention.response)) denied();
           const item = api.note(handle, command.op);
           if (item.kind === 'gap') break;
           if (item.discarded) state = edit(state, { kind: 'release', note: item });
@@ -390,10 +412,16 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     if (!packet) denied();
     const a = authority();
     validate();
-    if (!isDeepStrictEqual(packet, render(a, packet))) denied();
+    if (blocking(effect, a.attention.response)) denied();
+    // A reply can carry a decision from an interrupted generation. Enforce
+    // current policy above, but only require a matching account when sending
+    // the packet itself. A remedial command acquires the revised account.
+    const attention = effect === 'model' || effect === 'disclose' ? a.attention : { account: packet.account,
+      notifications: packet.notifications, response: packet.response, outstanding: packet.outstanding };
+    if (!isDeepStrictEqual(packet, render({ ...a, attention }, packet))) denied();
     if (effect === 'substantive' || effect === 'finish') {
       ready(a);
-      if (!a.brief.complete || a.attention.response === 'reconsider') denied();
+      if (!a.brief.complete) denied();
     }
     if (effect === 'substantive') {
       // Once begin() has opened this operation its action and charge
@@ -434,5 +462,5 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     return validate();
   }
 
-  return { begin, apply, current, check, canCite, restrictions, measure: callback => { size = callback; } };
+  return { begin, apply, current, boundary, check, canCite, restrictions, measure: callback => { size = callback; } };
 }

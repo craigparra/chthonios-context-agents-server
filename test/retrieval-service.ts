@@ -8,7 +8,7 @@ import {
 import type { Content } from '../src/execution/context.ts';
 import { resourceKey, validText, type ExecutionPolicy } from '../src/execution/terms.ts';
 import { startPermit } from '../src/identity.ts';
-import { pinKey, type Access } from '../src/memory/policy.ts';
+import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import { retrieve } from '../src/memory/read.ts';
 import { sameBasis } from '../src/retrieval/basis.ts';
 import type { Hit } from '../src/retrieval/discovery.ts';
@@ -239,8 +239,9 @@ export class RetrievalService extends MemoryService implements Retrieval {
   private revisions = new Map<string, Requirement>();
   private examinations = new Map<string, { assessment: Positive; epoch: number }>();
   private reports = new Map<string, { handover: Handover; input: Transfer }>();
-  private changes = new Map<string, (ChangeNotice & { attempt: string; resolvedBy?: string })[]>();
-  private suspended = new Set<string>();
+  private changes = new Map<string, (ChangeNotice & { attempt: string; sequence: number; resolvedBy?: string })[]>();
+  private suspended = new Map<string, Start>();
+  private resolutions = new Set<string>();
 
   seedRequirement(req: Requirement) {
     const key = JSON.stringify([req.duty.context, req.responsible, req.id]);
@@ -415,9 +416,10 @@ export class RetrievalService extends MemoryService implements Retrieval {
   informationalChanges(handle: Handle) {
     const start = this.attentionStart(handle);
     const requirements = this.applicable(start);
-    return (this.changes.get(custodianKey(start)) ?? [])
-      .filter(c => c.response === 'inform' && requirements.some(r => r.id === c.requirement && r.revision === c.revision))
-      .map(({ requirement, revision }) => ({ requirement, revision }));
+    const changes = this.changes.get(custodianKey(start)) ?? [];
+    return requirements.filter(r => changes.some(c => c.response === 'inform' &&
+      r.id === c.requirement && r.revision === c.revision && sameBasis(r.basis, c.basis)))
+      .map(({ id, revision }) => ({ requirement: id, revision }));
   }
 
   private applicableChanges(start: Start, requirements: readonly Requirement[]) {
@@ -437,34 +439,48 @@ export class RetrievalService extends MemoryService implements Retrieval {
     const satisfied = new Set(this.assessments(start).map(a => a.requirement.id));
     const requirements = this.applicable(start);
     const outstanding = requirements.map(r => r.id).filter(id => !satisfied.has(id));
+    // A model already in flight when the notice arrived did not see it.
+    const delivered = this.submissionContext(handle).actions.findLast(a =>
+      a.kind === 'model' && !a.pending && !a.failure)?.sequence ?? 0;
     const changes = this.applicableChanges(start, requirements)
-      .filter(c => c.response !== 'reconsider' || outstanding.includes(c.requirement));
-    const notifications = changes.filter(c => c.response === 'notify').map(c => c.requirement);
+      .filter(c => c.response !== 'reconsider' || outstanding.includes(c.requirement))
+      .filter(c => c.response !== 'notify' || (c.sequence >= delivered &&
+        requirements.some(r => r.id === c.requirement && r.revision === c.revision)));
+    const notifications = [...new Set(changes.filter(c => c.response === 'notify').map(c => c.requirement))];
     const response = interrupt(changes);
     return { account: this.account(start), outstanding, notifications, response };
   }
 
   change(handle: Handle, changes: readonly ChangeNotice[]) {
     this.check(handle);
-    const { start } = this.submissionContext(handle);
+    const { start, actions } = this.submissionContext(handle);
     const applicable = this.applicable(start);
     const matched = changes.filter(c => applicable.some(r =>
       c.requirement === r.id && c.revision === r.revision && sameBasis(r.basis, c.basis)));
     const key = custodianKey(start);
-    const notices = structuredClone(matched).map(c => ({ ...c, attempt: start.attempt }));
+    const notices = structuredClone(matched).map(c => ({ ...c, attempt: start.attempt, sequence: actions.length }));
     this.changes.set(key, [...(this.changes.get(key) ?? []), ...notices]);
     const response = interrupt(matched);
-    if (response === 'suspend') this.suspended.add(commissionKey(start));
+    if (response === 'suspend') this.suspended.set(commissionKey(start), start);
     if (response === 'suspend' || response === 'invalidate') {
       this.invalidate({ context: start.context, grant: start.commission }, response);
     }
   }
 
-  resolveSuspension(run: Run) {
-    const agent = this.identity.agents.get(run.appointment);
-    if (!startPermit(this.policy, agent, run.context, run.actor, run.appointment,
-        run.actor, run.commission, 0)) throw Error('Unavailable');
-    this.suspended.delete(commissionKey(run));
+  liftHold(access: Access, commission: string, resolution: Pin): void {
+    const { actor, recipient, context, programme, purpose } = access;
+    const key = commissionKey({ context, commission });
+    const held = this.suspended.get(key);
+    const agent = this.identity.agents.get(recipient);
+    if (!held || held.actor !== actor || held.appointment !== recipient || held.programme !== programme ||
+        agent?.generation !== held.generation || purpose !== 'resolution' ||
+        resolution.context !== context || resolution.kind !== 'Resolution' || resolution.name !== commission ||
+        this.resolutions.has(pinKey(resolution)) || !this.permitted(access, resolution, 'resolve') ||
+        !startPermit(this.policy, agent, context, actor, recipient, held.principal, commission, 0)) {
+      throw Error('Unavailable');
+    }
+    this.resolutions.add(pinKey(resolution));
+    this.suspended.delete(key);
   }
 
   private blocked(start: Start, operation: Requirement['operation']) {
@@ -487,7 +503,9 @@ export class RetrievalService extends MemoryService implements Retrieval {
         this.blocked(start, 'finding')) {
       this.invalidate({ context: start.context, grant: start.commission }, 'reconsider');
     }
-    if (finish.status === 'failed' && invalidationReason === 'suspend') finish = { ...finish, failure: 'suspend' };
+    if (invalidationReason === 'suspend') {
+      finish = { status: 'failed', reporter: finish.reporter, failure: 'suspended' };
+    }
     return super.finish(handle, finish);
   }
 
@@ -792,5 +810,5 @@ function reuseKey(note: Note, commission: string) {
 type Positive = Extract<Assessment, { satisfied: true }>;
 const custodianKey = (run: Run) => JSON.stringify([run.context, run.appointment]);
 const attemptKey = (run: Run) => JSON.stringify([run.context, run.attempt]);
-const commissionKey = (run: Run) => JSON.stringify([run.context, run.commission]);
+const commissionKey = (run: Pick<Run, 'context' | 'commission'>) => JSON.stringify([run.context, run.commission]);
 const reportKey = (run: Run, request: string) => JSON.stringify([attemptKey(run), request]);
