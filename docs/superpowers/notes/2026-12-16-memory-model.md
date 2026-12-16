@@ -89,7 +89,7 @@ The [attempt journal](../../../src/execution/journal.ts) accounts for the worker
 
 ### First prototype
 
-We chose to exercise the service through the supervised worker. The [3.3b design for review](../specs/2026-12-16-memory-formation-design.md) follows a deliberate request through budget exhaustion, worker exit and recovery of a missed policy notification. The [executor’s current result contract](../../../src/execution/terms.ts) is a finding with evidence. The [execution guide](../../execution.md#run-ledger-offline) shows what a completed attempt records. Returning a finding alone does not express an agent’s decision to remember it.
+We chose to exercise the service through the supervised worker. The [approved 3.3b design](../specs/2026-12-16-memory-formation-design.md) follows a deliberate request through budget exhaustion, worker exit and recovery of a missed policy notification. The [executor’s current result contract](../../../src/execution/terms.ts) is a finding with evidence. The [execution guide](../../execution.md#run-ledger-offline) shows what a completed attempt records. Returning a finding alone does not express an agent’s decision to remember it.
 
 **Examples for the first policy.** Consider requiring recollections for accepted obligations and consequential decisions. Let an agent retain a surprising counterexample or useful technique. Repeated failures can become significant through a threshold or the agent’s judgement. The exact triggers and thresholds remain proposals.
 

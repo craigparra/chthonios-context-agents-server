@@ -1,6 +1,6 @@
 # Phase 3.3b — Memory formation and reconciliation
 
-16 December 2026 · Design for review · [Architecture](../../architecture.md#memory-and-continuity) · [Working decisions](../notes/2026-12-16-memory-model.md)
+16 December 2026 · Approved design · [Implementation plan](../plans/2026-12-16-memory-formation.md) · [Architecture](../../architecture.md#memory-and-continuity) · [Working decisions](../notes/2026-12-16-memory-model.md)
 
 **What can the platform learn from a failed attempt?** A Ledger analyst spots a dependency, requests a recollection and runs out of budget before returning a finding. The platform also requires an account of the failure. After the worker exits and a notification goes missing, an authorised replacement client should be able to recover both acts of remembering and explain who was responsible for each.
 
@@ -197,10 +197,10 @@ In addition to the demonstration and comparison cases, require offline tests wit
 
 Run `npm test` including type checks, existing worker, identity and dispatch regressions. Document the offline run, the two entries and how to interpret their receipts, separate assessments and account balances. Keep the live integration and scale claims explicit about what remains untested.
 
-## Design calls for review
+## Approved design choices
 
-I propose the scoped keys and explicit shared slot above, a single interpretation per supervised request, and separate formation reservations from uncommitted funds. The five-unit attempt and free routine checks are test tariffs. These choices make convergence, authority and accounting observable with the existing prototype.
+Use the scoped keys and explicit shared slot above, a single interpretation per supervised request, and separate formation reservations from uncommitted funds. The five-unit attempt and free routine checks are test tariffs. These choices make convergence, authority and accounting observable with the existing prototype.
 
-I also propose checking known gaps across periods, requiring a scoped revisit for undiscovered older occurrences, pausing disputed shared work and requiring a new decision before spending on a replacement act. The Secretariat exercises deliberate formation directly. The private challenge and correction exercise reading existing records.
+Check known gaps across periods. Require a scoped revisit for undiscovered older occurrences. Pause disputed shared work and require a new decision before spending on a replacement act. The Secretariat exercises deliberate formation directly. The private challenge and correction exercise reading existing records.
 
 The builder chooses module boundaries, interface names, tuple encoding, opaque ID generation, canonical byte representation, transaction and fencing mechanics, continuation format and fixture layout. Preserve the observable results above. This design leaves production storage, remotely exposed APIs and vocabulary bindings to later integration.

@@ -40,7 +40,7 @@ Delivery is best effort. An accepted publication can be lost. A replacement clie
 
 ## Roadmap and design
 
-**Next up is [3.3b, memory formation and reconciliation](docs/superpowers/specs/2026-12-16-memory-formation-design.md) (design for review).** The context pack defines the [memory vocabulary](../chthonios-context/memory/index.md) and demonstrates the [Ledger claims and corrections](../chthonios-context/memory/examples/README.md). The agent server still needs to form recollections and recover missing ones when a notification is lost. See [the proposed sequence](docs/architecture.md#memory-and-continuity) and the [working notes](docs/superpowers/notes/2026-12-16-memory-model.md).
+**Next up is [3.3b, memory formation and reconciliation](docs/superpowers/specs/2026-12-16-memory-formation-design.md).** The [implementation plan](docs/superpowers/plans/2026-12-16-memory-formation.md) follows a failed Ledger attempt through recovery. The context pack defines the [memory vocabulary](../chthonios-context/memory/index.md) and demonstrates the [Ledger claims and corrections](../chthonios-context/memory/examples/README.md). The agent server still needs to form recollections and recover missing ones when a notification is lost. See [the proposed sequence](docs/architecture.md#memory-and-continuity) and the [working notes](docs/superpowers/notes/2026-12-16-memory-model.md).
 
 The dispatch part of 3.4 came forward. Scheduling, general commissioning and live Chthonios integration remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
 
