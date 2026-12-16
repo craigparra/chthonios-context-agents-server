@@ -283,7 +283,7 @@ export class LessonStore implements Store {
     for (const entry of structuredClone(entries)) {
       const id = pinKey(entry.pin);
       if (entry.pin.context !== operation.target.context || this.#entries.has(id) || batch.has(id)) {
-        return { kind: 'conflict' };
+        return { kind: entry.protected ? 'pending' : 'conflict' };
       }
       batch.set(id, entry);
     }

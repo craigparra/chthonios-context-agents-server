@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { resourceKey, validText } from '../execution/terms.ts';
 import type { DutyDisposition } from '../identity.ts';
 import { pinKey, type Access, type Pin } from '../memory/policy.ts';
-import type { Assessment } from '../retrieval/attention.ts';
+import type { Assessment, Requirement } from '../retrieval/attention.ts';
 import { reconcile, sameBasis, type Basis, type ScopePage } from '../retrieval/basis.ts';
 import { continuity, type Adoption, type Period, type Review } from './adoption.ts';
 import { releaseCovers } from './disclosure.ts';
@@ -27,8 +27,10 @@ type Assignment = Readonly<{
   programme: string; purpose: string; criterion: Pin; subject: Pin; policy: Pin; adoption: Pin;
   analyst: string; appointment: string; originalFinding?: Pin;
 }>;
+type ProofRule = Pick<Requirement, 'id' | 'revision' | 'material' | 'level' | 'passage'>;
 type Policy = Readonly<{
   purpose: string; criterion: Pin; visibleScopes: readonly Pin[]; protectedScopes: readonly Pin[];
+  proofs: Readonly<Partial<Record<Method, ProofRule>>>;
   trace?: Readonly<{ contract: Pin }>;
 }>;
 type Role = 'certify' | 'dispose' | 'assess' | 'protected-assess' | 'approve-exception';
@@ -116,10 +118,12 @@ function scope(tx: Transaction, target: Pin, view: 'visible' | 'protected', requ
   visible: Basis, policy: Pin) {
   const current = tx.certification?.scope(target, view);
   if (!current || !bounded(required) || current.pages.length > 32 ||
-      !sameBasis(current.basis, { ...visible, stamps: current.basis.stamps }) ||
       !isDeepStrictEqual(keys(current.basis.policies), [pinKey(policy)]) ||
       !isDeepStrictEqual(keys(current.basis.stamps.map(s => s.scope)), keys(required)) ||
       current.pages.some(page => !Array.isArray(page.members) || page.members.length > 128)) return { kind: 'pending' } as const;
+  if (!sameBasis(visible, { ...current.basis, stamps: current.basis.stamps.slice(0, visible.stamps.length) })) {
+    return view === 'visible' ? { kind: 'stale' as const } : { kind: 'pending' as const };
+  }
   const checked = reconcile(current.pages, view === 'visible' ? visible : current.basis);
   if (checked.kind !== 'complete') return { kind: view === 'visible' && checked.kind === 'restart' ? 'stale' : 'pending' } as const;
   if (checked.members.length > 128 || Buffer.byteLength(JSON.stringify(checked)) > 262144) return { kind: 'pending' } as const;
@@ -148,24 +152,24 @@ function reviewQualifies(tx: Transaction, ref: Pin, role: 'assess' | 'protected-
 }
 
 function proofQualifies(tx: Transaction, pin: Pin, row: Certification, finding: Entry<Finding>, adoption: Adoption,
-  duty: Assignment, basis: Basis, graph: Pin) {
+  duty: Assignment, basis: Basis, graph: Pin, expected: ProofRule) {
   const proof = read<Assessment>(tx, pin, 'lesson-assessment');
   const assessment = proof?.payload;
   if (!proof || !assessment?.satisfied || !recordAt(proof, finding.recordedAt) || !same(proof.graph, graph)) return false;
   const { requirement, proof: claim } = assessment;
+  const assurance = row.method === 'justified-departure' || (row.method === 'alias-check' && adoption.level === 'consider')
+    ? 'consideration' : 'inspection';
+  const required: Requirement = { ...expected, assurance, duty: row.duty, responsible: duty.appointment,
+    basis, purpose: duty.purpose, operation: 'approve' };
   return same(proof.authority, adoption.conditions.mandate) && assessment.actor === finding.issuer &&
     proof.issuer === assessment.actor && assessment.attempt === finding.payload.attempt &&
-    assessment.appointment === duty.appointment && requirement.responsible === assessment.appointment &&
-    same(requirement.duty, row.duty) && sameBasis(requirement.basis, basis) &&
-    requirement.purpose === duty.purpose && requirement.operation === 'approve' &&
+    assessment.appointment === duty.appointment && isDeepStrictEqual(requirement, required) &&
     claim.requirement === requirement.id && claim.revision === requirement.revision &&
     pin.identity === assessment.proofRevision && claim.level === requirement.level &&
     finding.payload.evidence.some(item => same(item, requirement.material)) &&
     requirement.material.namespace !== undefined &&
     resourceKey(claim.reference) === resourceKey({ ...requirement.material, namespace: requirement.material.namespace }) &&
-    (adoption.level === 'consider' || row.method === 'justified-departure'
-      ? requirement.assurance === 'consideration' && validText(claim.disposition?.effect) && validText(claim.disposition?.reason)
-      : requirement.assurance === 'inspection');
+    (assurance !== 'consideration' || (validText(claim.disposition?.effect) && validText(claim.disposition?.reason)));
 }
 
 type Prepared = Readonly<{ entries: readonly Entry[]; protectedBasis: Basis }> | Readonly<{ kind: 'stale' }> | undefined;
@@ -217,8 +221,7 @@ function prepare(tx: Transaction, access: Access, op: Operation<Certification>, 
 
   const evidence = useEvidence(use.evidence, pin => tx.read(pin));
   if (!evidence) return;
-  const earlier = tx.certification?.reviewFor(finding.pin);
-  if (earlier && !tx.certification?.disposition(earlier.pin)) return;
+  if (underReview(tx, finding.pin)) return;
 
   if (row.method === 'alias-check') {
     if (!head || !same(head.adoption.pin, adoption.pin) || head.suspended ||
@@ -243,9 +246,12 @@ function prepare(tx: Transaction, access: Access, op: Operation<Certification>, 
         !reviewQualifies(tx, row.procedure, 'approve-exception', access, op, finding, duty, basis, f.evidence, now, graph)) return;
   } else if (row.procedure) return;
 
-  const needsProof = row.method === 'justified-departure' ||
+  const needsProof = row.method === 'contract-trace' || row.method === 'justified-departure' ||
     (row.method === 'alias-check' && ['consider', 'presumptive', 'mandatory'].includes(adoption.level));
-  if ((needsProof && !row.proofs.length) || row.proofs.some(pin => !proofQualifies(tx, pin, row, finding, adoption, duty, basis, finding.graph)) ||
+  const required = policy.proofs[row.method];
+  if ((needsProof && (!required || row.proofs.length !== 1)) ||
+      (row.method === 'contract-trace' && (!required || !policy.trace || !same(required.material, policy.trace.contract))) ||
+      row.proofs.some(pin => !required || !proofQualifies(tx, pin, row, finding, adoption, duty, basis, finding.graph, required)) ||
       !reviewQualifies(tx, row.review, 'assess', access, op, finding, duty, basis, visible.members, now, graph) ||
       !reviewQualifies(tx, assurance.review, 'protected-assess', access, op, finding, duty,
         protectedScope.basis, protectedScope.members, now, assurance.graph)) return;
@@ -257,7 +263,7 @@ function prepare(tx: Transaction, access: Access, op: Operation<Certification>, 
   return { protectedBasis: protectedScope.basis, entries: [
     { tag: dutyRecord.tag === 'impact-review-obligation' ? 'review-reaffirmation' : 'certification',
       pin: target, graph, issuer: owner, authority, effectiveAt: now, recordedAt: now, payload: row },
-    { tag: 'certification-assurance', pin: assurance.pin, graph: assurance.graph, issuer: owner,
+    { tag: 'certification-assurance', protected: true, pin: assurance.pin, graph: assurance.graph, issuer: owner,
       authority: assurance.authority, effectiveAt: now, recordedAt: now,
       payload: { certification: target, basis: protectedScope.basis, review: assurance.review } },
   ] };
@@ -291,6 +297,11 @@ export function certify(store: Store, access: Access, op: Operation<Certificatio
   }
 }
 
+function underReview(tx: Transaction, finding: Pin): boolean {
+  const obligation = tx.certification?.reviewFor(finding);
+  return obligation !== undefined && !tx.certification?.disposition(obligation.pin);
+}
+
 export function dispose(store: Store, access: Access, op: Operation<Disposition>): Result {
   try {
     return commit(store, access, op, (tx, operation) => {
@@ -305,10 +316,13 @@ export function dispose(store: Store, access: Access, op: Operation<Disposition>
           !same(dutyRecord.authority, originalAuthority) || disposition.originalDecision !== pinKey(originalAuthority) ||
           disposition.actor !== access.actor || disposition.ref !== pinKey(operation.target) ||
           disposition.action !== 'close' || disposition.acceptance !== undefined ||
-          dutyRecord.payload.programme !== access.programme || dutyRecord.payload.purpose !== access.purpose) return undefined;
+          underReview(tx, decision.payload.finding) || dutyRecord.payload.programme !== access.programme || dutyRecord.payload.purpose !== access.purpose) return undefined;
       return [{ tag: 'duty-disposition', pin: operation.target, graph: grant.graph, issuer: access.actor,
         authority: grant.authority, effectiveAt: grant.now, recordedAt: grant.now, payload: operation.payload }];
-    }, (tx, caller, operation) => !!permitted(tx, caller, operation, 'dispose'));
+    }, (tx, caller, operation) => !!permitted(tx, caller, operation, 'dispose'), (tx, operation) => {
+      const decision = tx.read(operation.payload.qualifyingDecision) as Entry<Certification> | undefined;
+      return !decision || underReview(tx, decision.payload.finding) ? { kind: 'pending' } : undefined;
+    });
   } catch {
     return { kind: 'denied' };
   }

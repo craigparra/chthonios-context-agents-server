@@ -18,6 +18,7 @@ export type Operation<T> = Readonly<{
 
 export type Entry<T = unknown> = Readonly<{
   tag: string;
+  protected?: true;
   pin: Readonly<Pin>;
   graph: Readonly<Pin>;
   issuer: string;
@@ -58,6 +59,7 @@ export interface Transaction {
   guidanceAccess?(access: Access, adoption: Pin): GuidanceAccess | undefined;
   // The first entry is the effect named by the receipt. Publish the batch,
   // indexes and operation together, or return without changing any of them.
+  // Failures confined to a protected companion entry return pending.
   append(key: string, op: Operation<unknown>, entries: readonly Entry[]): Result;
 }
 

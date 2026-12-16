@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Access, Pin } from '../src/memory/policy.ts';
 import { pinKey } from '../src/memory/policy.ts';
-import type { Assessment } from '../src/retrieval/attention.ts';
+import { assess as assessProof, type Requirement } from '../src/retrieval/attention.ts';
 import type { Basis, ScopePage } from '../src/retrieval/basis.ts';
 import type { Adoption } from '../src/lessons/adoption.ts';
 import type { Certification, CertifiedReview, DecisionGrant, Disposition, Method } from '../src/lessons/certification.ts';
@@ -67,9 +67,18 @@ function fixture(level: Adoption['level'], allowAlternative: boolean) {
     store.seed({ tag, pin: target, graph: where, payload, issuer, authority, effectiveAt: at, recordedAt: at });
   }
 
+  function proofRule(method: Method) {
+    return {
+      id: 'check-reader-' + method, revision: 'r1',
+      material: method === 'contract-trace' ? contract : alias, level: 'source' as const, passage: 'Ledger reader',
+    };
+  }
+
   function seedPolicy() {
     seed('certification-policy', policy, { purpose: base.purpose, criterion, visibleScopes: [billingScope, dependencyScope],
-      protectedScopes: [privateScope], ...(allowAlternative ? { trace: { contract } } : {}) },
+      protectedScopes: [privateScope], proofs: { 'alias-check': proofRule('alias-check'),
+        'justified-departure': proofRule('justified-departure'), 'contract-trace': proofRule('contract-trace') },
+      ...(allowAlternative ? { trace: { contract } } : {}) },
     'Policy service', originalAuthority, decisionGraph, 1);
   }
 
@@ -145,7 +154,7 @@ function fixture(level: Adoption['level'], allowAlternative: boolean) {
     store.setCertificationScope(target, 'protected', { basis: full, pages: pages(full, protectedEvidence()) });
   }
 
-  function prepare(method: Method, { noProof = false, duty = billing } = {}): Operation<Certification> {
+  function prepare(method: Method, { noProof = false, duty = billing, wrongRule }: { noProof?: boolean; duty?: Pin; wrongRule?: 'id' | 'revision' | 'material' } = {}): Operation<Certification> {
     const isOriginal = submissions.length === 0;
     const at = isOriginal ? 17 : now;
     const suffix = String(submissions.length + 1);
@@ -153,7 +162,7 @@ function fixture(level: Adoption['level'], allowAlternative: boolean) {
     const target = pin('Certification', 'billing-' + suffix);
     const use = pin('LessonUse', 'billing-' + suffix);
     const basis = visibleBasis(target);
-    const evidence = method === 'contract-trace' ? [contract] : [alias];
+    const evidence = method === 'contract-trace' ? [contract] : wrongRule === 'material' ? [alias, contract] : [alias];
     const access = duty === earlier ? { ...base, actor: 'Billing successor', recipient: 'Successor appointment' } : base;
     seed('finding', finding, { duty, basis, subject, purpose: base.purpose, method, appointment: access.recipient,
       attempt: 'attempt-' + suffix, evidence,
@@ -166,19 +175,29 @@ function fixture(level: Adoption['level'], allowAlternative: boolean) {
         work: finding, now: at, evidence, cleared: true, delivered: { lesson: analyst.lesson, adoption: analyst.pin } });
       assert.equal(recordUse(store, access, operation(use, row, access, visibleBasis(use))).kind, 'committed');
     }
-    const proof = pin('Assessment', 'billing-' + suffix);
-    const proofs = noProof || method === 'contract-trace' || method === 'exception' ? [] : [proof];
-    if (proofs.length) {
-      const ref = { ...evidence[0]!, namespace: evidence[0]!.namespace ?? 'lessons' };
-      const assurance = level === 'consider' || method === 'justified-departure' ? 'consideration' : 'inspection';
-      seed('lesson-assessment', proof, { satisfied: true, actor: access.actor, appointment: access.recipient,
-        attempt: 'attempt-' + suffix, proofRevision: proof.identity,
-        requirement: { id: 'check-reader', revision: 'r1', duty, responsible: access.recipient, basis,
-          material: evidence[0]!, purpose: base.purpose, level: 'source', operation: 'approve', assurance },
-        proof: { requirement: 'check-reader', revision: 'r1', reference: ref, level: 'source',
-          passage: 'Ledger reader', disposition: { effect: 'Depart', reason: 'An independent contract identifies the reader.' },
-          citations: [ref] },
-      } satisfies Assessment, access.actor, analyst.conditions.mandate, graph, at);
+    const proofs: Pin[] = [];
+    if (!noProof && method !== 'exception') {
+      const material = wrongRule === 'material' ? contract : evidence[0]!;
+      const ref = { ...material, namespace: material.namespace ?? 'lessons' };
+      const assurance = method === 'justified-departure' || (method === 'alias-check' && level === 'consider')
+        ? 'consideration' : 'inspection';
+      const attempt = 'attempt-' + suffix;
+      const requirement: Requirement = { ...proofRule(method), material, duty, responsible: access.recipient,
+        basis, purpose: base.purpose, operation: 'approve', assurance,
+        ...(wrongRule ? { id: 'other-reader', revision: 'r2' } : {}) };
+      const assessment = assessProof(requirement, { actor: access.actor, appointment: access.recipient, attempt,
+        deliveries: [{ actor: access.actor, attempt, purpose: access.purpose, ref, pin: material,
+          level: 'source', content: 'Ledger reader is identified by the mapping.' }],
+        proof: { requirement: requirement.id, revision: requirement.revision, reference: ref, level: 'source',
+          passage: 'Ledger reader', observation: 'The source identifies the Ledger reader.',
+          significance: 'The mapping can be compared against the declared dependency.',
+          disposition: { effect: 'Depart', reason: 'An independent contract identifies the reader.' }, citations: [ref] },
+        findings: [],
+      });
+      assert.ok(assessment.satisfied);
+      const proof = { ...pin('Assessment', 'billing-' + suffix), identity: assessment.proofRevision };
+      seed('lesson-assessment', proof, assessment, access.actor, analyst.conditions.mandate, graph, at);
+      proofs.push(proof);
     }
     const independent = 'Independent specialist';
     const row: Certification = { duty, finding, method, use, policy, proofs, basis, review: pin('Review', 'finding-' + suffix),
@@ -260,6 +279,20 @@ function fixture(level: Adoption['level'], allowAlternative: boolean) {
     state: (duty: Pin) => store.disposition(duty) ? 'closed' : 'open',
     trace: (duty = billing) => { now += 2; return prepare('contract-trace', { duty }); },
     correctNamespace,
+    advanceVisibleEpoch() { visibleCollection++; },
+    retainOldProtectedEpoch(op: Operation<Certification>) {
+      const basis = fullBasis(visibleBasis(op.target));
+      const old = { ...basis, stamps: basis.stamps.map(stamp => stamp.scope === dependencyScope
+        ? { ...stamp, collection: stamp.collection - 1 } : stamp) };
+      store.setCertificationScope(op.target, 'protected', { basis: old, pages: pages(old, protectedEvidence()) });
+      assess(op, 'satisfied', 'protected', review => ({ ...review, basis: old }));
+    },
+    occupy(op: Operation<Certification>, view: 'public' | 'protected') {
+      const admission = store.atomic(tx => tx.certification?.admission(certifier, op.target))!;
+      const destination = view === 'protected' ? admission.assurance! : admission;
+      seed('occupied', view === 'protected' ? admission.assurance!.pin : op.target, {}, 'Service',
+        destination.authority, destination.graph, now);
+    },
     pendingProtectedReview() {
       protectedCollection++;
       setScopes(original.target);

@@ -174,3 +174,47 @@ test('a disposition requires the exact certification, duty and original authorit
   assert.equal(f.state(f.billing), 'closed');
   assert.equal(f.state(f.orders), 'open');
 });
+
+test('an earlier protected review cannot cover a new visible epoch with identical members', () => {
+  const f = billingDecisions();
+  f.advanceVisibleEpoch();
+  const op = f.prepare('alias-check');
+  f.assess(op);
+  f.retainOldProtectedEpoch(op);
+  assert.equal(certify(f.store, f.certifier, op).kind, 'pending');
+});
+
+test('proof must meet the policy requirement and a trace requires proof even with independent assessment', () => {
+  const f = billingDecisions();
+  for (const wrongRule of ['id', 'revision', 'material'] as const) {
+    const wrong = f.prepare('alias-check', { wrongRule });
+    f.assess(wrong);
+    assert.equal(certify(f.store, f.certifier, wrong).kind, 'pending', wrongRule);
+  }
+  const noProof = f.prepare('contract-trace', { noProof: true });
+  // Its finding is later than the provisional finding.
+  f.assess(noProof);
+  assert.equal(certify(f.store, f.certifier, noProof).kind, 'pending');
+  const verified = f.trace();
+  f.assess(verified);
+  assert.equal(certify(f.store, f.certifier, verified).kind, 'committed');
+});
+
+test('a review hold added after certification prevents closure', () => {
+  const f = billingDecisions();
+  assert.equal(certify(f.store, f.certifier, f.original).kind, 'committed');
+  const closing = f.closing(f.original);
+  f.holdFinding(f.original);
+  assert.equal(dispose(f.store, f.secretariat, closing).kind, 'pending');
+  assert.equal(f.state(f.billing), 'open');
+});
+
+test('private assurance collisions are pending and public target collisions are conflicts', () => {
+  const hidden = billingDecisions();
+  hidden.occupy(hidden.original, 'protected');
+  assert.deepEqual(certify(hidden.store, hidden.certifier, hidden.original), { kind: 'pending' });
+  assert.equal(hidden.store.read(hidden.original.target), undefined);
+  const visible = billingDecisions();
+  visible.occupy(visible.original, 'public');
+  assert.deepEqual(certify(visible.store, visible.certifier, visible.original), { kind: 'conflict' });
+});
