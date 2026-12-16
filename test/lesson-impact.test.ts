@@ -7,7 +7,7 @@ import type { Operation } from '../src/lessons/operations.ts';
 import type { Claim, Contribution, Lesson, Use } from '../src/lessons/records.ts';
 import { adoptionScenario, example } from './lesson-fixture.ts';
 
-function scenario(mode: 'assertion' | 'contribution' | 'claim' | 'later' = 'assertion', crossGraph = false) {
+function scenario(mode: 'assertion' | 'contribution' | 'claim' | 'later' = 'assertion', crossGraph = false, deferChallenge = false) {
   const { store, pin, decide, analyst: standard } = adoptionScenario();
   const { first, mapping7, l1, second } = example();
   const lesson = mode === 'assertion' ? l1.pin : pin('Lesson', 'linked-assertions');
@@ -90,12 +90,15 @@ function scenario(mode: 'assertion' | 'contribution' | 'claim' | 'later' = 'asse
   store.setChallengeAdmission(access, target, { subject: first.pin, scope: payload.scope, graph, authority, now: 11,
     suspend: true, counterevidence: [counter] });
   const challengeOp = operation(target, payload);
-  assert.equal(challenge(store, access, challengeOp).kind, 'committed');
+  function raiseChallenge() {
+    assert.equal(challenge(store, access, challengeOp).kind, 'committed');
+  }
+  if (!deferChallenge) raiseChallenge();
   const grant = { graphs, version: '1', protected: true, authority, now: 12, reviewGraph };
   store.setImpactAccess(access, target, grant);
   const query = { challenge: target, examined: 2, bytes: 8000 };
   return { store, pin, access, operation, authority, target, grant, query, graph, privateGraph, relied,
-    dependentFinding, analyst, addSupport() {
+    dependentFinding, analyst, billing, seed, raiseChallenge, addSupport() {
       const initial = store.read(lesson)?.payload as Lesson;
       proposeSupport({ ...initial, supports: [first.pin] }, 'additional-support');
     } };
@@ -245,3 +248,43 @@ test('cross-graph review requires a protected destination for private decisions'
   assert.deepEqual(store.read(reviewPin)?.graph, grant.reviewGraph);
   assert.deepEqual(store.unresolvedReviews(target)[0]?.graph, privateGraph);
 });
+
+
+for (const tag of ['claim', 'contribution'] as const) {
+  test('invalid ' + tag + ' evidence cannot bypass an assertion hold on reliance', () => {
+    const { store, pin, access, billing, seed, operation, analyst, dependentFinding, privateGraph, authority,
+      raiseChallenge, query } = scenario('later', true, true);
+    const { first } = example();
+    const evidence = pin(tag === 'claim' ? 'Claim' : 'Contribution', 'indirect-use-evidence');
+    const bad = { ...first.pin, identity: '' };
+    const malformed = tag === 'claim' ? { assertions: [first.pin, bad] } : { assertion: { ...first, pin: bad } };
+    const valid = tag === 'claim' ? { assertions: [first.pin] } : { assertion: first };
+    const payload: Use = { actor: billing.actor, source: 'agent', work: dependentFinding, lesson: analyst.lesson,
+      adoption: analyst.pin, evidence: [evidence], relationship: 'relied-upon', at: 10,
+      reasons: ['The assertion carried the conclusion.'] };
+    function prepare(name: string) {
+      const target = pin('LessonUse', name);
+      store.setUseAdmission(billing, target, {
+        source: 'agent', actor: billing.actor, graph: privateGraph, authority, work: dependentFinding,
+        delivered: { lesson: analyst.lesson, adoption: analyst.pin }, now: 10, evidence: [evidence], cleared: true,
+      });
+      return operation(target, payload, billing);
+    }
+    const priorUse = prepare('before-hold');
+    seed(tag, evidence, { pin: evidence, ...malformed });
+    const count = store.effectCount();
+    assert.equal(recordUse(store, billing, priorUse).kind, 'denied');
+    assert.equal(store.effectCount(), count);
+    assert.equal(store.read(priorUse.target), undefined);
+
+    seed(tag, evidence, { pin: evidence, ...valid });
+    assert.equal(recordUse(store, billing, priorUse).kind, 'committed');
+    raiseChallenge();
+    const page = impact(store, access, query);
+    assert.deepEqual(page.adoptions, []);
+    assert.deepEqual(page.uses.map(row => row.pin), [priorUse.target]);
+    const held = prepare('after-hold');
+    assert.equal(recordUse(store, billing, held).kind, 'pending');
+    assert.equal(store.read(held.target), undefined);
+  });
+}

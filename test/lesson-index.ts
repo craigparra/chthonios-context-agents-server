@@ -4,7 +4,7 @@ import type {
   Challenge, ImpactIndex, ReviewObligation, ReviewProgress,
 } from '../src/lessons/impact.ts';
 import type { Entry } from '../src/lessons/operations.ts';
-import { supportAssertions, type Assertion, type Contribution, type Lesson, type Use } from '../src/lessons/records.ts';
+import { resolveSupportAssertions, supportAssertions, useEvidence, type Assertion, type Contribution, type Lesson, type Use } from '../src/lessons/records.ts';
 import { pinKey, type Pin } from '../src/memory/policy.ts';
 
 function index(map: Map<string, Set<string>>, key: string, value: string) {
@@ -38,7 +38,7 @@ export class LessonIndex {
   readonly #unresolved = new Map<string, Map<string, Entry<ReviewObligation>>>();
 
   accepts(entry: Entry, read: Read): boolean {
-    const valid = (pin: Pin) => pin.context === entry.pin.context && supportAssertions(read(pin), pin) !== undefined;
+    const valid = (pin: Pin) => pin.context === entry.pin.context && resolveSupportAssertions(read(pin), pin, read) !== undefined;
     try {
       if (entry.tag === 'lesson') {
         const supports = (entry.payload as Lesson).supports;
@@ -48,6 +48,7 @@ export class LessonIndex {
         const { lesson, evidence } = entry.payload as { lesson: Pin; evidence: Pin };
         return lesson.context === entry.pin.context && read(lesson)?.tag === 'lesson' && valid(evidence);
       }
+      if (entry.tag === 'lesson-use') return useEvidence((entry.payload as Use).evidence, read) !== undefined;
       return true;
     } catch {
       return false;

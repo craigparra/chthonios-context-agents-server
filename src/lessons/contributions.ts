@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { validText } from '../execution/terms.ts';
 import { pinKey, type Access, type Occurrence, type Pin } from '../memory/policy.ts';
 import { commit, type Entry, type Operation, type Result, type Store, type Transaction } from './operations.ts';
-import { supportAssertions, validateLesson, type Assertion, type Contribution, type Lesson, type Origin } from './records.ts';
+import { resolveSupportAssertions, validateLesson, type Assertion, type Contribution, type Lesson, type Origin } from './records.ts';
 
 type Admission = Readonly<{
   owner: string;
@@ -179,12 +179,7 @@ export function propose(store: Store, access: Access, op: Operation<Lesson>): Re
     if ((!existing && next.prior && !delivered(admission, next.prior)) || !Array.isArray(next.supports)) return undefined;
     const available = next.supports.filter(pin => {
       if (!delivered(admission, pin) || pin.context !== access.context) return false;
-      const source = tx.read(pin);
-      const assertions = supportAssertions(source, pin);
-      return assertions?.every(assertion => {
-        const linked = tx.read(assertion);
-        return linked?.tag === 'assertion' && supportAssertions(linked, assertion) !== undefined;
-      }) === true;
+      return resolveSupportAssertions(tx.read(pin), pin, candidate => tx.read(candidate)) !== undefined;
     });
     if (!validateLesson(next, predecessor, available)) return undefined;
     if (!existing) return [entry('lesson', next.pin, admission, access, next)];

@@ -5,7 +5,7 @@ import { pinKey, type Access, type Pin } from '../memory/policy.ts';
 import { sameBasis, type Basis } from '../retrieval/basis.ts';
 import { continuity, type Adoption } from './adoption.ts';
 import { commit, type Entry, type Operation, type Result, type Store, type Transaction } from './operations.ts';
-import type { Use } from './records.ts';
+import { useEvidence, type Use } from './records.ts';
 
 type Scope = Readonly<{ graphs: readonly Pin[]; purpose: string }>;
 export type Challenge = Readonly<{
@@ -84,18 +84,20 @@ export function recordUse(store: Store, access: Access, op: Operation<Use>): Res
     const stored = tx.read(payload.adoption);
     if (!grant || !work || stored?.tag !== 'adoption' || tx.read(payload.lesson)?.tag !== 'lesson') return undefined;
     const adoption = stored.payload as Adoption;
+    const evidence = useEvidence(payload.evidence, pin => tx.read(pin));
     if (!samePin(work.graph, grant.graph) || !samePin(adoption.lesson, payload.lesson) ||
         !samePin(adoption.pin, payload.adoption) || !samePin(stored.graph, adoption.graph) ||
         adoption.purpose !== access.purpose || grant.now < adoption.period.from || grant.now >= adoption.period.until ||
         work.recordedAt > grant.now || stored.recordedAt > grant.now ||
-        !payload.evidence.every(pin => tx.read(pin) !== undefined)) return { kind: 'denied' };
+        !evidence) return { kind: 'denied' };
     if (payload.relationship === 'relied-upon') {
       const scope = tx.adoptionScope?.(adoption);
       const head = tx.adoptionHead?.(adoption);
       if (!grant.cleared || !scope || !head || !samePin(head.adoption.pin, adoption.pin) ||
           continuity(adoption, scope.conditions) !== 'eligible' ||
-          !tx.adoptionSuspended || head.suspended || tx.adoptionSuspended(adoption) ||
-          tx.adoptionSuspended(adoption, grant.graph, payload.evidence)) return undefined;
+          !tx.adoptionSuspended || head.suspended ||
+          tx.adoptionSuspended(adoption, adoption.graph, evidence) ||
+          (!samePin(adoption.graph, grant.graph) && tx.adoptionSuspended(adoption, grant.graph, evidence))) return undefined;
     }
     return [entry('lesson-use', target, grant.graph, owner, grant.authority, grant.now, payload)];
   }, (tx, caller, { owner, target, basis, payload: row }) => {

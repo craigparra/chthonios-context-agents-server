@@ -82,6 +82,31 @@ export function supportAssertions(source: Entry | undefined, expected: Pin): rea
   }
 }
 
+type ReadEntry = (pin: Pin) => Entry | undefined;
+
+export function resolveSupportAssertions(source: Entry | undefined, pin: Pin, read: ReadEntry): readonly Pin[] | undefined {
+  const assertions = supportAssertions(source, pin);
+  return assertions?.every(assertion => {
+    const linked = read(assertion);
+    return linked?.tag === 'assertion' && supportAssertions(linked, assertion) !== undefined;
+  }) ? assertions : undefined;
+}
+
+export function useEvidence(pins: readonly Pin[], read: ReadEntry): readonly Pin[] | undefined {
+  const evidence: Pin[] = [];
+  for (const pin of pins) {
+    const source = read(pin);
+    if (!source || pinKey(source.pin) !== pinKey(pin)) return undefined;
+    evidence.push(pin);
+    if (source.tag === 'assertion' || source.tag === 'claim' || source.tag === 'contribution') {
+      const assertions = resolveSupportAssertions(source, pin, read);
+      if (!assertions) return undefined;
+      evidence.push(...assertions);
+    }
+  }
+  return evidence;
+}
+
 export function validateLesson(next: Lesson, prior: Lesson | undefined, available: readonly Pin[]): boolean {
   try {
     const nextKey = pinKey(next.pin);
