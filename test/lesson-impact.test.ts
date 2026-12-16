@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { challenge, impact, recordUse, review, type Challenge, type ReviewBatch } from '../src/lessons/impact.ts';
+import { propose } from '../src/lessons/contributions.ts';
 import type { Access, Pin } from '../src/memory/policy.ts';
 import type { Operation } from '../src/lessons/operations.ts';
-import type { Use } from '../src/lessons/records.ts';
+import type { Claim, Contribution, Lesson, Use } from '../src/lessons/records.ts';
 import { adoptionScenario, example } from './lesson-fixture.ts';
 
-function scenario() {
-  const { store, pin, decide, analyst } = adoptionScenario();
-  assert.equal(decide(analyst).kind, 'committed');
-  const { first, mapping7 } = example();
+function scenario(mode: 'assertion' | 'contribution' | 'claim' | 'later' = 'assertion', crossGraph = false) {
+  const { store, pin, decide, analyst: standard } = adoptionScenario();
+  const { first, mapping7, l1, second } = example();
+  const lesson = mode === 'assertion' ? l1.pin : pin('Lesson', 'linked-assertions');
+  const analyst = { ...standard, lesson };
   const access: Access = { context: analyst.pin.context, programme: 'billing',
     actor: 'Curator', recipient: 'standing-curator', purpose: analyst.purpose };
   const authority = pin('Mandate', 'impact-review');
@@ -17,8 +19,11 @@ function scenario() {
   const dependentFinding = pin('Finding', 'alias-confirmed');
   const independentFinding = pin('Finding', 'contract-confirmed');
   const graph = analyst.graph;
-  function seed(tag: string, pin: Pin, payload: unknown = {}) {
-    store.seed({ tag, pin, graph, payload, issuer: 'Billing', authority, effectiveAt: 10, recordedAt: 10 });
+  const privateGraph = crossGraph ? pin('Graph', 'restricted-findings') : graph;
+  const graphs = crossGraph ? [graph, privateGraph] : [graph];
+  const reviewGraph = pin('Graph', 'protected-review-destination');
+  function seed(tag: string, pin: Pin, payload: unknown = {}, destination = graph) {
+    store.seed({ tag, pin, graph: destination, payload, issuer: 'Billing', authority, effectiveAt: 10, recordedAt: 10 });
   }
   function operation<T>(target: Pin, payload: T, caller = access): Operation<T> {
     const basis = { context: access.context, proposal: target, policies: [authority],
@@ -29,8 +34,29 @@ function scenario() {
     return { id: target.name, target, owner: caller.actor, payload, basis };
   }
   seed('assertion', first.pin, first);
+  seed('assertion', second.pin, second);
   seed('source', counter);
-  seed('finding', dependentFinding, { status: 'approved' });
+  function proposeSupport(payload: Lesson, id: string) {
+    const submission = { ...operation(payload.pin, payload), id };
+    store.admit(access, payload.pin, { kind: 'curator', author: access.actor, steward: access.actor, graph,
+      authority, owner: access.actor, delivered: payload.supports, effectiveAt: 10, recordedAt: 10 });
+    assert.equal(propose(store, access, submission).kind, 'committed');
+  }
+  if (mode !== 'assertion') {
+    const contribution = pin('Contribution', 'alias-support');
+    const claim = pin('Claim', 'alias-support');
+    seed('contribution', contribution, {
+      pin: contribution, assertion: first, instance: 'orders-analyst-one', class: 'Dependency analyst',
+      classRevision: analyst.conditions.class, personaRevision: analyst.conditions.persona, authority,
+      circumstances: 'Mapped the Ledger readers.', outcome: 'Followed a matching alias.',
+      effectiveAt: 10, recordedAt: 10, mode: 'deliberate',
+    } satisfies Contribution);
+    seed('claim', claim, { pin: claim, assertions: [first.pin] } satisfies Claim);
+    const supports = mode === 'contribution' ? [contribution] : mode === 'claim' ? [claim] : [second.pin];
+    proposeSupport({ ...l1, pin: lesson, supports }, 'proposal');
+  }
+  assert.equal(decide(analyst).kind, 'committed');
+  seed('finding', dependentFinding, { status: 'approved' }, privateGraph);
   seed('finding', independentFinding, { status: 'approved' });
   const billing = { ...access, actor: 'Billing', recipient: 'billing-appointment' };
   function use(name: string, work: Pin, relationship: Use['relationship'], source: Use['source'], delivered = true) {
@@ -38,7 +64,7 @@ function scenario() {
     const target = pin('LessonUse', name);
     const payload: Use = { actor: billing.actor, source, work, lesson: analyst.lesson, adoption: analyst.pin,
       evidence: [mapping7], relationship, at: 10, reasons: ['Recorded during the mapping investigation.'] };
-    store.setUseAdmission(caller, target, { source, actor: billing.actor, graph, authority, work,
+    store.setUseAdmission(caller, target, { source, actor: billing.actor, graph: work === dependentFinding ? privateGraph : graph, authority, work,
       delivered: delivered ? { lesson: analyst.lesson, adoption: analyst.pin } : undefined, now: 10, evidence: [mapping7], cleared: relationship === 'relied-upon' });
     const result = recordUse(store, caller, operation(target, payload, caller));
     assert.equal(result.kind, delivered ? 'committed' : 'denied');
@@ -59,16 +85,20 @@ function scenario() {
   use('rejected', independentFinding, 'rejected', 'agent');
   const relied = use('decisive', dependentFinding, 'relied-upon', 'agent');
   const target = pin('Challenge', 'ambiguous-alias');
-  const payload: Challenge = { subject: first.pin, counterevidence: [counter], scope: { graphs: [graph], purpose: access.purpose },
+  const payload: Challenge = { subject: first.pin, counterevidence: [counter], scope: { graphs, purpose: access.purpose },
     authority, reasons: ['A second namespace uses the same alias.'] };
   store.setChallengeAdmission(access, target, { subject: first.pin, scope: payload.scope, graph, authority, now: 11,
     suspend: true, counterevidence: [counter] });
   const challengeOp = operation(target, payload);
   assert.equal(challenge(store, access, challengeOp).kind, 'committed');
-  const grant = { graphs: [graph], version: '1', protected: true, authority, now: 12 };
+  const grant = { graphs, version: '1', protected: true, authority, now: 12, reviewGraph };
   store.setImpactAccess(access, target, grant);
   const query = { challenge: target, examined: 2, bytes: 8000 };
-  return { store, pin, access, operation, authority, target, grant, query, graph, relied, dependentFinding, analyst };
+  return { store, pin, access, operation, authority, target, grant, query, graph, privateGraph, relied,
+    dependentFinding, analyst, addSupport() {
+      const initial = store.read(lesson)?.payload as Lesson;
+      proposeSupport({ ...initial, supports: [first.pin] }, 'additional-support');
+    } };
 }
 
 test('one affected finding after a lost page', () => {
@@ -173,4 +203,45 @@ test('review resumes from committed coverage for a replacement reviewer', () => 
   const resumed = impact(store, replacement, { ...query, resume: true });
   assert.deepEqual(resumed.uses, impact(store, access, { ...query, cursor: page.next }).uses);
   assert.equal(impact(store, replacement, { ...query, cursor: page.next }).state, 'restart');
+});
+
+
+for (const mode of ['claim', 'contribution', 'later'] as const) {
+  test('an assertion challenge follows ' + mode + ' support', () => {
+    const { store, access, query, analyst, relied, addSupport } = scenario(mode);
+    const large = { ...query, examined: 32, bytes: 32000 };
+    if (mode === 'later') {
+      assert.deepEqual(impact(store, access, large).uses, []);
+      assert.equal(store.atomic(tx => tx.adoptionSuspended?.(analyst)), false);
+      addSupport();
+    }
+    const page = impact(store, access, large);
+    assert.deepEqual(page.adoptions.map(row => row.pin), [analyst.pin]);
+    assert.ok(page.uses.some(({ pin }) => pin.identity === relied.identity));
+    assert.equal(store.atomic(tx => tx.adoptionSuspended?.(analyst)), true);
+  });
+}
+
+test('cross-graph review requires a protected destination for private decisions', () => {
+  const { store, access, query, target, grant, pin, operation, authority, relied, privateGraph } = scenario('assertion', true);
+  store.setImpactAccess(access, target, { ...grant, reviewGraph: undefined });
+  const request = { ...query, examined: 32, bytes: 32000 };
+  const requirement = pin('Requirement', 'private-recheck');
+  const reviewPin = pin('ImpactReview', 'private-review');
+  store.setReviewAssignment(target, relied, { graph: privateGraph, requirement, successor: 'Billing successor', authority });
+  const batch = (): Operation<ReviewBatch> => {
+    const page = impact(store, access, request);
+    assert.ok(page.uses.some(({ pin }) => pin.identity === relied.identity));
+    return operation(reviewPin, { query: request, authority, page: page.proof!, decisions: page.uses.map(({ pin, use }) => ({
+      use: pin, disposition: use.relationship === 'relied-upon' ? 'reassess' : 'stands',
+      reasons: ['Private evidence from the investigation.'],
+      ...(use.relationship === 'relied-upon' ? { successor: 'Billing successor' } : {}),
+    })) });
+  };
+  assert.equal(review(store, access, batch()).kind, 'denied');
+  assert.equal(store.read(reviewPin), undefined);
+  store.setImpactAccess(access, target, grant);
+  assert.equal(review(store, access, batch()).kind, 'committed');
+  assert.deepEqual(store.read(reviewPin)?.graph, grant.reviewGraph);
+  assert.deepEqual(store.unresolvedReviews(target)[0]?.graph, privateGraph);
 });

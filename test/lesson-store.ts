@@ -170,7 +170,8 @@ export class LessonStore implements Store {
         disclosureAuthority: pin => structuredClone(this.#disclosureAuthorities.get(pinKey(pin))),
         guidanceAccess: (access, adoption) => structuredClone(this.#guidanceAccess.get(grantKey(access, '', adoption))),
         adoptionSuspended: (adoption, graph, evidence) =>
-          this.#suspended.has(pinKey(adoption.pin)) || this.#lessonIndex.suspended(adoption, graph, evidence),
+          this.#suspended.has(pinKey(adoption.pin)) ||
+          this.#lessonIndex.suspended(adoption, graph, evidence, pin => this.#entries.get(pinKey(pin))),
         impact: {
           useAdmission: (access, target) => structuredClone(this.#useAdmissions.get(grantKey(access, '', target))),
           challengeAdmission: (access, target) => structuredClone(this.#challengeAdmissions.get(grantKey(access, '', target))),

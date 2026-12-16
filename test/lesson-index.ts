@@ -4,7 +4,7 @@ import type {
   Challenge, ImpactIndex, ReviewObligation, ReviewProgress,
 } from '../src/lessons/impact.ts';
 import type { Entry } from '../src/lessons/operations.ts';
-import type { Assertion, Contribution, Lesson, Use } from '../src/lessons/records.ts';
+import type { Assertion, Claim, Contribution, Lesson, Use } from '../src/lessons/records.ts';
 import { pinKey, type Pin } from '../src/memory/policy.ts';
 
 function index(map: Map<string, Set<string>>, key: string, value: string) {
@@ -16,19 +16,31 @@ function index(map: Map<string, Set<string>>, key: string, value: string) {
 const partition = (subject: Pin, graph: Pin, purpose: string) =>
   JSON.stringify([pinKey(subject), pinKey(graph), purpose]);
 
+type ImpactRow = Entry<Adoption | Use>;
+type Partition = { rows: ImpactRow[]; members: Set<string> };
+type Read = (pin: Pin) => Entry | undefined;
+
+function links(pin: Pin, read: Read): readonly Pin[] {
+  const source = read(pin);
+  if (source?.tag === 'contribution') return [pin, (source.payload as Contribution).assertion.pin];
+  if (source?.tag === 'claim') return [pin, ...(source.payload as Claim).assertions];
+  return [pin];
+}
+
 export class LessonIndex {
   readonly key = randomBytes(32);
   readonly origins = new Map<string, Set<string>>();
   readonly revisions = new Map<string, Set<string>>();
   readonly adoptions = new Map<string, Set<string>>();
   readonly uses = new Map<string, Set<string>>();
-  readonly #supports = new Map<string, readonly Pin[]>();
-  readonly #rows = new Map<string, Entry<Adoption | Use>[]>();
+  readonly #supports = new Map<string, Map<string, Pin>>();
+  readonly #rows = new Map<string, Partition>();
+  readonly #revisionRows = new Map<string, { row: ImpactRow; purpose: string }[]>();
   readonly #holds = new Set<string>();
   readonly #progress = new Map<string, ReviewProgress>();
   readonly #unresolved = new Map<string, Map<string, Entry<ReviewObligation>>>();
 
-  append(entry: Entry, read: (pin: Pin) => Entry | undefined): void {
+  append(entry: Entry, read: Read): void {
     const id = pinKey(entry.pin);
     switch (entry.tag) {
       case 'assertion':
@@ -39,8 +51,12 @@ export class LessonIndex {
       }
       case 'lesson': {
         const lesson = entry.payload as Lesson;
-        this.#supports.set(id, lesson.supports ?? []);
-        for (const subject of lesson.supports ?? []) index(this.revisions, pinKey(subject), id);
+        for (const source of lesson.supports ?? []) this.#linkSupport(id, source, read);
+        break;
+      }
+      case 'lesson-support': {
+        const { lesson, evidence } = entry.payload as { lesson: Pin; evidence: Pin };
+        this.#linkSupport(pinKey(lesson), evidence, read);
         break;
       }
       case 'adoption':
@@ -51,13 +67,13 @@ export class LessonIndex {
         const adoption = entry.tag === 'adoption' ? row as Adoption : read((row as Use).adoption)?.payload as Adoption | undefined;
         if (!adoption || pinKey(adoption.lesson) !== lesson) break;
         index(entry.tag === 'adoption' ? this.adoptions : this.uses, lesson, id);
-        const subjects = [row.lesson, ...this.#supports.get(lesson) ?? [], ...('relationship' in row ? row.evidence : [])];
-        for (const subject of new Map(subjects.map(pin => [pinKey(pin), pin])).values()) {
-          const key = partition(subject, entry.graph, adoption.purpose);
-          const rows = this.#rows.get(key) ?? [];
-          rows.push(entry as Entry<Adoption | Use>);
-          this.#rows.set(key, rows);
-        }
+        const indexed = { row: entry as ImpactRow, purpose: adoption.purpose };
+        const revisionRows = this.#revisionRows.get(lesson) ?? [];
+        revisionRows.push(indexed);
+        this.#revisionRows.set(lesson, revisionRows);
+        const evidence = 'relationship' in row ? row.evidence.flatMap(pin => links(pin, read)) : [];
+        const subjects = [row.lesson, ...this.#supports.get(lesson)?.values() ?? [], ...evidence];
+        for (const subject of subjects) this.#addRow(subject, indexed);
         break;
       }
       case 'lesson-challenge': {
@@ -83,13 +99,38 @@ export class LessonIndex {
     }
   }
 
-  suspended(adoption: Adoption, graph = adoption.graph, evidence: readonly Pin[] = []): boolean {
-    const affected = [adoption.lesson, ...this.#supports.get(pinKey(adoption.lesson)) ?? [], ...evidence];
+  #linkSupport(lesson: string, source: Pin, read: Read): void {
+    const supports = this.#supports.get(lesson) ?? new Map<string, Pin>();
+    this.#supports.set(lesson, supports);
+    for (const subject of links(source, read)) {
+      const key = pinKey(subject);
+      if (supports.has(key)) continue;
+      supports.set(key, subject);
+      index(this.revisions, key, lesson);
+      // Backfill this revision's existing uses and adoptions without scanning
+      // other revisions or duplicating a row that explicitly cites the same evidence.
+      for (const row of this.#revisionRows.get(lesson) ?? []) this.#addRow(subject, row);
+    }
+  }
+
+  #addRow(subject: Pin, { row, purpose }: { row: ImpactRow; purpose: string }): void {
+    const key = partition(subject, row.graph, purpose);
+    const page = this.#rows.get(key) ?? { rows: [], members: new Set<string>() };
+    const member = pinKey(row.pin);
+    if (page.members.has(member)) return;
+    page.members.add(member);
+    page.rows.push(row);
+    this.#rows.set(key, page);
+  }
+
+  suspended(adoption: Adoption, graph = adoption.graph, evidence: readonly Pin[] = [], read?: Read): boolean {
+    const sources = read ? evidence.flatMap(pin => links(pin, read)) : evidence;
+    const affected = [adoption.lesson, ...this.#supports.get(pinKey(adoption.lesson))?.values() ?? [], ...sources];
     return affected.some(subject => this.#holds.has(partition(subject, graph, adoption.purpose)));
   }
 
   page(subject: Pin, graphs: readonly Pin[], purpose: string): ImpactIndex {
-    const partitions = graphs.map(graph => this.#rows.get(partition(subject, graph, purpose)) ?? []);
+    const partitions = graphs.map(graph => this.#rows.get(partition(subject, graph, purpose))?.rows ?? []);
     return {
       version: JSON.stringify(partitions.map(rows => rows.length)),
       length: partitions.reduce((sum, rows) => sum + rows.length, 0),

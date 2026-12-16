@@ -23,6 +23,8 @@ export type UseAdmission = Readonly<{
 }>;
 export type ImpactAccess = Readonly<{
   graphs: readonly Pin[]; version: string; protected: boolean; authority: Pin; now: number;
+  // The service authorises this destination for the combined protected scope.
+  reviewGraph?: Pin;
 }>;
 export type Query = Readonly<{ challenge: Pin; examined: number; bytes: number; cursor?: string; resume?: true }>;
 type UseRow = Readonly<{ pin: Pin; use: Use }>;
@@ -194,7 +196,8 @@ function scan(tx: Transaction, access: Access, query: Query, reviewing = false):
   const index = service.impactIndex(challenge.subject, graphs, challenge.scope.purpose);
   const coverage = digest([basis, index.version, keys(graphs)]);
   const binding = digest([access.context, access.programme, access.actor, access.recipient, access.purpose,
-    pinKey(query.challenge), grant.version, pinKey(grant.authority), grant.protected, coverage, query.examined, query.bytes]);
+    pinKey(query.challenge), grant.version, pinKey(grant.authority), grant.protected,
+    grant.reviewGraph && pinKey(grant.reviewGraph), coverage, query.examined, query.bytes]);
   const secret = service.impactKey();
   let from = 0;
   if (query.cursor !== undefined) {
@@ -252,7 +255,7 @@ export function review(store: Store, access: Access, op: Operation<ReviewBatch>)
     const service = tx.impact;
     const source = tx.read(batch.query.challenge);
     const grant = service?.impactAccess(access, batch.query.challenge);
-    if (!service || source?.tag !== 'lesson-challenge' || !grant) return undefined;
+    if (!service || source?.tag !== 'lesson-challenge' || !grant?.reviewGraph) return undefined;
     const { page, progress, from } = scan(tx, access, batch.query, true);
     if (!progress || from === undefined || !page.proof || typeof batch.page !== 'string' ||
         batch.page.length !== 43 || Buffer.byteLength(batch.page) !== 43 ||
@@ -264,7 +267,7 @@ export function review(store: Store, access: Access, op: Operation<ReviewBatch>)
       return { kind: 'stale' };
     }
     if (!Array.isArray(batch.decisions) || batch.decisions.length !== page.uses.length) return { kind: 'denied' };
-    const entries: Entry[] = [entry('impact-review', target, source.graph, owner, batch.authority, grant.now,
+    const entries: Entry[] = [entry('impact-review', target, grant.reviewGraph, owner, batch.authority, grant.now,
       { ...batch, trigger: source.pin, progress })];
     for (const [index, { pin, use }] of page.uses.entries()) {
       const decision = batch.decisions[index];
@@ -290,7 +293,9 @@ export function review(store: Store, access: Access, op: Operation<ReviewBatch>)
     try {
       const grant = tx.impact?.impactAccess(caller, payload.query.challenge);
       const source = tx.read(payload.query.challenge);
-      return owner === caller.actor && current(caller, target, basis) && grant !== undefined &&
+      const recorded = tx.read(target);
+      return owner === caller.actor && current(caller, target, basis) && grant?.reviewGraph !== undefined &&
+        scoped([grant.reviewGraph], caller.context) && (!recorded || samePin(recorded.graph, grant.reviewGraph)) &&
         source?.tag === 'lesson-challenge' && payload.query.challenge.context === caller.context &&
         (source.payload as Challenge).scope.purpose === caller.purpose &&
         covers(grant, (source.payload as Challenge).scope) &&
