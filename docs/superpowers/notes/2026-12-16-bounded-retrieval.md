@@ -42,8 +42,18 @@ Assess significance separately from the response required for each commission. T
 | Suspend | Pause pending investigation, clarification or renewed authority. |
 | Invalidate | End the attempt because its assumptions or authority no longer hold. |
 
-## Boundary to resolve
+## Decision boundaries
 
 The [supervised executor](../../../src/execution/execute.ts) can receive an answer immediately after a model call. There may be no next turn. [Finishing an attempt](../../execution.md#run-ledger-offline) records a finding. A separate decision controls the commission outcome.
 
-If a counterexample arrives during that last call, which actions must wait for reconsideration? For example, can the system retain the returned analysis as a dated draft while withholding approval of the plan? The answer determines where the service must enforce attention obligations even after a missed notification.
+Policy identifies each consequential operation and the attention obligations that must be satisfied before it can take effect. For example, the Secretariat may retain a dated provisional finding while a counterexample remains unresolved. A recommendation could require consideration of that counterexample. Approval of the plan could require reconciliation and an independent assessment. The service committing each operation enforces the applicable conditions.
+
+## Keeping a decision current
+
+For a decision requiring current knowledge, policy identifies the knowledge scopes on which it depends. Reconciliation records the scope definitions and revisions against which the requirements were checked. The service must check those revisions atomically with the consequential operation. A relevant change committed after reconciliation must prevent stale approval even if the notification arrives late or never arrives. Reconcile the affected scope before trying again.
+
+For Ledger, a new counterexample can matter without changing any resource already examined. An unrelated Billing change need not disturb the review. Record exact source revisions as evidence of what the checker examined. Scope revisions also cover changes in the collection, including new members.
+
+**Implementation boundary.** Chthonios already has [resource selectors](../../../../chthonios/api-iac/src/main/java/org/chthonios/iac/model/core/ResourceSelectors.java) and [per-resource optimistic locking](../../../../chthonios/api-iac/src/main/java/org/chthonios/iac/service/repository/DatabaseResourceRepository.java). The proposed atomic scope check is additional main-server work. Publication and delivery remain best effort. The agent-server prototype can exercise the contract with a controlled service.
+
+**Open design question.** How should the service determine which scopes a mutation affects, including a change that removes the last matching label or moves a resource between namespaces? The design must keep the cost of a write bounded as the number of commissions grows.
