@@ -66,4 +66,12 @@ Match by API group and version, kind, namespace, labels, annotations and indexed
 
 **Existing machinery.** The [resource registry](../../../../chthonios/api-iac/src/main/java/org/chthonios/iac/service/ResourceRegistry.java) supports registered controllers and dynamic chains for CRDs. [ResourceIndexPolicy](../../../../chthonios/docs/iac/resource-reference.md#resourceindexpolicy) makes selected values queryable in storage. The existing post-fetch selectors alone cannot establish complete membership from one query page.
 
-**Open design question.** If a resource remains a member, which changes to its contents should advance the collection revision?
+## Selection and change sensitivity
+
+**Agreed.** Selection determines which resources belong to a scope. Sensitivity determines which mutations to continuing members advance the scope revision. Membership changes always advance it. By default every mutation to a member advances it. A definition can explicitly narrow sensitivity to selected fields or annotations.
+
+For example, a dependency scope might track the subject, predicate and object of member Statements. A quality scope might track evaluation scores. If an update removes the label that selected a Statement, the first scope advances even if the triple itself is unchanged.
+
+**A change can arrive as a separate resource.** The [Ledger example](../../../../chthonios-context/memory/examples/README.md) gives a claim its own status Statement. In a refutation the claim is the object of a new Statement. The claim can stay byte-for-byte unchanged. Sensitivity on the claim alone cannot detect either case. The service must also cover the relevant relationships. Membership confers no authority to disclose a protected claim or link.
+
+**Open design question.** How should a policy cover new relationships to a changing collection of claims while keeping the IAC mechanism independent of RDF?
