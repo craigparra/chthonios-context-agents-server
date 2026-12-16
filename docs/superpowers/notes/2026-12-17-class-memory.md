@@ -39,3 +39,11 @@ For example, a Billing analyst could receive this lesson from a confidential Ord
 The Billing analyst can rely on the lesson within its endorsed conditions. The protected links allow authorised reviewers to investigate a challenge or reassess the lesson later. Apply the [delegated assurance rules](2026-12-16-bounded-retrieval.md#delegated-assurance-across-access-boundaries) when even the existence of a challenge is confidential.
 
 Paraphrasing alone cannot release restricted information. If disclosure cannot be authorised, the Curator can commission an independent investigation using evidence available to the intended audience. That investigation establishes its own evidential basis.
+
+## Impact on completed work
+
+**Agreed.** When a material challenge arises, follow indexed relationships from the exact lesson revision to the instances, findings and decisions that used it. Distinguish encountering a lesson, investigating it and relying on it. Assess the significance of the challenge for each use under the applicable policy. Preserve the original decision, its justification and the evidence available at the time.
+
+For example, a Billing analyst may have used an alias match to locate a candidate dependency and then verified it against an independent contract. Another analyst may have accepted the match as decisive. An exception to the matching technique can have different consequences for these two findings.
+
+Where policy requires reassessment, record a review obligation and route the work to the responsible party or an authorised successor. Apply the [standing acceptance and custody rules](../../commitments-and-custody.md#standing-acceptance-and-custody) if the original analyst has retired. Preserving evidence alone confers no authority to revise a decision. Keep protected reasons and evidence within their authorised scope.
