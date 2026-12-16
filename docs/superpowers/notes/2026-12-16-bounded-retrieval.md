@@ -1,6 +1,6 @@
 # Phase 3.3c — Bounded retrieval and attention
 
-Working decisions · 16 December 2026 · [Roadmap](../../architecture.md#memory-and-continuity) · [Formation and recovery](../../memory.md)
+Working decisions · 16 December 2026 · [Proposed design](../specs/2026-12-16-bounded-retrieval-design.md) · [Roadmap](../../architecture.md#memory-and-continuity) · [Formation and recovery](../../memory.md)
 
 A month after the Ledger review, the architect’s plan arrives. The Secretariat owes a check against an earlier finding. A newly discovered exception could change the conclusion. What must reach the checker, what can it investigate for itself and what must it account for before acting?
 
@@ -150,6 +150,10 @@ If an existing claim enters the dependency scope, an earlier refutation of that 
 Where the existence of an objection is itself confidential, require the restricted review routinely, including when there is no objection. Protect the reviewer’s evidence, reasons and the revision of the restricted scope. Disclose only the result permitted for the recipient and purpose. An observable revision, a revealing rejection reason or a change in which review is requested can disclose private activity. The [retrieval tests](../../../test/memory-read.test.ts) already exercise related protections for links.
 
 The [commitment vocabulary](../../../../chthonios-context/commitment/index.md#read-the-records) distinguishes a reviewer’s Determination from a Decision that relies on it. Keep the full determination in its authorised setting. The decision authority must establish that it covers the proposal and applicable criterion and is current for the required temporal basis. Missing assurance cannot establish satisfaction. The vocabulary distinguishes insufficient evidence from disputed findings. Preserve that distinction in the protected record even where the recipient may learn only that approval is pending.
+
+## Rehearsal participants
+
+**Agreed.** Exercise both the Secretariat and the Librarian through real supervised workers with scripted providers. The Secretariat commissions a bounded investigation, recovers its private notes and considers the Librarian’s attributed finding before making its own determination. Supply protected reviewer records through the controlled service. Defer active independent reviewers and automated curation.
 
 ## Parallel delivery
 
