@@ -112,7 +112,8 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
   let state: WindowState;
   let packet: Packet | undefined;
   let original: Plan | undefined;
-  let withheld: Shortfall | undefined;
+  let publishedLesson: Card | undefined;
+  let lessonReferences: Card['references'] = [];
   const acquired = new Set<string>();
   const reports = new Map<string, Handover>();
   const noteRefs = new Map<string, ResourceRef>();
@@ -264,12 +265,17 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       const refreshed = render(after, next);
       const cost = protect ? after.plan.nextCall : zero;
       const reserve = protect ? after.plan.reserve : zero;
-      withheld = refreshed.lesson ? room(after, refreshed, cost, reserve) : undefined;
-      const output = withheld ? fitLesson(after, refreshed, withheld, cost, reserve) : refreshed;
-      if (lesson && !withheld && isDeepStrictEqual(scopedLesson(lesson, after.attention.response), output.lesson)) {
-        const newlyVisible = lesson.references.filter(({ ref }) => !acquired.has(resourceKey(ref)));
-        if (newlyVisible.length) report.acquired = newlyVisible.map(({ ref }) => ref);
-        report.digests = [digest(output.lesson)];
+      const matching = lesson && isDeepStrictEqual(scopedLesson(lesson, after.attention.response), refreshed.lesson);
+      const candidate = reserveShortfall(after, releaseLesson(refreshed, !!matching, true));
+      const withheld = candidate.lesson ? room(after, candidate, cost, reserve) : undefined;
+      const output = withheld ? fitLesson(after, candidate, withheld, cost, reserve) : candidate;
+      if (output.lesson && !isDeepStrictEqual(output.lesson, publishedLesson)) {
+        const visible = output.lesson.references.map(({ ref }) => ref);
+        const existing = new Set((report.acquired ?? []).map(resourceKey));
+        const acquired = [...new Map(visible.map(ref => [resourceKey(ref), ref])).values()]
+          .filter(ref => !existing.has(resourceKey(ref)) && !lessonReferences.some(previous => same(previous.ref, ref)));
+        if (acquired.length) report.acquired = [...(report.acquired ?? []), ...acquired];
+        report.digests = [...(report.digests ?? []), digest(output.lesson)];
       }
       validate();
       if ((protect && !after.brief.complete) || !isDeepStrictEqual(output.offers, next.offers) ||
@@ -279,6 +285,8 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       api.recordProjection(handle, output);
       api.complete(ticket, report);
       packet = output;
+      publishedLesson = output.lesson;
+      if (output.lesson) lessonReferences = output.lesson.references;
       for (const ref of report.acquired ?? []) acquired.add(resourceKey(ref));
       return structuredClone(output);
     } catch {
@@ -349,31 +357,58 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     return dispatch('search', audit => search(audit, audit.plan.facts.trigger, initial));
   }
 
-  function fitLesson(a: Audit, base: Packet, shortfall: Shortfall, cost: Capacity, reserve: Capacity): Packet {
-    const { lesson, ...rest } = base;
-    if (!lesson) return base;
-    if (lesson.impact || lesson.receipt) {
-      const { impact, receipt: _receipt, cursor, ...controls } = lesson;
-      // A withheld page cannot arm review bindings or advance a continuation.
-      const ids = new Set([...(impact?.adoptions ?? []), ...(impact?.uses ?? [])]);
-      const reduced = impact ? { ...controls, actions: controls.actions.filter(action => action !== 'review'),
+  function withoutResult(card: Card, impact: boolean, receipt: boolean): Card {
+    const { impact: page, receipt: marker, cursor, ...controls } = card;
+    if (impact && page) {
+      const ids = new Set([...page.adoptions, ...page.uses]);
+      return { ...controls, ...(marker && !receipt && { receipt: marker }),
+        actions: controls.actions.filter(action => action !== 'review'),
         bindings: controls.bindings.filter(binding => binding.action !== 'review'),
-        references: controls.references.filter(ref => !ids.has(ref.id)) }
-        : { ...controls, ...(cursor !== undefined && { cursor }) };
-      const operations = reduced.bindings.length ? rest.operations : rest.operations.filter(op => op !== 'lesson');
-      const candidate = { ...rest, operations, lesson: reduced, shortfall };
-      if (!room(a, candidate, cost, reserve, false)) return candidate;
+        references: controls.references.filter(ref => !ids.has(ref.id)) };
     }
-    return { ...rest, operations: rest.operations.filter(op => op !== 'lesson'), shortfall };
+    return { ...controls, ...(!receipt && marker && { receipt: marker }), ...(page && { impact: page }),
+      ...(!impact && cursor !== undefined && { cursor }) };
   }
 
-  // Measurement during a model turn has no IPC frame. Preserve a rejected
-  // release until another recall reply can preflight it for both limits.
+  function releaseLesson(base: Packet, publishResult: boolean, publishReferences: boolean): Packet {
+    if (!base.lesson) return base;
+    const { lesson, ...rest } = base;
+    const current = publishResult ? lesson : withoutResult(lesson,
+      !isDeepStrictEqual([lesson.impact, lesson.cursor], [publishedLesson?.impact, publishedLesson?.cursor]),
+      !isDeepStrictEqual(lesson.receipt, publishedLesson?.receipt));
+    const references = publishReferences ? current.references : current.references.filter(ref =>
+      lessonReferences.some(previous => isDeepStrictEqual(previous, ref)));
+    const operations = current.bindings.length ? rest.operations : rest.operations.filter(op => op !== 'lesson');
+    return { ...rest, operations, lesson: { ...current, references } };
+  }
+
+  function reserveShortfall(a: Audit, candidate: Packet): Packet {
+    if (!candidate.operations.includes('lesson')) return candidate;
+    const { lesson: _lesson, ...rest } = candidate;
+    const shortfall = { requirement: a.requirement, missing: 'messageBytes' as const, increase: Number.MAX_SAFE_INTEGER };
+    if (!room(a, { ...rest, shortfall }, zero, zero, false)) return candidate;
+    return { ...rest, operations: rest.operations.filter(operation => operation !== 'lesson') };
+  }
+
+  function fitLesson(a: Audit, base: Packet, shortfall: Shortfall, cost: Capacity, reserve: Capacity): Packet {
+    const { lesson, ...rest } = base;
+    if (!lesson) return { ...rest, shortfall };
+    const controls = withoutResult(lesson, true, true);
+    const operations = controls.bindings.length ? rest.operations : rest.operations.filter(op => op !== 'lesson');
+    const reduced = { ...rest, operations, lesson: controls, shortfall };
+    if (!room(a, reduced, cost, reserve, false)) return reduced;
+    // Keep the operation available for a current, authorised control card on
+    // the next model turn, even if this frame has room only for the shortfall.
+    return { ...rest, operations, shortfall };
+  }
+
   function visible(a: Audit, base: Packet, sending = true) {
     const refreshed = render(a, base, sending);
-    return withheld && sending
-      ? fitLesson(a, refreshed, withheld, a.plan.nextCall, a.plan.reserve)
-      : refreshed;
+    if (!sending) return base.shortfall && !base.lesson && base.operations.includes('lesson') && a.lessons
+      ? { ...refreshed, operations: base.operations } : refreshed;
+    const candidate = reserveShortfall(a, releaseLesson(refreshed, false, false));
+    return candidate.lesson && candidate.shortfall && room(a, candidate, zero, zero, false)
+      ? fitLesson(a, candidate, candidate.shortfall, zero, zero) : candidate;
   }
 
   function lessonRequest(a: Audit, command: Extract<Command, { kind: 'lesson' }>, base: Packet, released?: Card) {
@@ -419,16 +454,14 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
         const minimum = { ...base, lesson: { ...controls,
           impact: { state: 'partial' as const, examined: 0, adoptions: [], uses: [] } } };
         const shortfall = room(a, minimum, { ...a.plan.nextCall, actions: a.plan.nextCall.actions + 1 }, a.plan.reserve);
-        if (shortfall) {
-          packet = { ...base, shortfall };
-          return current();
-        }
+        if (shortfall) return lessonShortfall(a, base, shortfall);
       }
     }
     if (optional(kind) && !allowed(a, base)) {
       const { nextCall, reserve } = a.plan;
       const shortfall = room(a, base, { ...nextCall, actions: nextCall.actions + 1 }, reserve);
       if (!shortfall) denied();
+      if (kind === 'lesson') return lessonShortfall(a, base, shortfall);
       packet = { ...base, shortfall };
       return current();
     }
@@ -505,6 +538,17 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     });
   }
 
+  function lessonShortfall(a: Audit, base: Packet, shortfall: Shortfall) {
+    const candidate = { ...base, shortfall };
+    const result = room(a, candidate, zero, zero, false) ? fitLesson(a, candidate, shortfall, zero, zero) : candidate;
+    if (room(a, result, zero, zero)) denied();
+    api.check(handle);
+    api.recordProjection(handle, result);
+    packet = result;
+    publishedLesson = result.lesson;
+    return structuredClone(result);
+  }
+
   function current() {
     if (!packet) denied();
     const a = authority();
@@ -529,7 +573,13 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       notifications: packet.notifications, response: packet.response, outstanding: packet.outstanding };
     const { changes: _changes, ...withoutChanges } = packet;
     const checked = sending ? packet : withoutChanges;
-    if (!isDeepStrictEqual(checked, visible({ ...a, attention }, checked, sending))) denied();
+    const candidate = visible({ ...a, attention }, checked, sending);
+    // A shortfall-only frame may retain lesson as an operation for the next
+    // turn. Validate its authorised controls without requiring them in the frame.
+    if (checked.shortfall && !checked.lesson && candidate.lesson && checked.operations.includes('lesson')) {
+      const { lesson: _lesson, ...rest } = candidate;
+      if (!isDeepStrictEqual(checked, rest)) denied();
+    } else if (!isDeepStrictEqual(checked, candidate)) denied();
     if (effect === 'substantive' || effect === 'finish') {
       ready(a);
       if (!a.brief.complete) denied();
@@ -562,7 +612,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       const { actions } = authority();
       validate();
       return acquired.has(resourceKey(ref)) && (ref.kind === 'Disclosure' || ref.kind === 'Finding') &&
-        actions.some(row => row.kind === 'retrieval' && row.reason !== 'lesson' && !row.pending && !row.failure &&
+        actions.some(row => row.kind === 'retrieval' && (row.reason === 'open' || row.reason === 'handover') && !row.pending && !row.failure &&
           row.delivered?.some(r => same(r, ref)));
     } catch { return false; }
   }

@@ -27,7 +27,7 @@ const decision = (request: Action) => ({ kind: 'recall', command: { kind: 'lesso
 async function setup(project: (card: Card, request: Action) => Card = value => value) {
   const { service, run, plan } = await reviewOrders();
   const request = run('first');
-  configure(service, request, plan, [], { operations: ['lesson'] });
+  configure(service, request, plan, [], { operations: ['lesson', 'search'] });
   const admission = await admit(service, request);
   assert.equal(admission.kind, 'created');
   const settings = service.settings.bind(service);
@@ -66,7 +66,8 @@ test('strict opt-in and frame limits', async () => {
   assert.equal(disabled.lesson, undefined);
   service.acknowledgeDelivery(admission.handle);
   enable();
-  const visible = broker.current();
+  const visible = broker.apply({ kind: 'search', query: 'lesson' });
+  service.acknowledgeDelivery(admission.handle);
   const max = admission.snapshot.start.limits.messageBytes;
   const propose = actions[1]! as Extract<Action, { action: 'propose' }>;
   const overflow = { ...propose, guidance: 'é'.repeat(1024) + 'a' };
@@ -151,4 +152,43 @@ test('Reconsideration leaves impact inspection available and refreshes revoked c
   project({ ...card, actions: [], bindings: [], references: [] });
   assert.equal(broker.current().operations.includes('lesson'), false);
   assert.throws(() => broker.apply(decision(actions[4]!).command));
+});
+
+test('Minimum page shortfall fits after dropping lesson controls', async () => {
+  const { broker, service, admission, calls, enable } = await setup();
+  const { handle, snapshot: { start } } = admission;
+  enable();
+  broker.begin();
+  service.acknowledgeDelivery(handle);
+  broker.measure(packet => ({ bytes: 1000,
+    messageBytes: packet.lesson && (packet.shortfall || packet.lesson.impact) ? start.limits.messageBytes + 1 : 1000 }));
+  const result = broker.apply(decision(actions[4]!).command);
+  assert.equal(result.shortfall?.missing, 'messageBytes');
+  assert.equal(result.lesson, undefined);
+  assert.equal(calls.length, 0);
+  broker.check('disclose');
+});
+
+test('Other recall replies and prompt refresh cannot deliver withheld lesson content', async () => {
+  const { broker, service, admission, enable, project } = await setup(card =>
+    ({ ...card, receipt: { kind: 'committed', id: 'receipt-1' } }));
+  const { handle, snapshot: { start } } = admission;
+  enable();
+  broker.begin();
+  service.acknowledgeDelivery(handle);
+  broker.measure(packet => ({ bytes: 1000,
+    messageBytes: packet.lesson?.receipt || (packet.shortfall && packet.lesson) ? start.limits.messageBytes + 1 : 1000 }));
+  const proposal = decision(actions[1]!).command;
+  assert.equal(broker.apply(proposal).lesson, undefined);
+  broker.measure(() => ({ bytes: 1000, messageBytes: 0 }));
+  const fresh = { id: 'new-reference', ref: { ...card.references[0]!.ref, name: 'another-version' } };
+  project({ ...card, references: [...card.references, fresh] });
+  const controls = broker.current();
+  assert.equal(controls.operations.includes('lesson'), true);
+  assert.deepEqual(controls.lesson?.references, card.references);
+  project({ ...card, references: [...card.references, fresh], receipt: { kind: 'committed', id: 'receipt-1' } });
+  const unrelated = broker.apply({ kind: 'search', query: 'lesson' });
+  assert.equal(unrelated.lesson?.receipt, undefined);
+  service.acknowledgeDelivery(handle);
+  assert.deepEqual(broker.apply(proposal).lesson?.receipt, { kind: 'committed', id: 'receipt-1' });
 });
