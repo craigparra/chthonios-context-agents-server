@@ -170,3 +170,11 @@ Only an authority empowered to impose the obligation can make compliance mandato
 | Withdrawal | Initiate review and seek a replacement. |
 
 For example, an auditor starts under revision 3. Revision 4 introduces an additional check that requires explicit approval under the certification policy. Publishing revision 4 alone leaves that check unapproved. Before certification, apply the [rules for work in progress](2026-12-16-bounded-retrieval.md#when-knowledge-changes) to establish which requirements now apply and whether reliance on revision 3 remains authorised. Preserve the exact adoption and lesson revision behind each earlier decision.
+
+## Obligations and alternative methods
+
+**Agreed.** Suspending reliance on a lesson leaves the underlying obligation in force. The governing policy determines whether an alternative method is already authorised, requires independent assessment or needs an explicit exception. If the policy also mandates a particular procedure, any departure must satisfy its exception rules.
+
+For example, an auditor must establish dependency integrity before certification. A challenge shows that matching namespaces alone cannot establish it. The auditor can propose tracing the dependency through its authoritative contract. Check the authority to use that method and [assess whether the evidence satisfies the original requirement](../../commitments-and-custody.md#what-each-domain-answers). Permission to try the method alone cannot establish dependency integrity.
+
+If no acceptable method establishes integrity, keep the obligation outstanding and block certification. Unrelated work can continue under its own [decision rules](2026-12-16-bounded-retrieval.md#decision-boundaries).
