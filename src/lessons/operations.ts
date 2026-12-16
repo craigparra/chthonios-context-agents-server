@@ -1,0 +1,82 @@
+import { isDeepStrictEqual } from 'node:util';
+import { validText } from '../execution/terms.ts';
+import type { Access, Pin } from '../memory/policy.ts';
+import { sameBasis, type Basis } from '../retrieval/basis.ts';
+
+export type Operation<T> = Readonly<{
+  id: string;
+  owner: string;
+  target: Readonly<Pin>;
+  basis: Basis;
+  payload: T;
+}>;
+
+export type Entry<T = unknown> = Readonly<{
+  tag: string;
+  pin: Readonly<Pin>;
+  graph: Readonly<Pin>;
+  issuer: string;
+  authority: Readonly<Pin>;
+  effectiveAt: number;
+  recordedAt: number;
+  payload: T;
+}>;
+
+export type Receipt = Readonly<{ effect: Readonly<Pin>; id: string }>;
+export type Result =
+  | Readonly<{ kind: 'committed'; receipt: Receipt }>
+  | Readonly<{ kind: 'denied' }>
+  | Readonly<{ kind: 'pending' }>
+  | Readonly<{ kind: 'stale' }>
+  | Readonly<{ kind: 'conflict' }>;
+
+export type Committed = Readonly<{ operation: Operation<unknown>; receipt: Receipt }>;
+
+export interface Transaction {
+  authorised(access: Access, op: Operation<unknown>, receipt?: Receipt): boolean;
+  prior(key: string): Committed | undefined;
+  snapshot(target: Pin): Basis | undefined;
+  read(pin: Pin): Entry | undefined;
+  // The first entry is the effect named by the receipt. Publish the batch,
+  // indexes and operation together, or return without changing any of them.
+  append(key: string, op: Operation<unknown>, entries: readonly Entry[]): Result;
+}
+
+// Trusted service interface. The authority checks and conditional append
+// execute synchronously in one transaction. Reads return detached snapshots.
+export interface Store {
+  atomic<T>(run: (transaction: Transaction) => T): T;
+}
+
+export function commit<T>(
+  store: Store, access: Access, op: Operation<T>, prepare: () => readonly Entry[] | undefined,
+): Result {
+  const operation = structuredClone(op);
+  const caller = structuredClone(access);
+  const { id, owner, target, basis } = operation;
+  if (!validText(id) || !validText(owner) || target.context !== caller.context ||
+      basis.context !== caller.context) return { kind: 'denied' };
+  const key = JSON.stringify([caller.context, owner, id]);
+  return store.atomic(tx => {
+    if (!tx.authorised(caller, operation)) return { kind: 'denied' };
+    const prior = tx.prior(key);
+    if (prior) {
+      if (!tx.authorised(caller, prior.operation, prior.receipt)) return { kind: 'denied' };
+      return isDeepStrictEqual(operation, prior.operation)
+        ? { kind: 'committed', receipt: structuredClone(prior.receipt) }
+        : { kind: 'conflict' };
+    }
+
+    const current = tx.snapshot(target);
+    if (!current) return { kind: 'pending' };
+    if (!sameBasis(basis, current)) return { kind: 'stale' };
+
+    const entries = prepare();
+    if (!tx.authorised(caller, operation)) return { kind: 'denied' };
+    const latest = tx.snapshot(target);
+    if (!latest) return { kind: 'pending' };
+    if (!sameBasis(basis, latest)) return { kind: 'stale' };
+    if (!entries?.length) return { kind: 'pending' };
+    return tx.append(key, operation, entries);
+  });
+}
