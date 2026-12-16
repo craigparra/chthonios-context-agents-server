@@ -1,6 +1,6 @@
 # Phase 3.3d — Class memory and shared lessons
 
-17 December 2026 · Proposed design for review · [Working decisions](../notes/2026-12-17-class-memory.md) · [Roadmap](../../architecture.md#memory-and-continuity) · [Bounded retrieval](2026-12-16-bounded-retrieval-design.md)
+17 December 2026 · Approved design · [Implementation plan](../plans/2026-12-17-class-memory.md) · [Vocabulary handoff](../notes/2026-12-17-lesson-vocabulary.md) · [Working decisions](../notes/2026-12-17-class-memory.md) · [Roadmap](../../architecture.md#memory-and-continuity) · [Bounded retrieval](2026-12-16-bounded-retrieval-design.md)
 
 **How can a new analyst learn from retired colleagues and correct their technique when it fails?** Orders analysts have found indirect Ledger readers by following aliases. A Billing analyst encounters the same alias in two namespaces. We need to explain why the analyst was allowed to use the technique, what changed, which work needs review and how the original duty can still be fulfilled.
 
