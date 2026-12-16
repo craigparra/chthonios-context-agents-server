@@ -190,10 +190,9 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
   }
 
   function render(a: Audit, base: Packet): Packet {
-    if (base.changes) {
-      const current = api.informationalChanges(handle);
-      if (!base.changes.every(c => current.some(r => r.requirement === c.requirement && r.revision === c.revision))) denied();
-    }
+    const current = base.changes ? api.informationalChanges(handle) : [];
+    const changes = base.changes?.filter(c =>
+      current.some(r => r.requirement === c.requirement && r.revision === c.revision));
     const offers = a.brief.complete && a.now < a.plan.expires && a.plan.operations.includes('open')
       ? base.offers.filter(o => api.validOffer(handle, o, a.plan)) : [];
     const notes = state.notes.map(n => {
@@ -204,11 +203,11 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       ({ ref, level, content, qualified, digest }));
     const operations = a.plan.operations.filter(kind => (a.brief.complete || !optional(kind)) &&
       (kind !== 'research' || a.attention.response !== 'reconsider'));
-    const { shortfall: previous, ...rest } = base;
+    const { shortfall: previous, changes: _changes, ...rest } = base;
     const shortfall = !a.brief.complete ? shortage(a, 'mandatory', 1)
       : previous?.missing === 'mandatory' ? undefined : previous;
     return { ...rest, ...a.attention, brief: a.brief, operations, offers, active, notes,
-      ...(shortfall && { shortfall }),
+      ...(shortfall && { shortfall }), ...(changes?.length && { changes }),
       reports: [...reports.values()].filter(report => base.reports.some(r => same(r.finding, report.finding))),
       receipts: api.receiptsFor(handle) };
   }
@@ -262,7 +261,10 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       authority, basis, purpose, seed, remaining: { ...profile.limits, hits: profile.limits.fanout } }, sources);
     const offers: Offer[] = [];
     const routes = result.routes.map(({ route, state }) => ({ route, state }));
-    const changes = typeof seed === 'string' ? api.informationalChanges(handle).slice(0, profile.limits.fanout) : [];
+    // An exact requirement ID selects a change beyond the bounded overview.
+    const available = typeof seed === 'string' ? api.informationalChanges(handle) : [];
+    const targeted = available.find(c => c.requirement === seed);
+    const changes = (targeted ? [targeted] : available).slice(0, profile.limits.fanout);
     const next = { ...base, routes, offers, ...(changes.length && { changes }) };
     const measured = size(structuredClone(next));
     if (measured.messageBytes > a.limits.messageBytes || !fits(a.left,
@@ -416,9 +418,12 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     // A reply can carry a decision from an interrupted generation. Enforce
     // current policy above, but only require a matching account when sending
     // the packet itself. A remedial command acquires the revised account.
-    const attention = effect === 'model' || effect === 'disclose' ? a.attention : { account: packet.account,
+    const sending = effect === 'model' || effect === 'disclose';
+    const attention = sending ? a.attention : { account: packet.account,
       notifications: packet.notifications, response: packet.response, outstanding: packet.outstanding };
-    if (!isDeepStrictEqual(packet, render({ ...a, attention }, packet))) denied();
+    const { changes: _changes, ...withoutChanges } = packet;
+    const checked = sending ? packet : withoutChanges;
+    if (!isDeepStrictEqual(checked, render({ ...a, attention }, checked))) denied();
     if (effect === 'substantive' || effect === 'finish') {
       ready(a);
       if (!a.brief.complete) denied();

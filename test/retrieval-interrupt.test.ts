@@ -43,10 +43,10 @@ async function fixture() {
     handle = owner;
     return signal(owner);
   };
-  function change(response: ResponsePolicy, reply: object = answer, revision = '1') {
+  function change(response: ResponsePolicy, reply: object = answer, revision = '1', id: string = req.id) {
     return () => {
-      service.seedRequirement({ ...req, revision });
-      service.change(handle, [{ response, basis, requirement: req.id, revision }]);
+      service.seedRequirement({ ...req, id, revision });
+      service.change(handle, [{ response, basis, requirement: id, revision }]);
       return reply;
     };
   }
@@ -93,6 +93,27 @@ test('Inform is discoverable by explicit search without notifying the next worke
   assert.deepEqual(f.prompts[2]!.changes, [{ requirement: 'inspect', revision: '1' }]);
 });
 
+test('A final notification waits for the next supervised turn across attempts', async () => {
+  const f = await fixture();
+  assert.equal((await f.start('first', [f.change('notify')])).status, 'succeeded');
+  assert.equal((await f.start('second', [search, f.answer])).status, 'succeeded');
+  assert.equal((await f.start('third', [f.answer])).status, 'succeeded');
+  assert.deepEqual(f.prompts.map(p => p.notifications), [[], ['inspect'], [], []]);
+});
+
+test('A targeted search can recall a change beyond the first fanout', async () => {
+  const f = await fixture();
+  const fanout = orders().bindings[0]!.limits.fanout;
+  const issue = Array.from({ length: fanout + 1 }, (_, i) => f.change('inform', search, '1', 'issue-' + i));
+  const requirement = 'issue-' + fanout;
+  const first = () => { for (const apply of issue) apply(); return search; };
+  const result = await f.start('first', [first, recall({ kind: 'search', query: requirement }), f.answer]);
+  assert.equal(result.status, 'succeeded');
+  assert.equal(f.prompts[1]!.changes!.length, fanout);
+  assert.ok(!f.prompts[1]!.changes!.some(c => c.requirement === requirement));
+  assert.deepEqual(f.prompts[2]!.changes, [{ requirement, revision: '1' }]);
+});
+
 test('A notice reaches the next turn and examination can unblock the same worker', async () => {
   const f = await fixture();
   const finding = await f.start('first', [f.change('notify', search), f.change('reconsider', search), f.proof, f.answer]);
@@ -113,6 +134,17 @@ test('A revised requirement can be examined after a change during generation', a
   assert.equal(finding.status, 'succeeded');
   assert.notDeepEqual(f.prompts[0]!.account, f.prompts[1]!.account);
   assert.deepEqual(f.prompts[2]!.assessments, [{ satisfied: true }]);
+});
+
+test('A superseded inform result does not prevent remedial search or proof', async () => {
+  const f = await fixture();
+  const proof = recall({ kind: 'proof', items: [{ ...f.proof.command.items[0], revision: '2' }] });
+  const finding = await f.start('first', [f.change('inform', search), f.change('reconsider', search, '2'), proof, f.answer]);
+  assert.deepEqual(f.prompts[1]!.changes, [{ requirement: 'inspect', revision: '1' }]);
+  assert.equal(finding.status, 'succeeded');
+  assert.equal(f.prompts[2]!.response, 'reconsider');
+  assert.equal(f.prompts[2]!.changes, undefined);
+  assert.deepEqual(f.prompts[3]!.assessments, [{ satisfied: true }]);
 });
 
 test('Reconsideration stops a substantive request from the interrupted generation', async () => {
