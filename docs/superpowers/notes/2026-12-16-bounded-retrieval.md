@@ -74,4 +74,16 @@ For example, a dependency scope might track the subject, predicate and object of
 
 **A change can arrive as a separate resource.** The [Ledger example](../../../../chthonios-context/memory/examples/README.md) gives a claim its own status Statement. In a refutation the claim is the object of a new Statement. The claim can stay byte-for-byte unchanged. Sensitivity on the claim alone cannot detect either case. The service must also cover the relevant relationships. Membership confers no authority to disclose a protected claim or link.
 
-**Open design question.** How should a policy cover new relationships to a changing collection of claims while keeping the IAC mechanism independent of RDF?
+## Composing scopes
+
+**Agreed.** A scope can select members directly, follow an indexed resource reference to a member of another scope, or combine named scopes by union, intersection and exclusion. Require acyclic dependencies and bounded evaluation. The server maintains the dependency indexes and propagates affected membership and revision changes in the transaction that commits the mutation.
+
+| Example scope | Membership rule |
+| --- | --- |
+| `ledger-dependencies` | Select the Statements describing Ledger dependencies. |
+| `ledger-refutations` | Select Statements with predicate `eval:refutes` whose object belongs to `ledger-dependencies`. |
+| `ledger-statuses` | Select Statements with predicate `context:status` whose subject belongs to `ledger-dependencies`. |
+
+If an existing claim enters the dependency scope, an earlier refutation of that claim can enter the refutation scope in the same transaction. The refutation itself need not be edited. The reference fields and predicate values come from the scope definition. IAC applies the same membership operations to any qualified resource reference.
+
+**Open governance question.** In the [private challenge example](../../../../chthonios-context/memory/examples/README.md#3-private-responseyaml), the supervisor challenges a prediction in a restricted graph. The Ledger reader’s view remains unchanged. The [retrieval tests](../../../test/memory-read.test.ts) protect restricted links. A visible change in a shared revision or a distinctive rejection reason could also reveal private activity. Under what authority can the challenge affect approval?
