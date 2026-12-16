@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { contribute, origins, propose, recoverContributions } from '../src/lessons/contributions.ts';
+import { contributionScenario } from './lesson-fixture.ts';
+
+test('three reports, two origins', () => {
+  const { first, copy, second, untraced, submissions, store } = contributionScenario();
+  for (const { access, op } of submissions) assert.equal(contribute(store, access, op).kind, 'committed');
+  assert.equal(origins([first, copy, second]).independent.length, 2);
+  assert.deepEqual(origins([untraced]).unknown, [untraced.pin]);
+});
+
+test('missed policy trigger', () => {
+  const { store, policy, notification } = contributionScenario();
+  store.enqueueContribution(notification);
+  assert.deepEqual([recoverContributions(store, policy, 1), recoverContributions(store, policy, 1)], [1, 0]);
+});
+
+test('candidate has no authority', () => {
+  const { submissions, store, curator } = contributionScenario();
+  for (const { access, op } of submissions) contribute(store, access, op);
+  const candidate = propose(store, curator.access, curator.op);
+  assert.equal(candidate.kind, 'committed');
+  assert.equal(store.activeAdoptions().length, 0);
+});
+
+test('a retired appointment cannot submit or recover an earlier acknowledgement', () => {
+  const { submissions: [submission], store } = contributionScenario();
+  assert.ok(submission);
+  const { access, op } = submission;
+  const accepted = contribute(store, access, op);
+  assert.equal(accepted.kind, 'committed');
+  assert.deepEqual(contribute(store, access, op), accepted);
+  store.retire(access, op.target);
+  assert.equal(contribute(store, access, op).kind, 'denied');
+  assert.equal(contribute(store, access, { ...op, id: 'retired-request' }).kind, 'denied');
+  assert.equal(store.effectCount(), 1);
+});
+
+test('delivery, graph, mandate and custody are checked before storing the observation', () => {
+  const { submissions: [submission], store, second, first } = contributionScenario();
+  assert.ok(submission);
+  const { access, admission, op } = submission;
+  assert.notEqual(admission.kind, 'curator');
+  if (admission.kind === 'curator') assert.fail();
+  for (const assertion of [{ ...first.assertion, pin: second.assertion.pin }, {
+    ...first.assertion, graph: second.assertion.graph,
+  }]) {
+    assert.equal(contribute(store, access, { ...op, payload: { ...first, assertion } }).kind, 'denied');
+  }
+  assert.equal(contribute(store, access, { ...op, payload: { ...first, authority: second.pin } }).kind, 'denied');
+  store.admit(access, op.target, { ...admission, custodyEligible: false });
+  assert.equal(contribute(store, access, op).kind, 'denied');
+  assert.equal(store.effectCount(), 0);
+});
+
+test('reported origins cannot overwrite service provenance', () => {
+  const { store, submissions, first, copy, second, untraced } = contributionScenario();
+  const [primary, derivative, corroborating, unknown] = submissions;
+  assert.ok(primary && derivative && corroborating && unknown);
+  const forged = { ...copy, assertion: { ...copy.assertion, origins: second.assertion.origins } };
+  const forgedUnknown = { ...untraced, assertion: { ...untraced.assertion, origins: first.assertion.origins } };
+  for (const { access, op } of [primary, { ...derivative, op: { ...derivative.op, payload: forged } }, corroborating,
+    { ...unknown, op: { ...unknown.op, payload: forgedUnknown } }]) {
+    assert.equal(contribute(store, access, op).kind, 'committed');
+  }
+  assert.deepEqual(store.read(copy.pin)?.payload, copy);
+  assert.deepEqual(store.read(untraced.pin)?.payload, untraced);
+});
+
+test('duplicate policy notifications and a failed append create one effect', () => {
+  const { store, policy, notification } = contributionScenario();
+  store.enqueueContribution(notification);
+  store.enqueueContribution({ ...notification, op: { ...notification.op, id: 'same-event-again' } });
+  assert.equal(contribute(store, notification.access, notification.op).kind, 'denied');
+  store.failNextAppend();
+  assert.equal(recoverContributions(store, policy, 1), 0);
+  assert.equal(store.effectCount(), 0);
+  assert.equal(recoverContributions(store, { ...policy, revision: 'new-policy' }, 1), 0);
+  assert.equal(recoverContributions(store, policy, 1), 1);
+  store.enqueueContribution(notification);
+  assert.equal(recoverContributions(store, policy, 1), 0);
+  assert.equal(store.effectCount(), 1);
+});
+
+test('additional evidence links leave the guidance revision intact', () => {
+  const { store, curator, curate, l2, copy } = contributionScenario();
+  const { access, op } = curator;
+  assert.equal(propose(store, access, op).kind, 'committed');
+  const updated = { ...op.payload, supports: [copy.assertion.pin] };
+  const omittedDelivery = { ...updated, supports: [{ ...copy.assertion.pin, identity: 'recreated' }] };
+  assert.equal(propose(store, access, { ...op, id: 'invisible', payload: omittedDelivery }).kind, 'pending');
+  assert.equal(propose(store, access, { ...op, id: 'edit-in-place', payload: {
+    ...updated, guidance: l2.guidance,
+  } }).kind, 'pending');
+  const added = propose(store, access, { ...op, id: 'more-support', payload: updated });
+  assert.ok(added.kind === 'committed');
+  assert.deepEqual(store.read(added.receipt.effect)?.payload, { lesson: op.target, evidence: copy.assertion.pin });
+  assert.deepEqual(store.read(op.target)?.payload, op.payload);
+
+  const successor = curate(l2);
+  assert.equal(propose(store, successor.access, successor.op).kind, 'committed');
+  assert.equal(store.activeAdoptions().length, 0);
+});

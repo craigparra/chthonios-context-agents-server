@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { validText } from '../execution/terms.ts';
 import type { Access, Pin } from '../memory/policy.ts';
 import { sameBasis, type Basis } from '../retrieval/basis.ts';
+import type { ContributionWork, LessonAdmission } from './contributions.ts';
 
 export type Operation<T> = Readonly<{
   id: string;
@@ -37,6 +38,9 @@ export interface Transaction {
   prior(key: string): Committed | undefined;
   snapshot(target: Pin): Basis | undefined;
   read(pin: Pin): Entry | undefined;
+  lessonAdmission?(access: Access, target: Pin): LessonAdmission | undefined;
+  pendingContributions?(policy: Pin, limit: number): readonly ContributionWork[];
+  currentLesson?(target: Pin): Entry | undefined;
   // The first entry is the effect named by the receipt. Publish the batch,
   // indexes and operation together, or return without changing any of them.
   append(key: string, op: Operation<unknown>, entries: readonly Entry[]): Result;
@@ -49,7 +53,9 @@ export interface Store {
 }
 
 export function commit<T>(
-  store: Store, access: Access, op: Operation<T>, prepare: () => readonly Entry[] | undefined,
+  store: Store, access: Access, op: Operation<T>,
+  prepare: (tx: Transaction, operation: Operation<T>) => readonly Entry[] | undefined,
+  permit?: (tx: Transaction, access: Access, operation: Operation<T>) => boolean,
 ): Result {
   const operation = structuredClone(op);
   const caller = structuredClone(access);
@@ -58,7 +64,8 @@ export function commit<T>(
       basis.context !== caller.context) return { kind: 'denied' };
   const key = JSON.stringify([caller.context, owner, id]);
   return store.atomic(tx => {
-    if (!tx.authorised(caller, operation)) return { kind: 'denied' };
+    const permitted = () => tx.authorised(caller, operation) && (permit?.(tx, caller, operation) ?? true);
+    if (!permitted()) return { kind: 'denied' };
     const prior = tx.prior(key);
     if (prior) {
       if (!tx.authorised(caller, prior.operation, prior.receipt)) return { kind: 'denied' };
@@ -71,8 +78,8 @@ export function commit<T>(
     if (!current) return { kind: 'pending' };
     if (!sameBasis(basis, current)) return { kind: 'stale' };
 
-    const entries = prepare();
-    if (!tx.authorised(caller, operation)) return { kind: 'denied' };
+    const entries = prepare(tx, operation);
+    if (!permitted()) return { kind: 'denied' };
     const latest = tx.snapshot(target);
     if (!latest) return { kind: 'pending' };
     if (!sameBasis(basis, latest)) return { kind: 'stale' };

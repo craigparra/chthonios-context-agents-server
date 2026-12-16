@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import type { Committed, Entry, Operation, Result, Store, Transaction } from '../src/lessons/operations.ts';
+import { contributionBinding, type ContributionWork, type LessonAdmission } from '../src/lessons/contributions.ts';
 
 function grantKey({ context, programme, actor, recipient, purpose }: Access, owner: string, target: Pin) {
   return JSON.stringify([context, programme, actor, recipient, purpose, owner, pinKey(target)]);
@@ -14,6 +15,10 @@ export class LessonStore implements Store {
   #operations = new Map<string, Committed>();
   #grants = new Set<string>();
   #effectGrants = new Set<string>();
+  #admissions = new Map<string, LessonAdmission>();
+  #heads = new Map<string, Entry>();
+  #pending = new Map<string, Map<string, ContributionWork>>();
+  #completed = new Set<string>();
   #inTransaction = false;
   #failAppend = false;
 
@@ -35,6 +40,27 @@ export class LessonStore implements Store {
 
   revokeEffect(access: Access, owner: string, effect: Pin): void {
     this.#effectGrants.delete(grantKey(access, owner, effect));
+  }
+
+  admit(access: Access, target: Pin, admission: LessonAdmission): void {
+    this.#admissions.set(grantKey(access, '', target), structuredClone(admission));
+  }
+
+  retire(access: Access, target: Pin): void {
+    this.#admissions.delete(grantKey(access, '', target));
+  }
+
+  seed(entry: Entry): void {
+    this.#entries.set(pinKey(entry.pin), structuredClone(entry));
+  }
+
+  enqueueContribution(work: ContributionWork): void {
+    const policy = pinKey(work.policy);
+    const binding = contributionBinding(work.policy, work.occurrence);
+    if (this.#completed.has(binding)) return;
+    const queue = this.#pending.get(policy) ?? new Map<string, ContributionWork>();
+    if (!queue.has(binding)) queue.set(binding, structuredClone(work));
+    this.#pending.set(policy, queue);
   }
 
   read(pin: Pin): Entry | undefined {
@@ -64,6 +90,16 @@ export class LessonStore implements Store {
         prior: key => structuredClone(this.#operations.get(key)),
         snapshot: target => structuredClone(this.#bases.get(pinKey(target))),
         read: pin => this.read(pin),
+        lessonAdmission: (access, target) => structuredClone(this.#admissions.get(grantKey(access, '', target))),
+        currentLesson: pin => structuredClone(this.#heads.get(pinKey({ ...pin, revision: 'head' }))),
+        pendingContributions: (policy, limit) => {
+          const pending: ContributionWork[] = [];
+          for (const work of this.#pending.get(pinKey(policy))?.values() ?? []) {
+            if (pending.length === limit) break;
+            pending.push(work);
+          }
+          return structuredClone(pending);
+        },
         append: (key, operation, entries) => this.#append(key, operation, entries),
       });
     } finally {
@@ -95,6 +131,11 @@ export class LessonStore implements Store {
     for (const [id, entry] of batch) {
       this.#entries.set(id, entry);
       if (entry.tag === 'adoption') this.#adoptions.set(id, entry.pin);
+      if (entry.tag === 'lesson') this.#heads.set(pinKey({ ...entry.pin, revision: 'head' }), entry);
+    }
+    const pending = this.#pending.get(pinKey(first.authority));
+    if (first.tag === 'contribution' && pending?.delete(operation.id)) {
+      this.#completed.add(operation.id);
     }
     this.#operations.set(key, saved);
     return result;

@@ -7,6 +7,8 @@ export type Origin = Readonly<{
   sources: readonly Readonly<Pin>[];
   // Intermediary records through which the assertion learned of these sources.
   via?: readonly Readonly<Pin>[];
+  // Preserve an unresolved trace without counting it as independent evidence.
+  verified?: false;
 }>;
 
 export type Assertion = Readonly<{
