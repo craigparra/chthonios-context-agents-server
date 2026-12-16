@@ -86,7 +86,7 @@ export interface Retrieval extends ResearchStore,
 }
 
 export type Effect = 'commence' | 'reply' | 'disclose' | 'model' | 'substantive' | 'finish';
-type Measure = (packet: Packet) => { bytes: number; messageBytes: number };
+type Measure = (packet: Packet, frame?: 'lesson-reply') => { bytes: number; messageBytes: number };
 export interface Session {
   begin(): Packet;
   apply(command: Command): Packet;
@@ -172,8 +172,9 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     return result;
   }
 
-  function room(a: Audit, candidate: Packet, cost: Capacity, reserve: Capacity, record = true) {
-    const { bytes, messageBytes } = size(structuredClone(candidate));
+  function room(a: Audit, candidate: Packet, cost: Capacity, reserve: Capacity, record = true,
+    frame?: 'lesson-reply') {
+    const { bytes, messageBytes } = size(structuredClone(candidate), frame);
     if (!Number.isSafeInteger(bytes) || bytes < 0) denied();
     if (!Number.isSafeInteger(messageBytes) || messageBytes < 0 || messageBytes > a.limits.messageBytes) {
       return shortage(a, 'messageBytes', messageBytes - a.limits.messageBytes, record);
@@ -386,7 +387,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     if (!candidate.operations.includes('lesson')) return candidate;
     const { lesson: _lesson, ...rest } = candidate;
     const shortfall = { requirement: a.requirement, missing: 'messageBytes' as const, increase: Number.MAX_SAFE_INTEGER };
-    if (!room(a, { ...rest, shortfall }, zero, zero, false)) return candidate;
+    if (!room(a, { ...rest, shortfall }, zero, zero, false, 'lesson-reply')) return candidate;
     return { ...rest, operations: rest.operations.filter(operation => operation !== 'lesson') };
   }
 
@@ -402,11 +403,12 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     return { ...rest, operations, shortfall };
   }
 
-  function visible(a: Audit, base: Packet, sending = true) {
+  function visible(a: Audit, base: Packet, sending = true, preview = true) {
     const refreshed = render(a, base, sending);
     if (!sending) return base.shortfall && !base.lesson && base.operations.includes('lesson') && a.lessons
       ? { ...refreshed, operations: base.operations } : refreshed;
-    const candidate = reserveShortfall(a, releaseLesson(refreshed, false, false));
+    const scoped = releaseLesson(refreshed, false, false);
+    const candidate = preview ? reserveShortfall(a, scoped) : scoped;
     return candidate.lesson && candidate.shortfall && room(a, candidate, zero, zero, false)
       ? fitLesson(a, candidate, candidate.shortfall, zero, zero) : candidate;
   }
@@ -443,7 +445,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       }));
       a = authority();
     }
-    const { gap: _gap, shortfall: _shortfall, changes: _changes, ...previous } = visible(a, packet);
+    const { gap: _gap, shortfall: _shortfall, changes: _changes, ...previous } = visible(a, packet, true, command.kind !== 'lesson');
     const base = { ...previous, assessments: [] };
     const { kind } = command;
     if (!base.operations.includes(kind) || (kind === 'proof' && (!command.items.length || command.items.length > 8))) denied();
@@ -519,7 +521,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
           return { next, report };
         }
         case 'lesson': {
-          lessonRequest(audit, command, visible(audit, base), released);
+          lessonRequest(audit, command, visible(audit, base, true, false), released);
           api.check(handle);
           if (signal.aborted || (command.request.action !== 'impact' && boundary('substantive'))) denied();
           const result = lessonCard.safeParse(api.lesson?.(handle, command.request));
@@ -573,7 +575,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       notifications: packet.notifications, response: packet.response, outstanding: packet.outstanding };
     const { changes: _changes, ...withoutChanges } = packet;
     const checked = sending ? packet : withoutChanges;
-    const candidate = visible({ ...a, attention }, checked, sending);
+    const candidate = visible({ ...a, attention }, checked, sending, effect !== 'disclose' || !checked.shortfall);
     // A shortfall-only frame may retain lesson as an operation for the next
     // turn. Validate its authorised controls without requiring them in the frame.
     if (checked.shortfall && !checked.lesson && candidate.lesson && checked.operations.includes('lesson')) {

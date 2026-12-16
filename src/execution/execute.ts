@@ -298,13 +298,16 @@ async function execute(
     remember = projection.remember === true;
     const initial = { projection, messageBytes, fixedModel: policy.trial?.model };
     if (broker) {
-      broker.measure(packet => {
+      broker.measure((packet, frameKind) => {
         const context = project(packet);
-        if (seq && !sendingPacket) return { bytes: context.bytes, messageBytes: 0 };
-        const body = seq === 0 ? { kind: 'init', initial: { ...initial, projection: context.projection } }
+        if (seq && !sendingPacket && !frameKind) return { bytes: context.bytes, messageBytes: 0 };
+        const body = seq === 0 && !frameKind ? { kind: 'init', initial: { ...initial, projection: context.projection } }
           : { kind: 'recall', packet };
+        // Reserve the reply sequence for a lesson offered in init or a model
+        // turn. An actual recall dispatch already knows its reply sequence.
+        const replySeq = frameKind && !sendingPacket ? seq + (seq === 0 ? 2 : 1) : seq;
         // The supervisor's randomUUID channel is always 36 ASCII bytes.
-        const frame = JSON.stringify({ channel: '0'.repeat(36), seq, body });
+        const frame = JSON.stringify({ channel: '0'.repeat(36), seq: replySeq, body });
         return { bytes: context.bytes, messageBytes: Buffer.byteLength(frame) };
       });
       broker.begin();

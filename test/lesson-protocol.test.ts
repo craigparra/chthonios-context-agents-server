@@ -192,3 +192,35 @@ test('Other recall replies and prompt refresh cannot deliver withheld lesson con
   service.acknowledgeDelivery(handle);
   assert.deepEqual(broker.apply(proposal).lesson?.receipt, { kind: 'committed', id: 'receipt-1' });
 });
+
+test('Model projection reserves the next recall IPC frame', async () => {
+  const { broker, service, admission, enable, calls } = await setup();
+  const { handle, snapshot: { start } } = admission;
+  enable();
+  broker.begin();
+  service.acknowledgeDelivery(handle);
+  let sendingRecall = false;
+  const measured: string[] = [];
+  broker.measure((packet, frame?: 'lesson-reply') => {
+    if (frame) measured.push(frame);
+    return { bytes: 1000, messageBytes: (sendingRecall || frame === 'lesson-reply') && packet.shortfall
+      ? start.limits.messageBytes + 1 : 0 };
+  });
+  assert.equal(broker.current().operations.includes('lesson'), false);
+  assert.deepEqual(measured, ['lesson-reply']);
+
+  measured.length = 0;
+  broker.measure((packet, frame?: 'lesson-reply') => {
+    if (frame) measured.push(frame);
+    // The actual shortfall fits. Only the page and the pessimistic preview
+    // using the maximum deficit would overflow once the recall arrives.
+    const overflow = sendingRecall && (!!packet.lesson?.impact || !!frame && !!packet.shortfall);
+    return { bytes: 1000, messageBytes: overflow ? start.limits.messageBytes + 1 : 0 };
+  });
+  assert.equal(broker.current().operations.includes('lesson'), true);
+  assert.deepEqual(measured, ['lesson-reply']);
+  sendingRecall = true;
+  assert.equal(broker.apply(decision(actions[4]!).command).shortfall?.missing, 'messageBytes');
+  broker.check('disclose');
+  assert.equal(calls.length, 0);
+});
