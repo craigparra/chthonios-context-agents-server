@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { admit } from '../src/execution/admission.ts';
+import { contextOps } from '../src/execution/context.ts';
+import { lessonAppointments } from './lesson-appointments.ts';
+import { session } from '../src/retrieval/session.ts';
+import type { Run } from '../src/execution/admission.ts';
+import type { LessonService } from './lesson-service.ts';
+
+test('no active analysts between Orders and Billing', async () => {
+  const w = await lessonAppointments();
+  const firstTwo = [];
+  for (const name of ['first', 'second'] as const) {
+    const agent = await w.appoint(name);
+    firstTwo.push(await w.retire(agent));
+  }
+  assert.deepEqual(firstTwo.map(a => a.state), ['archived','archived']);
+  const analysts = [...firstTwo, await w.appoint('billing')];
+  assert.equal(new Set(analysts.map(a => a.classGraph)).size, 1);
+  assert.equal(new Set(analysts.map(a => a.graph)).size, 3);
+});
+
+test('one standing slot', async () => {
+  const w = await lessonAppointments();
+  const curator = await w.appoint('curator');
+  const resumed = await w.appoint('curator');
+  assert.equal(resumed.id, curator.id);
+});
+
+async function offered() {
+  const w = await lessonAppointments();
+  const agent = await w.appoint('first');
+  const { service, data } = w;
+  const { run, access } = w.prepare(agent, 'first', { task: 'Investigate alias.',
+    materials: [{ pin: data.mapping7, text: 'Ledger reads orderNumber.' },
+      { pin: data.first.pin, text: 'Mapping 7 shows an indirect reader.' }],
+    commands: [{ action: 'contribute', references: [data.first.pin], target: w.first }] });
+  const admission = await admit(service, run);
+  assert.equal(admission.kind, 'created');
+  const { handle } = admission;
+  const signal = new AbortController().signal;
+  await contextOps(service, signal).assemble(handle);
+  const broker = session(service, handle, signal);
+  const initial = broker.begin();
+  assert.ok(initial.lesson);
+  const request = { ...initial.lesson.bindings[0]!, action: 'contribute' as const,
+    references: initial.lesson.references.map(r => r.id), observation: 'Indirect reader', outcome: 'Confirmed' };
+  return { w, service, handle, access, broker, request };
+}
+
+test('revoked after offer and same-name recreation both prevent contribution', async () => {
+  const { service, handle, access, broker, request, w } = await offered();
+  service.acknowledgeDelivery(handle);
+  service.allowPin(access, w.data.first.pin, 'read', false);
+  assert.throws(() => broker.apply({ kind: 'lesson', request }));
+  service.allowPin(access, w.data.first.pin, 'read', true);
+  service.recreate(w.data.mapping7, 'replacement');
+  assert.throws(() => service.lesson(handle, request));
+  const recreatedSourceAccepted = !!w.store.read(w.first);
+  assert.equal(recreatedSourceAccepted, false);
+});
+
+test('confirmed observation survives retry while note remains private', async () => {
+  const { service, handle, broker, request, w } = await offered();
+  assert.equal(service.lesson(handle, request).receipt, undefined);
+  service.acknowledgeDelivery(handle);
+  const saved = broker.apply({ kind: 'note', op: { kind: 'save', id: 'mine', investigation: 'reader',
+    expected: 0, text: 'private-note' } });
+  assert.equal(saved.notes.length, 1);
+  service.acknowledgeDelivery(handle);
+  const first = broker.apply({ kind: 'lesson', request });
+  assert.ok(first.lesson?.receipt);
+  service.acknowledgeDelivery(handle);
+  assert.deepEqual(broker.apply({ kind: 'lesson', request }).lesson?.receipt, first.lesson.receipt);
+  const privateNoteVisible = JSON.stringify(w.store.read(w.first)).includes('private-note');
+  assert.equal(privateNoteVisible, false);
+});
+
+async function begin(service: LessonService, run: Run) {
+  const admission = await admit(service, run);
+  assert.equal(admission.kind, 'created');
+  const { handle } = admission;
+  const signal = new AbortController().signal;
+  await contextOps(service, signal).assemble(handle);
+  const broker = session(service, handle, signal);
+  const card = broker.begin().lesson!;
+  service.acknowledgeDelivery(handle);
+  const stop = () => service.finish(handle, { status: 'failed', reporter: 'worker', failure: 'exit' });
+  return { handle, broker, card, stop };
+}
+
+test('hidden hit before mandatory guidance, missing capacity and revocation after projection', async () => {
+  const { w, service, handle, broker, request } = await offered();
+  service.acknowledgeDelivery(handle);
+  broker.apply({ kind: 'lesson', request });
+  service.finish(handle, { status: 'failed', reporter: 'worker', failure: 'exit' });
+  const curator = await w.appoint('curator');
+  const { l1 } = w.data;
+  const synthesis = w.prepare(curator, 'synthesis', { task: 'Compare the observations.',
+    materials: [{ pin: w.first, text: JSON.stringify(w.store.read(w.first)!.payload) }],
+    commands: [{ action: 'propose', target: l1.pin, references: [w.first] }] });
+  const staged = await begin(service, synthesis.run);
+  const { guidance, purpose, conditions, limits } = l1;
+  const result = staged.broker.apply({ kind: 'lesson', request: { ...staged.card.bindings[0]!, action: 'propose',
+    references: staged.card.references.map(r => r.id), guidance, purpose, conditions, limits } });
+  assert.ok(result.lesson?.receipt);
+  staged.stop();
+  const { analyst, decide, pin } = w.scenario;
+  assert.equal(decide(analyst).kind, 'committed');
+  const agent = await w.appoint('billing');
+  const b = w.billing(agent);
+  const { base, alias, counter, graph } = b;
+  w.store.setGuidanceAccess(base, analyst.pin, { role: analyst.conditions.class.name, conditions: analyst.conditions,
+    now: 15, alternative: true, clearanceRequired: false });
+  assert.throws(() => service.select(base, [analyst.pin], 0), /Mandatory/);
+  const hidden = { ...analyst, pin: pin('Adoption', 'hidden'), graph: pin('Graph', 'hidden'),
+    assessment: pin('Review', 'hidden'), endorsement: pin('Endorsement', 'hidden'),
+    authority: pin('Mandate', 'hidden'), release: pin('Release', 'hidden') };
+  assert.equal(decide(hidden).kind, 'committed');
+  assert.deepEqual(service.select(base, [hidden.pin, analyst.pin], 1).map(r => r.lesson), [l1.pin]);
+  const use = pin('Declaration', 'use');
+  const work = b.originalFinding;
+  const job = w.prepare(agent, 'apply', { task: 'Check the reader.', work, duty: b.billing, adoptions: [analyst.pin],
+    materials: [{ pin: alias, text: 'Ledger reader via alias' }],
+    commands: [{ action: 'use', target: use, references: [alias, analyst.pin, l1.pin] }] });
+  w.store.setUseAdmission(base, use, { actor: base.actor, source: 'agent', work, graph,
+    authority: job.authority, now: 16, evidence: [alias], cleared: true,
+    delivered: { lesson: l1.pin, adoption: analyst.pin } });
+  const billing = await begin(service, job.run);
+  const usage = billing.broker.apply({ kind: 'lesson', request: { ...billing.card.bindings[0]!, action: 'use',
+    references: billing.card.references.map(r => r.id), relationship: 'relied-upon', reason: 'Alias matched.' } });
+  assert.ok(usage.lesson?.receipt);
+  w.store.setGuidanceAccess(base, analyst.pin, undefined);
+  assert.throws(() => service.validateInputs(billing.handle));
+  billing.stop();
+
+  w.store.setGuidanceAccess(base, analyst.pin, { role: analyst.conditions.class.name, conditions: analyst.conditions,
+    now: 17, alternative: true, clearanceRequired: false });
+  const correction = w.prepare(agent, 'challenge', { task: 'Check new namespace.', duty: b.billing,
+    materials: [{ pin: counter, text: 'A different reader uses the same alias.' }], adoptions: [analyst.pin],
+    commands: [{ action: 'challenge', target: w.challenge, references: [l1.pin, counter] }] });
+  const graphs = [graph, analyst.graph];
+  w.store.setChallengeAdmission(base, w.challenge, { subject: l1.pin, scope: { graphs, purpose: base.purpose },
+    graph: correction.graph, authority: correction.authority, now: 18, suspend: true, counterevidence: [counter] });
+  const changed = await begin(service, correction.run);
+  assert.ok(changed.broker.apply({ kind: 'lesson', request: { ...changed.card.bindings[0]!, action: 'challenge',
+    references: changed.card.references.map(r => r.id), reason: 'Collision',
+    counterexample: changed.card.references.find(r => r.ref.name === counter.name)!.id } }).lesson?.receipt);
+  changed.stop();
+  const review = pin('ReviewProposal', 'affected');
+  const impact = w.prepare(curator, 'impact', { task: 'Trace reliance.',
+    materials: [{ pin: w.challenge, text: 'Namespace collision' }], commands: [
+      { action: 'impact', target: w.challenge, references: [w.challenge] },
+      { action: 'review', target: review, references: [] },
+    ] });
+  w.store.setImpactAccess(impact.access, w.challenge, { graphs, authority: impact.authority, reviewGraph: impact.graph,
+    version: '1', protected: false, now: 19 });
+  const trace = await begin(service, impact.run);
+  const page = trace.broker.apply({ kind: 'lesson', request: { ...trace.card.bindings[0]!, action: 'impact',
+    references: trace.card.references.map(r => r.id) } }).lesson!;
+  assert.equal(page.impact?.state, 'complete');
+  assert.equal(page.impact.uses.length, 1);
+  service.acknowledgeDelivery(trace.handle);
+  assert.ok(trace.broker.apply({ kind: 'lesson', request: { ...page.bindings[1]!, action: 'review',
+    references: page.impact.uses, reason: 'Review the dependent finding.' } }).lesson?.receipt);
+  w.store.setImpactAccess(impact.access, w.challenge, undefined);
+  assert.throws(() => service.validateInputs(trace.handle));
+  trace.stop();
+});

@@ -16,16 +16,17 @@ export function billingDecisions(level: Adoption['level'] = 'mandatory', allowAl
   return fixture(level, allowAlternative);
 }
 
-function fixture(level: Adoption['level'], allowAlternative: boolean) {
-  const { store, pin, decide, analyst: initial } = adoptionScenario();
+export type ActiveBilling = { scenario: ReturnType<typeof adoptionScenario>; appointment: string; graph: Pin };
+export function fixture(level: Adoption['level'], allowAlternative: boolean, active?: ActiveBilling) {
+  const { store, pin, decide, analyst: initial } = active?.scenario ?? adoptionScenario();
   const analyst = { ...initial, level };
   const { first } = example();
-  assert.equal(decide(analyst).kind, 'committed');
+  if (!active) assert.equal(decide(analyst).kind, 'committed');
   const billing = pin('Duty', 'billing-dependency-integrity');
   const orders = pin('Duty', 'orders-plan');
   const earlier = pin('ImpactReviewObligation', 'earlier-mapping-review');
   const subject = pin('Mapping', 'billing-ledger');
-  const graph = pin('Graph', 'billing-work');
+  const graph = active?.graph ?? pin('Graph', 'billing-work');
   const decisionGraph = pin('Graph', 'billing-decisions');
   const privateGraph = pin('Graph', 'restricted-assurance');
   const protectedWork = pin('Graph', 'protected-work');
@@ -51,7 +52,7 @@ function fixture(level: Adoption['level'], allowAlternative: boolean) {
   const earlierTrigger = pin('Challenge', 'earlier-mapping');
   const assignmentPin = pin('Assignment', 'authorise-earlier-review');
   const base: Access = { context: graph.context, programme: 'billing', purpose: analyst.purpose,
-    actor: 'Billing analyst', recipient: 'Billing appointment' };
+    actor: 'Billing analyst', recipient: active?.appointment ?? 'Billing appointment' };
   const certifier = { ...base, actor: 'Certification officer', recipient: 'Billing certifier' };
   const secretariat = { ...base, actor: 'Secretariat', recipient: 'Billing dispositions' };
   const period = { from: 1, until: 90 };
@@ -90,7 +91,7 @@ function fixture(level: Adoption['level'], allowAlternative: boolean) {
   seed('source', alias, {}, 'Service', originalAuthority, graph, 5);
   seed('authoritative-contract', contract, { subject }, 'Registry', originalAuthority, graph, 5);
   seed('source', restricted, {}, 'Protected reviewer', protectedAuthority, privateGraph, 5);
-  seed('assertion', first.pin, first, 'Orders analyst', originalAuthority, analyst.graph, 5);
+  if (!active) seed('assertion', first.pin, first, 'Orders analyst', originalAuthority, analyst.graph, 5);
   seed('source', counter, {}, 'Service', originalAuthority, graph, 5);
   seed('finding', earlierWork, { duty: orders, subject }, base.actor, analyst.conditions.mandate, graph, 9);
   const historicalUse = pin('LessonUse', 'historic-lesson-use');
@@ -243,8 +244,12 @@ function fixture(level: Adoption['level'], allowAlternative: boolean) {
     }
   }
 
-  const original = prepare('alias-check');
-  assess(original);
+  function initialProposal() {
+    const op = prepare('alias-check');
+    assess(op);
+    return op;
+  }
+  let original = active ? undefined : initialProposal();
 
   function correctNamespace(hidden = false) {
     now++;
@@ -274,7 +279,7 @@ function fixture(level: Adoption['level'], allowAlternative: boolean) {
         originalDecision: pinKey(originalAuthority) } }, secretariat, visibleBasis(target));
   }
 
-  return { store, pin, original, certifier, secretariat, billing, orders, earlier, correction, prepare, closing, assess,
+  return { store, pin, get original() { return original ??= initialProposal(); }, base, graph, alias, contract, counter, originalFinding, visibleBasis, certifier, secretariat, billing, orders, earlier, correction, prepare, closing, assess,
     certAuthority, reviewAuthority, protectedAuthority, exceptionAuthority,
     state: (duty: Pin) => store.disposition(duty) ? 'closed' : 'open',
     trace: (duty = billing) => { now += 2; return prepare('contract-trace', { duty }); },
@@ -295,7 +300,7 @@ function fixture(level: Adoption['level'], allowAlternative: boolean) {
     },
     pendingProtectedReview() {
       protectedCollection++;
-      setScopes(original.target);
+      setScopes((original ??= initialProposal()).target);
     },
     changeOrders() {
       store.setBasis(orders, { ...visibleBasis(orders), stamps: [{ scope: ordersScope, collection: ++ordersCollection }] });

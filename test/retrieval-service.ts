@@ -349,7 +349,7 @@ export class RetrievalService extends MemoryService implements Retrieval {
 
   // Ordinary pinned inputs already have immutable terms and journal digests.
   // A retrieval reference also needs a fresh projection under current access.
-  private confirmed(snapshot: Snapshot, req: Requirement): ProofRecord['deliveries'] {
+  protected confirmed(snapshot: Snapshot, req: Requirement): ProofRecord['deliveries'] {
     const { start: { actor, attempt, context }, actions } = snapshot;
     const deliveries: ProofRecord['deliveries'][number][] = [];
     for (const action of actions) {
@@ -791,7 +791,7 @@ export class RetrievalService extends MemoryService implements Retrieval {
     return handover;
   }
 
-  private inputs(handle: Handle) {
+  protected inputs(handle: Handle) {
     let inputs = this.seen.get(handle);
     if (!inputs) this.seen.set(handle, inputs = new Map());
     return inputs;
@@ -922,6 +922,8 @@ export class RetrievalService extends MemoryService implements Retrieval {
           } else if (input.purpose === 'describeSkill' || input.purpose === 'loadSkill') {
             if (!terms.skills.some(matches) || !policies.every(p => p.skills.some(matches))) return gap;
           } else if (!terms.inputs.some(matches) || !this.permitted(access, pin, 'read')) return gap;
+          if (this.submissionMaterial({ ...pin, namespace: pin.namespace })?.identity !== pin.identity &&
+              input.purpose !== 'describeSkill') return gap;
         } else {
           const { issued, level, digest, location, range } = this.disclosures.get(input.ref)!;
           const current = this.review(handle, issued.record.hit);

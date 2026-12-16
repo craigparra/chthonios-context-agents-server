@@ -165,9 +165,9 @@ type AdoptionCase = Readonly<{
   staleAssessment?: boolean;
 }>;
 
-export function adoptionScenario() {
+export function adoptionScenario(shared?: LessonStore, classGraph?: string) {
   const { l1, l2, mapping7, first } = example();
-  const store = new LessonStore();
+  const store = shared ?? new LessonStore();
   const pin = (kind: string, name: string, revision = '1'): Pin => ({
     ...first.pin, kind, name, identity: 'ledger:' + name, revision,
   });
@@ -190,14 +190,15 @@ export function adoptionScenario() {
       endorsement: pin('Endorsement', className), release: pin('Release', className), mode: 'explicit',
     };
   }
-  const analyst = initial('dependency-analyst', 'dependency checks', 'mandatory');
+  const analyst = { ...initial('dependency-analyst', 'dependency checks', 'mandatory'),
+    ...(classGraph && { graph: pin('Graph', classGraph) }) };
   const architect = initial('architect', 'identify investigation leads', 'recommended');
 
   function seed<T>(tag: string, target: Pin, payload: T, authority: Pin, issuer: string) {
     store.seed({ tag, pin: target, graph: curator, issuer, authority, effectiveAt: 1, recordedAt: 1, payload });
   }
-  seed('lesson', l1.pin, l1, synthesis, l1.author);
-  seed('source', mapping7, {}, synthesis, 'service');
+  if (!shared) seed('lesson', l1.pin, l1, synthesis, l1.author);
+  if (!shared) seed('source', mapping7, {}, synthesis, 'service');
 
   function prepareRelease(adoption: Adoption, text?: string, programme = 'billing') {
     const lesson = store.read(adoption.lesson)?.payload as Lesson;
@@ -283,7 +284,7 @@ export function adoptionScenario() {
       ...l1, pin: { ...l1.pin, revision: name }, prior: l1.pin,
       guidance: l1.guidance + ' Check the aliases in the reviewed mappings.',
     };
-    seed('lesson', lesson.pin, lesson, synthesis, lesson.author);
+    if (!shared) seed('lesson', lesson.pin, lesson, synthesis, lesson.author);
     return { change, conclusion, payload: {
       ...analyst, pin: pin('Adoption', name), lesson: lesson.pin, prior: analyst.pin, mode,
       period: { from: 20, until: 90 }, authority: pin('Mandate', name + '-adopt'),

@@ -271,3 +271,49 @@ export function finishLessonUse(store: Store, journal: Pick<Journal, 'inspect'>,
       isDeepStrictEqual(payload.evidence?.map(pinKey).sort(), use.evidence.map(pinKey).sort());
   });
 }
+
+// Only service-resolved aliases can become visible. A projected alias still
+// needs a journal acknowledgement before applyLesson will accept it.
+export function card(store: Store, inputs: Omit<Inputs, 'card'>): Card | undefined {
+  const { handle, snapshot, authoring, confirmed, terms, policies, remaining, now } = inputs;
+  const { start } = snapshot;
+  if (snapshot.invalidated || snapshot.status !== 'running' || !allowsLessons(terms, policies) ||
+      start.termsRevision !== terms.revision || !isDeepStrictEqual(start.policyRevisions, policies.map(p => p.revision)) ||
+      now < start.startedAt || now >= start.limits.deadline || remaining.actions < 1 ||
+      remaining.milliseconds <= 0 || confirmed.length > 128 || authoring.bindings.length > 128) return;
+  const access = { actor: start.actor, recipient: start.appointment, context: start.context,
+    programme: start.programme, purpose: authoring.purpose };
+  const bindings: Binding[] = [];
+  const visible = new Set<string>();
+  for (const binding of authoring.bindings) {
+    const { action, target, requestId, pin, basis } = binding;
+    const refs = confirmed.filter(r => binding.references.includes(r.id));
+    if (!refs.length || refs.length !== binding.references.length || !same(pin, basis.proposal) ||
+        pin.context !== start.context || basis.temporal !== 'current' ||
+        !authoring.check(handle, start, binding, refs.map(r => r.pin))) continue;
+    const allowed = store.atomic(tx => {
+      if (action === 'impact' || action === 'review') {
+        if (!binding.query || !tx.impact?.impactAccess(access, binding.query.challenge)) return false;
+        if (action === 'impact') return true;
+        if (!binding.proof) return false;
+      }
+      if (action === 'use' && !tx.impact?.useAdmission(access, pin)) return false;
+      if (action === 'challenge' && !tx.impact?.challengeAdmission(access, pin)) return false;
+      const admission = tx.lessonAdmission?.(access, pin);
+      if ((action === 'contribute' && admission?.kind !== 'deliberate') ||
+          (action === 'propose' && admission?.kind !== 'curator')) return false;
+      return tx.authorised(access, { owner: access.actor, id: requestId, target: pin, basis, payload: undefined });
+    });
+    if (!allowed) continue;
+    bindings.push({ action, target, requestId });
+    for (const ref of refs) visible.add(ref.id);
+  }
+  if (!bindings.length) return;
+  const references = confirmed.filter(r => visible.has(r.id)).map(({ id, pin }) => {
+    const { context, apiVersion, namespace, kind, name, revision } = pin;
+    return { id, ref: { context, apiVersion, namespace: namespace!, kind, name, revision } };
+  });
+  if (references.some(r => !r.ref.namespace || r.ref.context !== start.context)) return;
+  const result = { task: terms.task, actions: [...new Set(bindings.map(b => b.action))], bindings, references };
+  if (bytes(result) <= remaining.bytes) return result;
+}
