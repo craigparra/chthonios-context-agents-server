@@ -91,8 +91,18 @@ function permitted(facts: Facts, access: Access, basis: Basis, proposal: Proposa
     isDeepStrictEqual(basis.policies.map(pinKey), profile.bindings.map(pinKey));
 }
 
-// A delegated comparison has its own continuing historical mandate. The
-// service revalidates that examination and the new handover on each read.
+// The service revalidates delegated examinations and handovers on each
+// read. Only collection numbers can predate this judgement. The scope
+// incarnations, definitions and ordering must still match the current set.
+function applicableBasis(req: Requirement, current: Basis) {
+  if (req.assurance !== 'comparison') return sameBasis(current, req.basis);
+  const earlier = req.basis.stamps;
+  if (earlier.length !== current.stamps.length ||
+      earlier.some((s, i) => s.collection > current.stamps[i]!.collection)) return false;
+  const stamps = current.stamps.map(({ scope }, i) => ({ scope, collection: earlier[i]!.collection }));
+  return sameBasis({ ...current, stamps }, req.basis);
+}
+
 function covered(facts: Facts, basis: Basis, members: readonly Pin[], p: Proposal, approving: boolean) {
   const { assessments, requirements, duty, exceptions, snapshot: { start } } = facts;
   const ids = new Set(p.proofs);
@@ -102,8 +112,7 @@ function covered(facts: Facts, basis: Basis, members: readonly Pin[], p: Proposa
       a.appointment === start.appointment && a.attempt === start.attempt)) return false;
   for (const req of requirements) {
     if (req.operation !== 'recommend' && !(approving && req.operation === 'approve')) continue;
-    const target = req.assurance === 'comparison' ? { ...basis, stamps: req.basis.stamps } : basis;
-    if (pinKey(duty) !== pinKey(req.duty) || !sameBasis(target, req.basis)) return false;
+    if (pinKey(duty) !== pinKey(req.duty) || !applicableBasis(req, basis)) return false;
     if (req.assurance === 'independent' && req.operation === 'approve') continue;
     if (!checked.some(a => isDeepStrictEqual(a.requirement, req))) return false;
   }
@@ -182,17 +191,15 @@ export function decide(store: DecisionStore, access: Access, op: Operation): Out
       return structuredClone(outcome);
     }
     const members = complete(store, 'visible', expected);
-    if (!members) return record({ kind: 'stale' });
-    const approving = d.recommendation === 'approve';
-    const full = approving ? store.snapshot('full') : undefined;
+    const full = members && d.recommendation === 'approve' ? store.snapshot('full') : undefined;
     const protectedMembers = full && complete(store, 'full', full);
 
     // All reads that can span multiple pages precede the final synchronous
     // authority, coverage and assurance checks at the write boundary.
     const current = store.facts(access, d.run, 'decide');
-    if (!current || !permitted(current, access, expected, d)) return record(denied);
-    if (!sameBasis(expected, store.snapshot('visible'))) return record({ kind: 'stale' });
-    if (!covered(current, expected, members, d, approving)) return record(denied);
+    if (!current || !permitted(current, access, expected, d)) return denied;
+    if (!members || !sameBasis(expected, store.snapshot('visible'))) return record({ kind: 'stale' });
+    if (!covered(current, expected, members, d, d.recommendation === 'approve')) return record(denied);
     if (!full) return record({ kind: 'amendment', id: randomUUID() });
     const reviews = store.reviews(d.id);
     if (!protectedMembers || !assured(d, reviews, full, current)) return record({ kind: 'pending' }, reviews);

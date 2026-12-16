@@ -5,17 +5,48 @@ import { admit } from '../src/execution/admission.ts';
 import { contextOps } from '../src/execution/context.ts';
 import type { Requirement } from '../src/retrieval/attention.ts';
 import { decide, determine, type Proposal } from '../src/retrieval/decision.ts';
+import { commission, handover } from '../src/retrieval/research.ts';
 import { decisions } from './retrieval-decisions.ts';
 import { orders } from './retrieval-fixture.ts';
-import { reviewOrders } from './retrieval-orders.ts';
+import { reviewOrders, type ReviewFixture } from './retrieval-orders.ts';
 import { ScopeStore } from './retrieval-scopes.ts';
 
-async function finding() {
-  const { service, run, plan, secretariat, toSecretariat } = await reviewOrders();
+async function historicalComparison(fixture: ReviewFixture, scopes: ScopeStore) {
+  const { service, run, secretariat, question, history, childRun } = fixture;
+  service.seedRequirement({ id: 'compare', revision: '1', basis: scopes.snapshot('visible'),
+    responsible: secretariat.id, duty: orders().pins.duty, purpose: 'initial', level: 'source',
+    material: history, assurance: 'comparison', operation: 'recommend', requestId: question.requestId });
+  const first = await admit(service, run('first'));
+  assert.equal(first.kind, 'created');
+  const receipt = commission(service, first.handle, question);
+  assert.equal(receipt.kind, 'receipt');
+  service.finish(first.handle, { status: 'failed', failure: 'stopped', reporter: 'agent-server' });
+  const child = await admit(service, childRun(receipt));
+  assert.equal(child.kind, 'created');
+  const { projection } = await contextOps(service, new AbortController().signal).assemble(child.handle);
+  service.acknowledgeDelivery(child.handle);
+  const reference = projection.materials[0]!.ref;
+  const examined = service.recordProof(child.handle, { requirement: 'compare', revision: '1', reference,
+    level: 'source', passage: 'orderNumber', observation: 'Alias retained', significance: 'Historical precedent',
+    citations: [reference] });
+  assert.equal(examined.satisfied, true);
+  const result = { answer: 'Earlier migration retained orderNumber.', evidence: [reference] };
+  const digest = createHash('sha256').update(JSON.stringify(result)).digest('hex');
+  service.finish(child.handle, { status: 'succeeded', reporter: 'agent-server', result,
+    outputs: [{ reference: JSON.stringify(['orders', 'Orders', 'research', 'finding']), digest }] });
+}
+
+async function finding(afterComparison?: 'recreate' | 'definition' | 'status') {
+  const fixture = await reviewOrders();
+  const { service, run, plan, secretariat, toSecretariat } = fixture;
   const scopes = new ScopeStore();
   const store = decisions(service, scopes);
   const access = { ...toSecretariat, purpose: 'decision' };
   for (const action of ['determine', 'decide']) service.allowPin(access, plan, action, true);
+  if (afterComparison) {
+    await historicalComparison(fixture, scopes);
+    scopes.mutate(afterComparison);
+  }
   const requirement: Requirement = { id: 'plan', revision: '1', basis: scopes.snapshot('visible'),
     responsible: secretariat.id, duty: orders().pins.duty, purpose: 'initial', level: 'source',
     material: plan, assurance: 'inspection', operation: 'recommend' };
@@ -27,6 +58,15 @@ async function finding() {
   const { projection } = await contextOps(service, new AbortController().signal).assemble(handle);
   service.acknowledgeDelivery(handle);
   const reference = projection.materials[0]!.ref;
+  if (afterComparison) {
+    const report = handover(service, handle, fixture.question.requestId);
+    assert.equal(report.kind, 'handover');
+    const ticket = service.begin(handle, { kind: 'read', maximum: 0, reason: 'handover' });
+    service.complete(ticket, { cost: 0, acquired: [report.finding] });
+    service.acknowledgeDelivery(handle);
+    assert.equal(service.recordProof(handle, { requirement: 'compare', revision: '1', level: 'source',
+      reference: report.finding, citations: [report.finding] }).satisfied, true);
+  }
   for (const id of ['plan', 'alias']) {
     const assessment = service.recordProof(handle, { requirement: id, revision: '1', reference,
       level: 'source', passage: 'Ledger alias', observation: 'Alias retained', significance: 'Compatibility',
@@ -153,6 +193,32 @@ test('An amendment records consideration without certifying readiness or closing
   assert.equal(outcome.kind, 'amendment');
   assert.equal(store.audit().decisions.length, 1);
   assert.deepEqual(store.audit().reviews, []);
+});
+
+test('An earlier comparison can survive a collection change but not a replacement scope or definition', async () => {
+  for (const change of ['status', 'recreate', 'definition'] as const) {
+    const { store, snapshot, access, proposal } = await finding(change);
+    assert.equal(proposal.proofs.length, 3);
+    const result = determine(store, access, snapshot, proposal);
+    assert.equal(result.kind, change === 'status' ? 'determination' : 'gap', change);
+  }
+});
+
+test('Revocation during visible pagination prevents disclosure of a concurrent refutation', async () => {
+  const { service, scopes, store, access, op, approve, commit } = await prepared();
+  approve();
+  const page = scopes.page.bind(scopes);
+  scopes.page = (view, cursor) => {
+    const result = page(view, cursor);
+    if (!cursor && view === 'visible') {
+      service.allowPin(access, op.expected.proposal, 'decide', false);
+      scopes.mutate('refutation');
+    }
+    return result;
+  };
+  assert.deepEqual(commit(), { kind: 'denied' });
+  assert.equal(store.audit().attempts.some(a => a.outcome.kind === 'stale'), false);
+  assert.equal(store.audit().decisions.length, 0);
 });
 
 test('Mixed pages and refreshed tokens cannot rebind an earlier judgement', async () => {
