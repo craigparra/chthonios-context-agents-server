@@ -1,6 +1,6 @@
 # Phase 3.2 — Executing a commission
 
-**Design for review · 15 December 2026**
+**Design record · 15 December 2026** · [Prototype guide to supervised execution](../../execution.md)
 
 An Orders analyst must find out whether Ledger reads the order number. The analyst loads a research skill, inspects the permitted mapping revision and returns a finding with evidence. The worker exits. A reviewer can still identify the analyst, trace the exact instructions and evidence supplied, and account for the attempt. If Orders withdrew its mandate before the read, the read must never happen.
 

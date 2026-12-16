@@ -1,0 +1,81 @@
+# How the Secretariat remembers a Ledger review
+
+An analyst finds that Ledger reads an order number through an alias in mapping revision 7. The Secretariat accepts a duty to check the architect’s eventual plan against that finding. The analyst finishes, the worker exits and the plan arrives a month later. **How does the Secretariat know what it still owes?**
+
+The answer starts with the accepted duty in Chthonios. Even if every notification is lost, the duty remains open until an authorised decision closes it, transfers it or escalates it.
+
+## Follow one commitment
+
+This is the intended workflow. The [demonstrations below](#what-can-i-run-today) exercise parts of it separately.
+
+```text
+Chthonios records the Secretariat’s duty and the finding it refers to
+    │
+    └── Native resource topic
+          ├── Memory rule → record a recollection in the Secretariat’s graph
+          └── Publication policy → if selected, send to the agent server
+                                      └── Dispatcher checks subscriptions
+```
+
+The two branches run independently. The rule can record the acceptance while the Secretariat has no worker. The dispatcher can receive a publication before the recollection exists. Neither branch needs to wait for the other.
+
+| Question | Where to look in this example |
+| --- | --- |
+| What does the Secretariat owe? | The open duty, its owner, the Orders mandate and any later disposition. |
+| What did the analyst find? | The recorded result of the analyst’s attempt and its citation of mapping revision 7. |
+| Why did it matter to the Secretariat? | Its recollection of accepting the plan check, linked to that duty and finding. |
+| Can a worker act now? | The active appointment, current grants, commission, applicable wait and remaining budget. |
+
+## Two ways to remember
+
+**By policy.** Suppose the platform requires a recollection whenever the Secretariat accepts a duty. A Chthonios RuleSession can create it from the recorded acceptance. If that notification is lost, reconciliation can compare the accepted duties with the required recollections and fill the gap. The original acceptance supplies the evidence. No event replay or model call is needed.
+
+**By judgement.** While investigating Ledger, the analyst notices that two namespaces reuse an alias. Within its mandate it can choose to remember why this made a simple name match unreliable. That interpretation belongs to the analyst’s instance graph. Sharing a lesson with the analyst class requires separate authority. The class can retain the lesson after the analyst retires.
+
+## One acceptance, three perspectives
+
+Suppose the Secretariat accepts the plan check once. Three records can help a later reviewer understand the same commitment.
+
+| Who recorded it | What they retained |
+| --- | --- |
+| A policy acting for the Secretariat | The Secretariat accepted the duty to check the plan against the Ledger finding. |
+| The Secretariat | “I took the check to include every use of this alias.” |
+| The Orders overseer | “The mandate covers the Orders namespace. Billing needs a separate review.” |
+
+The overseer can challenge the Secretariat’s interpretation without erasing it. To settle the question, consult the mandate revision that governed the acceptance. If the notification arrives twice, there is still only one acceptance.
+
+## A month later
+
+The plan arrives. A matching publication can resume a commission that is already authorised and waiting for that plan. If the notification is lost, an authorised review of outstanding duties can still find the Ledger check. If the mandate has expired, the duty remains visible to an authorised overseer and a new attempt must wait for authority.
+
+The mapping has advanced to revision 8. To explain the original finding, follow the citation to revision 7. If that revision was preserved in an archive, check access before reading it. Report a gap if it is unavailable. Revision 8 answers a different question about Ledger today.
+
+An ordinary check can finish with these direct references. For a wider historical search the checker can commission the Librarian. The Curator can assess whether a past exception should return to operational use. Several recollections citing the same preserved source still provide one source of evidence.
+
+## What can I run today?
+
+| Prototype | What it demonstrates |
+| --- | --- |
+| [Identity and lifecycle](identity-and-lifecycle.md) | A replacement client recovers the same Secretariat and a duty supplied by the test fixture. |
+| [Supervised execution](execution.md) | A worker reads mapping revision 7 and returns an evidence-backed finding. |
+| [HTTP dispatch](agent-dispatch.md) | A publication can record an observation without a model call or resume an eligible wait. |
+
+Those three demonstrations use an in-memory test service. Two adjacent repositories exercise other parts of the workflow independently.
+
+- The [context pack example](../../chthonios-context/memory/examples/README.md) loads three perspectives on an acceptance. It then follows two claims about Ledger, a private challenge, a correction and a shared preserved source. Its offline reader models permissions. The disposable service checks storage and queries.
+- The [Chthonios publication rehearsal](../../chthonios/docs/iac/knative.md#run-the-review-rehearsal) uses a RuleSession, direct HTTP capture and a broker stand-in. It deliberately drops a completion. A pending review is still discoverable. The next transport check is to send a publication to this server’s real `POST /events` listener and verify one authorised observation with zero model calls.
+
+## Memory and continuity
+
+The [Phase 3 roadmap](../../chthonios-context-agents/docs/chthonios-vision.md#the-agent-server) groups this work under 3.3. Only 3.3a is complete. The later divisions are a proposed sequence.
+
+| Increment | What the Ledger review should demonstrate |
+| --- | --- |
+| [3.3a · Vocabulary](../../chthonios-context/memory/index.md) | One acceptance supports several attributed recollections. Each disputed interpretation can have its own evidence and correction. |
+| [3.3b · Formation and reconciliation](superpowers/notes/2026-12-16-memory-model.md#forming-recollections) | Lose the notification and replace the worker. Recover the open duty, fill the missing policy entry once and preserve any separate judgement by the Secretariat. |
+| 3.3c · Retrieval | Select the relevant duty, finding, evidence and counterexample within the task’s context budget. |
+| 3.3d · Class memory | A new analyst can learn an authorised lesson about aliases after the original analyst retires. Private working notes stay with their owner. |
+| 3.3e · Preservation and curation | Follow an authorised citation to the retained revision or report a gap. Routine searches stay out of the archive. |
+| 3.3f · Live integration and scale | Verify persistence across restarts and measure retrieval quality and cost as the history grows to millions of observations. |
+
+A separate commitment vocabulary can describe who owes the check, who can transfer it and what discharges it. The first formation tests can use a controlled record of acceptance. They need no new authority to issue or close duties.

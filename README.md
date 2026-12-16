@@ -1,28 +1,53 @@
 # Chthonios Agent Server
 
-The agent server coordinates persistent agents that work with Chthonios. An agent can accept a responsibility today, finish its session and return to the same obligation when evidence arrives next month.
+The agent server coordinates agents that can take responsibility for work across sessions. The standing Secretariat serves multiple panels. A temporary analyst has a narrower assignment, such as checking how Ledger uses an order number. A worker process can exit while the appointment and its obligations remain.
 
-**Status** — Phase 3.1 design. This repository has its own [development version](VERSION). There is no executable or published release yet. The language, runtime and deployment model remain open.
+**Status** — [Development prototype](VERSION). Identity, supervised execution and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests supply an in-memory Chthonios service, synthetic principals and a scripted AI SDK provider. There is no published release or live service adapter.
 
-## Start with identity and memory
+## Run the prototype
 
-The [first milestone](docs/identity-and-lifecycle.md) follows one standing coordinator and two temporary analysts through appointment, restart and retirement. It gives us a way to test continuity before introducing a model, scheduler or event transport.
+Use Node.js 24 and npm from this repository’s root.
 
-## Responsibilities
+```sh
+npm ci
+npm test
+```
+
+This type-checks the TypeScript sources and runs the full suite. Once dependencies are installed, the tests need no credentials, live model, broker or adjacent checkout.
+
+| Start here | What to look for |
+| --- | --- |
+| [3.1 · Identity and lifecycle](docs/identity-and-lifecycle.md) | Two clients recover one standing appointment. The Secretariat retains its outstanding review and the original attribution of two archived analysts’ findings. |
+| [3.2 · Execute a commission](docs/execution.md) | A supervised worker loads a pinned skill, reads Ledger mapping revision 7 and cites it. The service accounts for one attempt and its budget. |
+| [3.4 · Dispatch a publication](docs/agent-dispatch.md) | Send a native Event to `POST /events`. Verify an empty `202`, one scoped observation and zero model calls. |
+
+For the handoff from dispatch to execution, run `node --test test/dispatch.test.ts`. A native publication and an explicit workflow notification can satisfy the same wait. Both receive an acknowledgement while one worker handles the commission.
+
+## How the pieces fit
+
+Follow [one Ledger review](docs/architecture.md) from an analyst’s finding to the Secretariat’s outstanding duty. The walkthrough shows which parts run today and how memory and dispatch will work together.
+
+Fastify accepts the native JSON resource with CloudEvents metadata in HTTP headers. The [dispatcher](src/dispatch/dispatcher.ts) matches locally cached subscriptions without model calls. A match can record an observation, resume an existing commission or request commissioning. Each response needs current authority. Only resumption can launch a worker.
+
+Delivery is best effort. An accepted publication can be lost. A replacement client can recover records while the same test service remains available. Recovery after loss of that service is untested.
 
 | Component | Responsibility |
-|---|---|
-| Chthonios service | Persist resources and memory graphs, identify principals, enforce access and publish knowledge events. |
-| `chthonios-context` | Define the vocabulary, kinds and schemas that the service exposes. |
-| `chthonios-context-agents` | Provide the kit, skills, MCP tools and portable offline measurement workflows. |
-| `chthonios-agent-server` | Manage appointments and execution, check live mandates and budgets, dispatch events and coordinate delegated work. |
+| --- | --- |
+| Chthonios service | Store resources and memory graphs, identify principals, enforce access and publish resource changes. |
+| `chthonios-context` | Define the vocabulary, kinds and schemas exposed by the service. |
+| `chthonios-context-agents` | Provide the kit, skills, MCP tools and offline measurement workflows. |
+| `chthonios-agent-server` | Manage appointments, dispatch events, supervise execution and check mandates and budgets. |
 
-The agent server can rebuild local state from Chthonios. Its dispatcher matches events to active subscriptions deterministically. Agents can choose models for work that needs judgement, within their authority and available resources.
+## Roadmap and design
 
-## Related design work
+**Next up is 3.3b, memory formation and reconciliation.** The context pack defines the [memory vocabulary](../chthonios-context/memory/index.md) and demonstrates the [Ledger claims and corrections](../chthonios-context/memory/examples/README.md). The agent server still needs to form recollections and recover missing ones when a notification is lost. See [the proposed sequence](docs/architecture.md#memory-and-continuity) and the [working notes](docs/superpowers/notes/2026-12-16-memory-model.md).
 
-The shared design currently lives in the adjacent toolkit checkout. These links are for local navigation. The server can have its own release cycle without requiring adjacent source trees at runtime.
+The dispatch part of 3.4 came forward. Scheduling, general commissioning and live Chthonios integration remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
 
-- [Chthonios vision and Phase 3 roadmap](../chthonios-context-agents/docs/chthonios-vision.md#the-agent-server)
-- [Agent identity and lifecycle](../chthonios-context-agents/docs/superpowers/specs/2026-12-15-agent-identity-and-lifecycle-design.md)
-- [Logical resource model and review example](../chthonios-context-agents/docs/superpowers/specs/2026-12-15-agent-resource-model.md)
+- [Agent identity under the platform constitution](docs/superpowers/specs/2026-12-15-agent-identity-and-lifecycle-design.md)
+- [Supervised execution design](docs/superpowers/specs/2026-12-15-agent-execution-design.md)
+- [HTTP delivery scope and checks](docs/http-dispatch.md)
+- [HTTP dispatch and subscriptions design](docs/superpowers/specs/2026-12-16-agent-http-dispatch-design.md)
+- [Launch 2 coordination discussion](docs/launch-2-agent-coordination.md) · historical reference for rules, routes and Knative
+
+With the toolkit checked out alongside this repository, see the [Phase 3 roadmap](../chthonios-context-agents/docs/chthonios-vision.md#the-agent-server) and [logical resource model](../chthonios-context-agents/docs/superpowers/specs/2026-12-15-agent-resource-model.md).

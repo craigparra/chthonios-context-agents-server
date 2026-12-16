@@ -1,0 +1,77 @@
+# Phase 3.3 — Memory and continuity
+
+Working notes · 16 December 2026 · [Ledger walkthrough and proposed sequence](../../architecture.md#memory-and-continuity)
+
+The [approved vocabulary design](../../../../chthonios-context/docs/superpowers/specs/2026-12-16-memory-vocabulary-design.md) and [worked example](../../../../chthonios-context/memory/examples/README.md) cover 3.3a. These notes carry the remaining questions into 3.3b and later work. Cross-repository links assume adjacent checkouts.
+
+## Agreed direction
+
+**Delivery order.** The general memory ontology and generated schemas are now in `chthonios-context`. Next, exercise formation and reconciliation against that contract in `chthonios-agent-server` using a controlled service. Verify the live adapter separately.
+
+Use a general memory vocabulary. Keep agent-specific semantics in a separate agent vocabulary where needed. Chthonios Context owns vocabulary, concept schemes and the schemas for new kinds. The agent server discovers them through the service. The vocabulary namespace defines terms. Class and instance memory graphs retain their own ownership and access scope.
+
+**Agreed boundary.** Commitments have a distinct domain. An obligation can exist before any participant recalls it and remains in force until an authorised disposition. A prospective recollection references that obligation. Agent appointments and execution belong to the agent domain. Neither domain needs a new vocabulary installed for the first memory contract.
+
+A **Recollection** is a first-class resource recording the act of retaining something. It links the remembering participant or class to what was retained, the circumstances and provenance, and its classification. A finding can inform several recollections without copying the original claim or counting those recollections as independent evidence.
+
+Continue to use named graphs and Statements for claims and links. Use existing evidence and provenance terms where they fit. Introduce operational kinds where state, authority and a lifecycle require them. The [pack reference](../../../../chthonios-context/memory/index.md) defines `memory.chthonios.org/v1` and the `Recollection` kind. The five concepts in `MemoryTypeScheme` can overlap. A policy entry can be both `episodic` and `prospective`.
+
+## Forming recollections
+
+**3.3b starting point.** The [continuity test](../../../test/continuity.test.ts) supplies a duty and a finding. The [dispatch contract](../../agent-dispatch.md#authorise-each-effect) allows repeated observations. Neither demonstration forms a `Recollection`. The first scenario should preserve one acceptance through duplicate or lost delivery, replacement of a worker and a later interpretation by the Secretariat.
+
+**Agreed.** The platform sets a minimum through deterministic policy. There are two ways to form a recollection, illustrated in the [Ledger walkthrough](../../architecture.md).
+
+- **Asynchronous policy.** Chthonios commits the operational record first. A listener on the resource topic evaluates the policy independently of agent dispatch. Prefer a Chthonios RuleSession where practical. The agent can acquire the required memory while no worker is running. The operational record remains authoritative throughout. Reconciliation can find missing mandatory recollections from committed records after a dropped notification.
+- **Agent judgement.** An executing agent may deliberately retain an observation within its mandate, guided by its persona and skills. It may record something that no policy anticipated.
+
+An ordinary notification can remain an observation. The agent cannot waive a policy requirement. Creating a recollection does not itself authorise copying the source, sharing it with a class or starting work.
+
+### One occurrence, several perspectives
+
+**Agreed.** Preserve each recollection’s attribution independently. A policy can record acceptance on behalf of the Secretariat. The Secretariat can later record its own interpretation. An overseer can independently challenge that interpretation. Link the recollections to the same acceptance and, where permitted, to one another. A correction remains traceable to the earlier view. The policy’s record must never imply that the participant personally formed a judgement.
+
+**Agreed interpretation model.** A recollection can have no interpretation. Each independently contestable interpretation is a separate Statement in the authorised graph, with its own evidence and curation status. Evidence refuting a prediction about a Ledger deployment leaves the dependency claim and the record of who made the prediction intact.
+
+**Proposed retry rule.** Identify a required recollection by its owning graph and authorised scope, the exact acceptance or other occurrence, and the policy requirement it fulfils. The listener and reconciliation use the same identity. Keep the applicable policy revision as provenance. For a deliberate recollection use the author’s scoped request ID. An authorised identical retry recovers the existing record. Conflicting reuse fails. A fresh interpretation gets its own identity. The [dispatch tests](../../../test/dispatch.test.ts) allow repeated observations of the same event. Their number cannot establish how many things happened or how many people independently interpreted them.
+
+**Examples for the first policy.** Require recollections for accepted obligations and consequential decisions. Let an agent retain a surprising counterexample or useful technique. Repeated failures can become significant through a threshold or the agent’s judgement. The exact triggers and thresholds remain proposals.
+
+**Continuity check.** The [executor](../../../src/execution/execute.ts) records an attempt’s result and evidence references through the service. A worker can exit immediately afterwards. The [identity design](../specs/2026-12-15-agent-identity-and-lifecycle-design.md) also requires an accepted duty to remain discoverable after losing a notification. Test loss of the notification and replacement of the worker between recording a duty and interpreting its significance.
+
+## Selective retention
+
+Retain the source reference, revision, provenance and circumstances. Distinguish what the participant encountered from its interpretation and assessment of significance. Preserve a verified extract or snapshot where the impact warrants it and retention is authorised. A later correction can challenge the interpretation while preserving the evidence used at the time.
+
+Preservation can happen when the recollection is made or later, before pruning. Material evidence previously held by reference may be retained separately and linked from the recollection. Whether an agent performs pruning remains open.
+
+### Shared preservation
+
+Preserve one independently addressable copy of the same evidence revision per authorised access boundary. Each recollection retains its own provenance and interpretation. A hundred recollections of one source still represent one source. Archiving an individual agent must leave the evidence available to other authorised holders.
+
+**Namespace proposal.** Use `context-archive-*` for material that warrants preservation after routine operational use ends. For example, a Ledger recollection can still refer to mapping revision 7 in `context-archive-orders` after revision 8 becomes current. The archive holds the preserved evidence. The instance or class graph keeps its recollection and the link to the retained item.
+
+The prefix is a naming convention. Chthonios inherits roles through explicit namespace parent links and global bindings. Check effective access independently before transferring evidence. A reference grants no permission to read the target.
+
+### Agreed archive access
+
+Routine memory selection excludes archives. A participant with current permission can follow a direct reference to the retained evidence. For wider historical research, explicitly commission the Librarian to search the permitted archives for a particular recipient and task. The Librarian may return only material that recipient may use. The Curator can restore relevant material to operational use under its own mandate. Reading an archived item leaves its archival status unchanged.
+
+The toolkit currently treats readable namespaces containing named graphs as candidate corpora. It distinguishes benchmark namespaces, with no equivalent archive rule. If the proposed prefix is adopted, account for this in discovery and indexing so archived evidence stays out of ordinary research.
+
+### What a move can preserve
+
+The Chthonios IAC move operation accepts a target namespace and name. In the current server checkout, `DatabaseResourceRepository.moveResource` changes the existing row’s address. `ResourceServiceTransactions.move` records `iac.chthonios.org/moved-from` and updates parent and ancestor annotations for the children it finds. `ResourceService.listNamespaceChildren` requests at most 1,000 children in this path. The transaction does not generally rewrite Statement subjects, objects or graph contexts. Retention of historical revisions is separately governed. These are source observations, without a live move.
+
+**Proposed preservation rule.** Keep the original source identity and revision alongside the retained location. Verify the exact content, authority, destination access and affected references before releasing the original. A move of the current resource cannot recover an older revision. If the evidence is shared or its dependants cannot be established, prefer an authorised retained copy or leave the original in place. An inconclusive preservation check must stop pruning of that item.
+
+## Live service checks
+
+- The eval vocabulary demonstrates both a specialised concept kind (Basis in BasisScheme) and ordinary SKOS concepts (the gates in GateScheme). A controlled list need not imply a new kind.
+- On the inspected server, the context resource reference schema allows apiVersion, namespace, kind and name. A Statement carries its current revision in the iac.chthonios.org/revision annotation. A reference alone cannot pin that revision. No ResourceLogPolicyBinding was visible to the selected profile. Historical retention cannot be assumed.
+- The [execution reference](../../../src/execution/terms.ts) already includes server context and revision. Preserve those when recording what informed an attempt. Recheck access before reading the source again. Never substitute the current value for missing historical evidence.
+- The [dispatch design](../specs/2026-12-16-agent-http-dispatch-design.md) limits observation to authorised references and occurrence metadata. The [identity design](../specs/2026-12-15-agent-identity-and-lifecycle-design.md) requires separate authority to share a lesson with the class.
+
+## Example to carry forward
+
+The Ledger analyst relied on mapping revision 7. The mapping advances to revision 8 before the Secretariat checks the plan. An authorised reviewer can follow the original reference to archived revision 7. A routine search for the current mapping returns revision 8. If the archived evidence is unavailable, report the gap. A commissioned Librarian can investigate earlier exceptions. The Curator can then assess whether any exception still applies.

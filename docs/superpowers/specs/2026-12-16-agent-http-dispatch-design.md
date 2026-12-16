@@ -1,6 +1,6 @@
 # HTTP dispatch and agent subscriptions
 
-**Design for review · 16 December 2026 · Event dispatch from Phase 3.4**
+**Design record · 16 December 2026 · Event dispatch from Phase 3.4** · [Prototype guide to HTTP dispatch](../../agent-dispatch.md)
 
 The Orders team finishes an ingest. Its skill writes an ordinary Chthonios Event. A specialist can record the occurrence without starting a model. A waiting analyst can resume an existing commission. If a prescribed review is required, a rule can announce that the review is ready. The Secretariat can then request commissioning under a separate grant.
 
@@ -18,7 +18,7 @@ This design brings dispatch forward. The roadmap still assigns memory and contin
 | Response | Activate a model for every match or delegate a declared response outside the agent | The server delegates observe, resume or initiate. This avoids inference for routine observations and requires separate authority checks. |
 | Matching | General expressions, rules in the dispatcher, or bounded structural matching | Use exact declarative matches. Complex conditions, history and joins stay in the existing rules machinery. |
 
-The examples below propose concrete names and defaults for review. They describe a contract to implement. No deployed AgentSubscription schema or Knative adapter is assumed.
+The examples use proposed names and defaults. The prototype tests the contract against a controlled service. The separate [Chthonios rehearsal](../../../../chthonios/docs/iac/knative.md#run-the-review-rehearsal) exercises publication. Connecting the two remains an integration check.
 
 ## One HTTP interface
 

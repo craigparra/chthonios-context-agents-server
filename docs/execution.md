@@ -8,7 +8,9 @@ The internal operation in [execute.ts](../src/execution/execute.ts) runs one att
 | `existing` | The authorised caller receives the recorded snapshot. Running and unresolved starts retain their holds. |
 | `finished` | The new attempt has settled. Check `snapshot.finish.status` before using its result. |
 
-A retry with the same ID retrieves the same attempt. An intentional retry requires a new ID, authority, budget and a remaining attempt. A launch failure consumes the start. Only one attempt may be open for a commission. Independent commissions can run concurrently for one standing appointment. A terminal outcome stops the matching commission and blocks fresh starts for it. Other commissions continue.
+For [event-driven resumption](agent-dispatch.md#authorise-each-effect), the service supplies a stable attempt ID and an opaque activation for one wait. The dispatcher passes the activation as the third argument to `run`. The service rechecks the wait and dispatch authority at claim, before disclosing any prior result or reserving funds. Once admitted, execution continues under the commission’s authority.
+
+An authorised retry through the same admission path with the same ID retrieves the same attempt. An intentional retry requires a new ID, authority, budget and a remaining attempt. A launch failure consumes the start. Only one attempt may be open for a commission. Independent commissions can run concurrently for one standing appointment. A terminal outcome stops the matching commission and blocks fresh starts for it. Other commissions continue.
 
 ## Run Ledger offline
 

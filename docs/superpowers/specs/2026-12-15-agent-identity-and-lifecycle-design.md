@@ -1,6 +1,6 @@
 # Phase 3.1 — Agent identity under the platform constitution
 
-**Design for review · 15 December 2026**
+**Design record · 15 December 2026** · [Prototype guide to identity and lifecycle](../../identity-and-lifecycle.md)
 
 Two expert panels commission work through the same Secretariat. One panel ends its programme while the other still needs a finding checked. After a restart, the platform must recover the same Secretariat, account for both panels’ decisions and allow work to continue only where authority still holds.
 
@@ -84,7 +84,7 @@ Keep panel-specific obligations and evidence scoped to their programme, even wit
 
 **Revocation.** Order each registry write with the policy facts it depends on. In the shared test service, check the appointment generation and the version of those facts atomically at commit. If withdrawal wins, reject the stale write and require a fresh decision. If the write wins, preserve it and apply withdrawal to subsequent actions. Keep pending state recoverable if activation loses the race. A process lock or a generation check on the appointment alone cannot enforce this across workers.
 
-The prototype’s in-memory store simulates conditional appointment writes. It has yet to demonstrate the policy check at commit. Replacing a client against that store demonstrates worker recovery only. Live persistence, atomicity, principal verification and access enforcement require separate service contract tests before deployment.
+The [test service](../../../test/service.ts) simulates conditional appointment writes against versioned policy facts. Replacing a client against that store demonstrates worker recovery only. Live persistence, atomicity, principal verification and access enforcement require separate service contract tests before deployment.
 
 ## Acceptance scenarios
 
