@@ -2,7 +2,7 @@
 
 The agent server coordinates agents that can take responsibility for work across sessions. The standing Secretariat serves multiple panels. A temporary analyst has a narrower assignment, such as checking how Ledger uses an order number. A worker process can exit while the appointment and its obligations remain.
 
-**Status** — [Development prototype](VERSION). Identity, supervised execution and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests supply an in-memory Chthonios service, synthetic principals and a scripted AI SDK provider. There is no published release or live service adapter.
+**Status** — [Development prototype](VERSION). Identity, supervised execution, memory formation and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests supply an in-memory Chthonios service, synthetic principals and a scripted AI SDK provider. There is no published release or live service adapter.
 
 ## Run the prototype
 
@@ -19,6 +19,7 @@ This type-checks the TypeScript sources and runs the full suite. Once dependenci
 | --- | --- |
 | [3.1 · Identity and lifecycle](docs/identity-and-lifecycle.md) | Two clients recover one standing appointment. The Secretariat retains its outstanding review and the original attribution of two archived analysts’ findings. |
 | [3.2 · Execute a commission](docs/execution.md) | A supervised worker loads a pinned skill, reads Ledger mapping revision 7 and cites it. The service accounts for one attempt and its budget. |
+| [3.3b · Recover two recollections](docs/memory.md) | A Ledger analyst runs out of budget. A replacement client recovers the analyst’s judgement and an independent account of the failure. |
 | [3.4 · Dispatch a publication](docs/agent-dispatch.md) | Send a native Event to `POST /events`. Verify an empty `202`, one scoped observation and zero model calls. |
 
 For the handoff from dispatch to execution, run `node --test test/dispatch.test.ts`. A native publication and an explicit workflow notification can satisfy the same wait. Both receive an acknowledgement while one worker handles the commission.
@@ -40,10 +41,12 @@ Delivery is best effort. An accepted publication can be lost. A replacement clie
 
 ## Roadmap and design
 
-**Next up is [3.3b, memory formation and reconciliation](docs/superpowers/specs/2026-12-16-memory-formation-design.md).** The [implementation plan](docs/superpowers/plans/2026-12-16-memory-formation.md) follows a failed Ledger attempt through recovery. The context pack defines the [memory vocabulary](../chthonios-context/memory/index.md) and demonstrates the [Ledger claims and corrections](../chthonios-context/memory/examples/README.md). The agent server still needs to form recollections and recover missing ones when a notification is lost. See [the proposed sequence](docs/architecture.md#memory-and-continuity) and the [working notes](docs/superpowers/notes/2026-12-16-memory-model.md).
+The [memory rehearsal](docs/memory.md) follows the [3.3b design](docs/superpowers/specs/2026-12-16-memory-formation-design.md). It retrieves individual verified entries. [3.3c onward](docs/architecture.md#memory-and-continuity) covers context selection, class memory, preservation and live integration.
 
 The dispatch part of 3.4 came forward. Scheduling, general commissioning and live Chthonios integration remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
 
+- [Memory implementation plan](docs/superpowers/plans/2026-12-16-memory-formation.md) and [working notes](docs/superpowers/notes/2026-12-16-memory-model.md)
+- [Memory vocabulary](../chthonios-context/memory/index.md) and [Ledger claims and corrections](../chthonios-context/memory/examples/README.md)
 - [Commitments, custody and the shared contract for 3.3b](docs/commitments-and-custody.md)
 - [Agent identity under the platform constitution](docs/superpowers/specs/2026-12-15-agent-identity-and-lifecycle-design.md)
 - [Supervised execution design](docs/superpowers/specs/2026-12-15-agent-execution-design.md)

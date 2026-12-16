@@ -52,6 +52,12 @@ NODE
 
 The example needs no credentials, network access or live model. The service is an in-memory test implementation. It holds the result in the authorised attempt record under a reference scoped by context, programme and attempt. A SHA-256 digest covers the UTF-8 JSON encoding of the answer and evidence. A finding neither writes to shared memory nor closes the commission. A separate lifecycle decision controls the commission outcome.
 
+## Remembering a delivered input
+
+The [failed Ledger rehearsal](memory.md) enables `remember` in the terms, class policy and every grant policy. The parent also needs a memory adapter and current service permission. The worker can request one interpretation of an acknowledged input at the delivered revision. The parent returns an opaque receipt and includes it in the next authorised prompt if a model is affordable.
+
+Submitting costs the attempt one unit. Formation has a separate reservation that survives failure. The 3.3b rehearsal retrieves each completed entry by reference. Selecting context for later workers belongs to 3.3c.
+
 ## Authority and limits
 
 The service atomically claims the start and reserves the cap against the commission and each ancestor. The parent uses the handle's remaining balance for model selection. Model charges are bounded at dispatch. Every protected action, including a free context read or a recorded selection, consumes one action. Only actual generation calls consume turns. Unknown costs retain their maximum charge. Late measurements append evidence without changing settlement.

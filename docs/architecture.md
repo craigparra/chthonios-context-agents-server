@@ -60,24 +60,25 @@ An ordinary check can finish with these direct references. For a wider historica
 | --- | --- |
 | [Identity and lifecycle](identity-and-lifecycle.md) | A replacement client recovers the same Secretariat and a duty supplied by the test fixture. |
 | [Supervised execution](execution.md) | A worker reads mapping revision 7 and returns an evidence-backed finding. |
+| [Memory formation and reconciliation](memory.md) | After a failed attempt and a lost notification, a replacement client recovers two independently funded recollections. |
 | [HTTP dispatch](agent-dispatch.md) | A publication can record an observation without a model call or resume an eligible wait. |
 
-Those three demonstrations use an in-memory test service. Two adjacent repositories exercise other parts of the workflow independently.
+These demonstrations use an in-memory test service. Two adjacent repositories exercise other parts of the workflow independently.
 
 - The [context pack example](../../chthonios-context/memory/examples/README.md) loads three perspectives on an acceptance. It then follows two claims about Ledger, a private challenge, a correction and a shared preserved source. Its offline reader models permissions. The disposable service checks storage and queries.
 - The [Chthonios publication rehearsal](../../chthonios/docs/iac/knative.md#run-the-review-rehearsal) uses a RuleSession, direct HTTP capture and a broker stand-in. It deliberately drops a completion. A pending review is still discoverable. The next transport check is to send a publication to this server’s real `POST /events` listener and verify one authorised observation with zero model calls.
 
 ## Memory and continuity
 
-The [Phase 3 roadmap](../../chthonios-context-agents/docs/chthonios-vision.md#the-agent-server) groups this work under 3.3. Only 3.3a is complete. The later divisions are a proposed sequence.
+The [Phase 3 roadmap](../../chthonios-context-agents/docs/chthonios-vision.md#the-agent-server) groups this work under 3.3. The vocabulary and the offline 3.3b rehearsal are available now. The proposed sequence from 3.3c onward starts with selecting context across entries.
 
 | Increment | What the Ledger review should demonstrate |
 | --- | --- |
 | [3.3a · Vocabulary](../../chthonios-context/memory/index.md) | One acceptance supports several attributed recollections. Each disputed interpretation can have its own evidence and correction. |
-| [3.3b · Formation and reconciliation](superpowers/specs/2026-12-16-memory-formation-design.md) · [Implementation plan](superpowers/plans/2026-12-16-memory-formation.md) | Recover the analyst’s deliberate request and the policy record of a failed attempt after worker exit and a lost notification. Recover the Secretariat’s open duty independently of its recollections. |
+| [3.3b · Formation and reconciliation](memory.md) · [Design](superpowers/specs/2026-12-16-memory-formation-design.md) | Recover the analyst’s deliberate request and the policy record of a failed attempt after worker exit and a lost notification. Recover the Secretariat’s open duty independently of its recollections. |
 | 3.3c · Retrieval | Select the relevant duty, finding, evidence and counterexample within the task’s context budget. |
 | 3.3d · Class memory | A new analyst can learn an authorised lesson about aliases after the original analyst retires. Private working notes stay with their owner. |
 | 3.3e · Preservation and curation | Follow an authorised citation to the retained revision or report a gap. Routine searches stay out of the archive. |
 | 3.3f · Live integration and scale | Verify persistence across restarts and measure retrieval quality and cost as the history grows to millions of observations. |
 
-The [commitment vocabulary session](../../chthonios-context/docs/superpowers/notes/2026-12-16-commitment-vocabulary.md) runs in parallel with 3.3b. Both use the [same questions about coverage and authority](commitments-and-custody.md#shared-contract-for-the-two-workstreams). The formation tests can use a controlled record of acceptance. They need no new authority to issue or close duties.
+The [commitment vocabulary session](../../chthonios-context/docs/superpowers/notes/2026-12-16-commitment-vocabulary.md) runs in parallel with 3.3b. Both use the [same questions about coverage and authority](commitments-and-custody.md#shared-contract-for-the-two-workstreams). The formation tests use a controlled record of acceptance. They need no new authority to issue or close duties.
