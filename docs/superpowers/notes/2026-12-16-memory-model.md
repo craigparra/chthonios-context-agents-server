@@ -53,7 +53,27 @@ One activity may progressively complete its own recollection. Subsequent indepen
 
 For example, a policy recording the Secretariat’s acceptance can finish with zero interpretations. An investigation that promised three claims and their evidence is unfinished after writing just two. If the worker exits after writing all three but before verification, the verifier can inspect the existing outputs. A missing completion record alone is insufficient reason to repeat the investigation.
 
-**Open questions.** Which consumers may use incomplete material? How does a verification decision identify the exact outputs it checked? The procedure’s representation and the components to exercise in the first prototype remain open.
+### What completion certifies
+
+**Agreed.** Each formation activity has a versioned output manifest. Identify the exact outputs by qualified reference, source identity, revision and integrity information. Bind the verification decision to the manifest version and the applicable completion criteria. Preserve content or verified extracts selectively under [the retention rules](#selective-retention). A manifest can establish which revision was checked even if the content is no longer available. Report that gap when a reader needs the original evidence.
+
+For example, Monday’s manifest lists the three original interpretations and five evidence references. Friday’s correction can prompt reassessment. It leaves Monday’s manifest intact and acquires no verification from Monday’s decision.
+
+**Assurance follows policy.** Define completion criteria independently of the execution being assessed. An authorised deterministic check can verify routine formation. A consequential activity may require an independent agent, specialist, panel or human reviewer. Record who or what verified the outputs and under which authority. Where independent review is required, the executor’s success report cannot satisfy it.
+
+### Who may use incomplete material
+
+| Question | Rule |
+| --- | --- |
+| May this participant see it? | Check current access to the graph, record and referenced material. |
+| May they use it for this purpose? | Ordinary retrieval and reasoning require verified completion by default. Authorised formation, recovery, oversight and investigation can inspect work in progress. Other provisional use requires explicit policy permission for the purpose. |
+| How credible is the claim? | Assess its evidence and contrary findings separately, even after completion. |
+
+A resource mutation can prompt a check while formation is incomplete. Receiving that mutation grants no permission to act. For example, policy might allow an incident responder to investigate a provisional warning while an architectural review waits for verified findings.
+
+### First prototype
+
+The procedure’s representation and the components to exercise in the first prototype remain open. The [executor’s current result contract](../../../src/execution/terms.ts) is a finding with evidence. The [execution guide](../../execution.md#run-ledger-offline) shows what a completed attempt records. Returning a finding alone does not express an agent’s decision to remember it.
 
 **Examples for the first policy.** Consider requiring recollections for accepted obligations and consequential decisions. Let an agent retain a surprising counterexample or useful technique. Repeated failures can become significant through a threshold or the agent’s judgement. The exact triggers and thresholds remain proposals.
 
