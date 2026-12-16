@@ -56,4 +56,14 @@ For Ledger, a new counterexample can matter without changing any resource alread
 
 **Implementation boundary.** Chthonios already has [resource selectors](../../../../chthonios/api-iac/src/main/java/org/chthonios/iac/model/core/ResourceSelectors.java) and [per-resource optimistic locking](../../../../chthonios/api-iac/src/main/java/org/chthonios/iac/service/repository/DatabaseResourceRepository.java). The proposed atomic scope check is additional main-server work. Publication and delivery remain best effort. The agent-server prototype can exercise the contract with a controlled service.
 
-**Open design question.** How should the service determine which scopes a mutation affects, including a change that removes the last matching label or moves a resource between namespaces? The design must keep the cost of a write bounded as the number of commissions grows.
+## Named resource scopes
+
+**Agreed.** Chthonios IAC owns the general scope mechanism. Use `ResourceScope` as the working name. A scope has a reusable definition, indexed membership and a server-maintained revision. Many policies and commissions can depend on the same scope. Context-specific concepts such as a Ledger dependency enter through the selectors and data. The core mechanism needs no knowledge of the context ontology.
+
+Match by API group and version, kind, namespace, labels, annotations and indexed fields. Consider both the previous and resulting state of a mutation. A move can affect two scopes. Removing a matching label can change a decision even when the resource no longer matches the selector. Look up candidate scopes through indexes so the write path can avoid scanning active commissions.
+
+**Representation remains open.** A built-in kind or a core CustomResourceDefinition could carry the declaration. Keep the definition revision distinct from the revision of the collection it describes. Updating collection state needs to participate in the transaction that changes a member, including when publication is disabled. An asynchronous listener alone cannot protect a concurrent approval.
+
+**Existing machinery.** The [resource registry](../../../../chthonios/api-iac/src/main/java/org/chthonios/iac/service/ResourceRegistry.java) supports registered controllers and dynamic chains for CRDs. [ResourceIndexPolicy](../../../../chthonios/docs/iac/resource-reference.md#resourceindexpolicy) makes selected values queryable in storage. The existing post-fetch selectors alone cannot establish complete membership from one query page.
+
+**Open design question.** If a resource remains a member, which changes to its contents should advance the collection revision?
