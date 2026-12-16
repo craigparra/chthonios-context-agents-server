@@ -1,9 +1,11 @@
-import type { Facts, Pin } from '../src/memory/policy.ts';
+import type { Profile } from '../src/memory/profile.ts';
+import type { Facts, Intent, Pin } from '../src/memory/policy.ts';
 
 export function pin(kind: string, name: string, revision = '1'): Pin {
+  const group = kind === 'Graph' ? 'prov' : kind === 'Evidence' ? 'eval' : 'fixture';
   return {
-    context: 'orders', apiVersion: 'fixture.chthonios.org/v1', namespace: 'orders',
-    kind, name, revision, identity: kind + '-' + name + '-original',
+    context: 'orders', apiVersion: group + '.chthonios.org/v1', namespace: 'orders',
+    kind: kind === 'Graph' ? 'Entity' : kind, name, revision, identity: kind + '-' + name + '-original',
   };
 }
 
@@ -30,12 +32,51 @@ export function monday(): Facts {
         decision: pin('Decision', 'appoint'), principal: 'secretariat',
         author: 'policy-service', custodian: 'Secretariat',
       },
-      procedure: {
-        kind: 'record', pin: pin('Procedure', 'record'), executor: 'policy-service',
-        criteria: pin('Criteria', 'record'), constraints: 'internal', assurance: 'routine',
-        inputs: [], ceiling: 2,
-      },
+      procedure: procedure('record'),
       funding: { payer: 'office', decision: pin('Decision', 'office-funds') },
     }],
+  };
+}
+
+export function procedure(kind: 'record' | 'retain' | 'investigate'): Intent['procedure'] {
+  const executor = { record: 'policy-service', retain: 'memory-service', investigate: 'specialist' }[kind];
+  return {
+    kind, pin: pin('Procedure', kind), executor,
+    criteria: pin('Criteria', kind), constraints: 'internal',
+    assurance: kind === 'investigate' ? 'independent' : 'routine',
+    inputs: kind === 'investigate' ? ['acceptance', 'assignment', 'closure'].map(name => pin('Evidence', name)) : [],
+    ceiling: kind === 'investigate' ? 5 : 2,
+  };
+}
+
+function term(group: string, namespace: string, kind: string, name: string) {
+  return { apiVersion: group + '.chthonios.org/v1', namespace, kind, name };
+}
+
+export function profile(graphs: ReadonlyMap<string, string> = new Map(), targets: Pin[] = []): Profile {
+  const { inputs } = procedure('investigate');
+  return {
+    graphs: [...new Map([['Secretariat', 'Secretariat'], ...graphs])].map(([name, owner]) =>
+      ({ pin: pin('Graph', name), owner })),
+    targets: [monday().subject, pin('Acceptance', 'review'), pin('Outcome', 'failed'), pin('Outcome', 'succeeded'),
+      ...inputs, ...structuredClone(targets)],
+    types: ['episodic', 'prospective', 'semantic'].map(name => ({
+      concept: term('skos', 'memory', 'Concept', name),
+      scheme: term('skos', 'memory', 'ConceptScheme', 'MemoryTypeScheme'),
+    })),
+    properties: {
+      recalls: term('owl', 'memory', 'ObjectProperty', 'recalls'),
+      interpretation: term('owl', 'memory', 'ObjectProperty', 'interpretation'),
+      status: term('owl', 'context', 'ObjectProperty', 'status'),
+      supports: term('owl', 'eval', 'ObjectProperty', 'supports'),
+      refutes: term('owl', 'eval', 'ObjectProperty', 'refutes'),
+    },
+    candidate: term('skos', 'context', 'Concept', 'candidate'),
+    claim: { predicate: term('owl', 'dcterms', 'DatatypeProperty', 'description'), object: 'literal' },
+    investigation: [
+      { literal: 'The plan check was accepted.', evidence: inputs[0]!, role: 'supports' },
+      { literal: 'The Secretariat holds the assignment.', evidence: inputs[1]!, role: 'supports' },
+      { literal: 'The plan check has been closed.', evidence: inputs[2]!, role: 'refutes' },
+    ],
   };
 }
