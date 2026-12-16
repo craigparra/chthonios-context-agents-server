@@ -27,7 +27,7 @@ type Status = Extract<Output, { role: `${string}-status` }>;
 // Ordinals and whole manifests can disclose the size of a hidden branch.
 type Visible<T> = T extends Output ? Omit<T, 'ordinal'> : never;
 type Decision = Pick<Determination, 'at' | 'interval' | 'assessor' | 'result'> &
-  Pick<Determination['requirement'], 'id' | 'revision' | 'policy' | 'obligation'>;
+  Pick<Determination['requirement'], 'id' | 'revision' | 'policy' | 'obligation' | 'perspective'>;
 export type View = {
   outputs: Visible<Exclude<Output, Status>>[]; statuses: Visible<Status>[];
   responses: Response[]; determinations: Decision[]; provisional: boolean;
@@ -96,8 +96,15 @@ function sourceFor({ activity: { intent }, material, missing, copy, provenance }
   return { pin, text, location, range: [start, end] };
 }
 
-function responsesFor(records: Response[], claims: Pin[], allowed: Allowed) {
-  const roots = new Set(claims.map(pinKey));
+// A revision of an existing claim retains its identity.
+function incarnation(pin: Pin) {
+  return pinKey({ ...pin, revision: '*' });
+}
+
+function responsesFor(records: Response[], outputs: Output[], allowed: Allowed) {
+  const claims = outputs.filter(o => o.role === 'claim');
+  const originals = new Set(claims.map(o => incarnation(o.pin)));
+  const roots = new Set(claims.filter(o => allowed(o.pin)).map(o => pinKey(o.pin)));
   const replacements = new Map(records.filter(r => r.role === 'replaces').map(r => [pinKey(r.source), r]));
   function visible(row: Response, visited: Set<string>): boolean {
     const { graph, pin, target, source, role } = row;
@@ -107,7 +114,7 @@ function responsesFor(records: Response[], claims: Pin[], allowed: Allowed) {
     const group = { challenges: 'memory', replaces: 'context', refutes: 'eval' }[role];
     const kind = { challenges: 'Recollection', replaces: 'Statement', refutes: 'Evidence' }[role];
     if (source.kind !== kind || source.apiVersion !== group + '.chthonios.org/v1' ||
-        pinKey(source) === pinKey(target) || (role === 'replaces' && roots.has(pinKey(source)))) return false;
+        pinKey(source) === pinKey(target) || (role === 'replaces' && originals.has(incarnation(source)))) return false;
     if (roots.has(pinKey(target))) return true;
     const previous = replacements.get(pinKey(target));
     return !!previous && visible(previous, visited);
@@ -118,12 +125,12 @@ function responsesFor(records: Response[], claims: Pin[], allowed: Allowed) {
 function decisionsFor(facts: Snapshot, allowed: Allowed): Decision[] {
   const decisions: Decision[] = [];
   for (const { at, interval, assessor, result, requirement, preservation, occurrence, manifest } of facts.determinations) {
-    const { policy, id, revision, obligation, criteria, scope, assessment } = requirement;
+    const { policy, id, revision, obligation, perspective, criteria, scope, assessment } = requirement;
     const dependencies = [policy, criteria, scope.graph, occurrence.source, ...(assessment?.evidence ?? []),
       ...(manifest?.inputs ?? []).map(i => i.pin), ...(manifest?.outputs ?? []).map(o => o.pin)];
     if (preservation) dependencies.push(preservation.pin, preservation.subject);
     if (dependencies.every(pin => allowed(pin))) {
-      decisions.push({ at, interval, assessor, result, policy, id, revision, obligation });
+      decisions.push({ at, interval, assessor, result, policy, id, revision, obligation, perspective });
     }
   }
   return decisions;
@@ -146,12 +153,18 @@ function project(facts: Snapshot, allowed: Allowed, provisional: boolean): View 
   for (const [index, evidence] of facts.profile.investigation.entries()) {
     if (!allowed(evidence.evidence)) hidden.add(index + 1);
   }
-  const claims: Pin[] = [];
+  // A pin can be readable in isolation but reveal a suppressed branch through
+  // another response, including a response to a replacement. Guard every edge.
+  const restricted = new Set(outputs.filter(o => hidden.has(o.ordinal)).map(o => incarnation(o.pin)));
+  for (const ordinal of hidden) {
+    const evidence = facts.profile.investigation[ordinal - 1]?.evidence;
+    if (evidence) restricted.add(incarnation(evidence));
+  }
+  const disclosed = (pin: Pin) => !restricted.has(incarnation(pin)) && allowed(pin);
   for (const output of outputs) {
     if (hidden.has(output.ordinal)) continue;
     // Offered and used pin lists can otherwise reveal hidden claims by index.
     if (output.role === 'activity' && (hidden.size || !output.resource.spec.prov.used.every(pin => allowed(pin)))) continue;
-    if (output.role === 'claim') claims.push(output.pin);
     if (output.role === 'evidence') {
       const pin = intent.procedure.inputs[output.ordinal - 1]!;
       if (missing.has(pinKey(pin))) view.gaps.push(pin);
@@ -164,8 +177,8 @@ function project(facts: Snapshot, allowed: Allowed, provisional: boolean): View 
       view.outputs.push(record);
     }
   }
-  view.responses = responsesFor(facts.responses, claims, allowed);
-  view.determinations = decisionsFor(facts, allowed);
+  view.responses = responsesFor(facts.responses, outputs, disclosed);
+  view.determinations = decisionsFor(facts, disclosed);
   return view;
 }
 
@@ -186,20 +199,24 @@ export function projectRead(facts: Snapshot, access: Access, allowed: Allowed): 
   if (formedAt === undefined) return;
   const verdict = history.verdicts.at(-1);
   const provisional = state !== 'verified';
+  if (provisional && !oversight && !allowed(entry.pin, 'provisional')) return;
+  // Check both positive and negative verdicts against the exact current
+  // outputs and historical delivery. Availability is a separate question.
+  const sourceDigest = (intent as Observation).observation?.digest;
+  const current = manifest && verdict && verdict.manifest === manifest.version &&
+    isDeepStrictEqual(manifest, manifestFor({
+      activity, outputs, profile, history: { ...history, now: verdict.at, sourceDigest },
+    }, verdict.authority));
   if (provisional) {
-    if (!oversight && !allowed(entry.pin, 'provisional')) return;
-    if (verdict?.result === 'failed') progress.exception = 'verification failed';
+    if (current && verdict.result === 'failed') progress.exception = 'verification failed';
     const expected = buildOutputs(activity, profile, formedAt)
       .filter(o => activity.steps[o.ordinal]?.cost !== undefined);
-    if (!isDeepStrictEqual(outputs, expected)) return oversight ? { progress } : undefined;
+    if (outputs.length !== expected.length || !expected.every(item =>
+      outputs.some(o => o.role === item.role && o.ordinal === item.ordinal && isDeepStrictEqual(o, item)))) {
+      return oversight ? { progress } : undefined;
+    }
   } else {
-    if (!manifest || verdict?.result !== 'verified' || verdict.manifest !== manifest.version) return;
-    // Check the output set against the historical delivery, even when the
-    // original has since disappeared. Availability is a separate question.
-    const sourceDigest = (intent as Observation).observation?.digest;
-    const current = manifestFor({ activity, outputs, profile, history: { ...history, now: verdict.at, sourceDigest } },
-      verdict.authority);
-    if (!isDeepStrictEqual(manifest, current)) return;
+    if (!current || verdict.result !== 'verified') return;
     progress.completed = entry.pin;
   }
   return structuredClone({ progress, entry, view: project(facts, allowed, provisional) });

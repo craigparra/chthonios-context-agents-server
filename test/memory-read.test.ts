@@ -18,7 +18,7 @@ const reader: Access = {
 const executor = { ...reader, actor: 'specialist', purpose: 'formation' };
 const reviewer = { ...reader, actor: 'reviewer', purpose: 'oversight' };
 
-function investigation(complete = true) {
+function investigation(complete = true, shared = false) {
   const store = new MemoryService();
   store.policy.setTime(30);
   store.policy.seedProgrammeGrant('orders', {
@@ -29,6 +29,7 @@ function investigation(complete = true) {
   const rule = facts.requirements[0]!;
   rule.procedure = procedure('investigate');
   rule.scope.author = executor.actor;
+  if (shared) facts.requirements.push({ ...rule, perspective: 'office-second', assessment: { claims: 4 } });
   const intent = qualify(facts).intents[0]!;
   store.seedFacts(facts);
   store.allowFunding(intent, true);
@@ -189,6 +190,70 @@ test('private responses, candidate status and contrary evidence remain tied to p
   const evidence = intent.procedure.inputs[1]!;
   store.allowPin(reader, evidence, 'read', false);
   assert.equal(JSON.stringify(read()).includes(evidence.identity), false);
+});
+
+test('responses cannot reintroduce a restricted branch as another claim’s correction or evidence', () => {
+  const { store, receipt, claim, read, outputs, intent } = investigation();
+  store.authoriseRead(reader, receipt);
+  const other = outputs.find(o => o.role === 'claim' && o.ordinal === 2)!;
+  const [challenge, replacement, refutation] = discussion(other.pin);
+  for (const row of [challenge, replacement, refutation]) {
+    for (const pin of [row.graph, row.pin, row.source]) store.allowPin(reader, pin, 'read', true);
+  }
+  const evidence = intent.procedure.inputs[0]!;
+  const link = outputs.find(o => o.role === 'interpretation' && o.ordinal === 1)!.pin;
+  store.allowPin(reader, evidence, 'read', false);
+  assert.ok(store.permitted(reader, claim.pin, 'read'));
+  const before = read()!;
+  assert.equal(JSON.stringify(before).includes(claim.pin.identity), false);
+  store.seedResponses(receipt, [
+    { ...replacement, source: claim.pin }, { ...challenge, target: claim.pin }, { ...refutation, pin: link },
+  ]);
+  assert.deepEqual(read(), before);
+  store.seedResponses(receipt, [
+    { ...replacement, pin: link }, { ...challenge, target: replacement.source },
+  ]);
+  assert.deepEqual(read(), before);
+  store.allowPin(reader, evidence, 'read', true);
+  store.allowPin(reader, link, 'read', false);
+  store.seedResponses(receipt, [{ ...refutation, source: evidence }, { ...replacement, source: claim.pin }]);
+  assert.deepEqual(read(), before);
+  store.allowPin(reader, link, 'read', true);
+  store.seedResponses(receipt, [{ ...replacement, source: claim.pin }]);
+  assert.deepEqual(read()!.responses, []);
+});
+
+test('decisions for a shared act retain the perspective of each requirement', () => {
+  const { store, receipt, facts, intent, read } = investigation(true, true);
+  store.authoriseAssessment(reviewer, intent);
+  for (const rule of facts.requirements) assess(store, reviewer, rule, receipt);
+  store.authoriseRead(reviewer, receipt);
+  assert.deepEqual(read(reviewer)!.determinations.map(d => [d.perspective, d.result]), [
+    ['office', 'satisfied'], ['office-second', 'unmet'],
+  ]);
+});
+
+test('a repaired group is provisional until its own verification', () => {
+  const { store, receipt, claim, intent, read } = investigation(false);
+  assert.equal(advance(store, executor, receipt), 'progress');
+  claim.resource.spec.object.literal = 'damaged';
+  store.changeOutput(receipt, 'claim', 1, claim);
+  assert.equal(verify(store, reviewer, receipt)?.result, 'failed');
+  store.authoriseRead(reviewer, receipt);
+  assert.equal(inspect(store, reviewer, receipt)?.exception, 'verification failed');
+  store.allowMemory(executor, intent.key, 'repair', true);
+  store.repair(executor, receipt, 1);
+  store.authoriseRead(reviewer, receipt);
+  store.authoriseRead(reader, receipt);
+  assert.equal(read(), undefined);
+  const repaired = read(reviewer);
+  assert.ok(repaired?.provisional);
+  assert.deepEqual(inspect(store, reviewer, receipt), { state: 'forming' });
+  const claims = repaired.outputs.filter(o => o.role === 'claim');
+  assert.equal(claims.length, 3);
+  assert.equal(claims.find(o => o.pin.identity === claim.pin.identity)?.pin.revision, '2');
+  assert.equal(verify(store, reviewer, receipt)?.result, 'verified');
+  assert.equal(read()!.provisional, false);
 });
 
 test('assessment history and verification require current access and exact contents', () => {
