@@ -44,11 +44,12 @@ Delivery is best effort. An accepted publication can be lost. A replacement clie
 
 The [memory rehearsal](docs/memory.md) follows the [3.3b design](docs/superpowers/specs/2026-12-16-memory-formation-design.md). It retrieves individual verified entries. The [3.3c rehearsal](docs/retrieval.md) adds bounded retrieval and conditional decisions. [Later increments](docs/architecture.md#memory-and-continuity) cover class memory, preservation and live integration.
 
-The dispatch part of 3.4 came forward. Scheduling, general commissioning and live Chthonios integration remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
+**Next is 3.3d — class memory.** Can a new analyst learn from an earlier analyst’s experience without inheriting private notes? The prototype already exercises HTTP dispatch (3.4) and one bounded research commission (3.5). Scheduling, general commissioning and live Chthonios integration remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
 
 - [Memory implementation plan](docs/superpowers/plans/2026-12-16-memory-formation.md) and [working notes](docs/superpowers/notes/2026-12-16-memory-model.md)
 - [Memory vocabulary](../chthonios-context/memory/index.md) and [Ledger claims and corrections](../chthonios-context/memory/examples/README.md)
-- [Commitments, custody and the shared contract for 3.3b](docs/commitments-and-custody.md)
+- [Commitments and custody](docs/commitments-and-custody.md) and the [context pack’s Orders examples](../chthonios-context/commitment/examples/README.md)
+- [Chthonios ResourceScope contract](../chthonios/docs/iac/resource-scope-contract.md) for the live conditional decision checks
 - [Agent identity under the platform constitution](docs/superpowers/specs/2026-12-15-agent-identity-and-lifecycle-design.md)
 - [Supervised execution design](docs/superpowers/specs/2026-12-15-agent-execution-design.md)
 - [HTTP delivery scope and checks](docs/http-dispatch.md)
