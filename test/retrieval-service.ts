@@ -18,15 +18,114 @@ import { inherit, revise, type Note, type NoteOp } from '../src/retrieval/window
 import { allocate } from '../src/retrieval/funding.ts';
 import {
   authorised, projectHandover, researchKey, researchPlans,
-  type Accepted, type Handover, type Mandate, type Question, type ResearchReceipt, type ResearchStore,
+  type Accepted, type Handover, type Mandate, type Question, type ResearchReceipt,
 } from '../src/retrieval/research.ts';
+import type { Plan, Retrieval, Shortfall } from '../src/retrieval/session.ts';
 import { MemoryService } from './memory-service.ts';
 
 type Recall = Omit<Review, 'access'> & Readonly<{ purpose: string; bindings: readonly Binding[] }>;
 type ExtractBinding = Pick<Delivery, 'digest' | 'location' | 'range'>;
 type Issued = Readonly<{ offer: Offer; record: Recall }>;
 
-export class RetrievalService extends MemoryService implements ResearchStore {
+export class RetrievalService extends MemoryService implements Retrieval {
+  private plans = new Map<string, (start: Start, handle: Handle) => Plan>();
+  private shortages = new Map<string, Shortfall[]>();
+
+  seedRetrieval(run: Run, configure: (start: Start, handle: Handle) => Plan) {
+    const expected = structuredClone(run);
+    this.plans.set(attemptKey(run), (start, handle) => {
+      if (start.actor !== expected.actor || start.appointment !== expected.appointment ||
+          start.commission !== expected.commission) throw Error('Unavailable');
+      return configure(start, handle);
+    });
+  }
+
+  retrieval(handle: Handle) {
+    this.check(handle);
+    const snapshot = this.submissionContext(handle);
+    const { start } = snapshot;
+    const configure = this.plans.get(attemptKey(start));
+    if (!configure) throw Error('Unavailable');
+    const { sources, ...configuration } = configure(structuredClone(start), handle);
+    const { trigger } = configuration.facts;
+    const current = trigger.namespace && this.submissionMaterial({ ...trigger, namespace: trigger.namespace });
+    if (!current || current.identity !== trigger.identity) throw Error('Unavailable');
+    const plan = { ...structuredClone(configuration), sources: [...sources] };
+    return { snapshot, plan, now: this.policy.now() };
+  }
+
+  recordShortfall(handle: Handle, shortage: Shortfall) {
+    this.check(handle);
+    const key = attemptKey(this.submissionContext(handle).start);
+    const list = this.shortages.get(key) ?? [];
+    if (!list.some(row => isDeepStrictEqual(row, shortage))) list.push(structuredClone(shortage));
+    this.shortages.set(key, list);
+  }
+
+  retrievalShortfalls(run: Run) {
+    const { start } = this.inspect(run.actor, run);
+    const agent = this.identity.agents.get(start.appointment);
+    if (start.actor !== run.actor || start.appointment !== run.appointment || start.commission !== run.commission ||
+        agent?.generation !== start.generation || !startPermit(this.policy, agent, start.context, start.actor,
+          start.appointment, start.principal, start.commission, 0)) throw Error('Unavailable');
+    return structuredClone(this.shortages.get(attemptKey(start)) ?? []);
+  }
+
+  validOffer(handle: Handle, offer: Offer, plan: Plan) {
+    const issued = this.offers.get(handle)?.get(offer.id);
+    if (!issued || !isDeepStrictEqual(offer, issued.offer) || this.policy.now() >= plan.expires) return false;
+    const { record } = issued;
+    const current = this.review(handle, record.hit);
+    return !!current && isDeepStrictEqual(record, current.record) && record.purpose === plan.purpose &&
+      isDeepStrictEqual(plan.bindings, record.bindings) && sameBasis(plan.basis, record.basis);
+  }
+
+  validateInputs(handle: Handle) {
+    const { policies } = this.settings(handle);
+    const { plan } = this.retrieval(handle);
+    let restrictions: Restrictions = { dependencies: [], sensitivity: 'public',
+      locations: policies[0]!.locations.filter(l => policies.every(p => p.locations.includes(l))) };
+    for (const input of this.inputs(handle).values()) {
+      if (input.kind === 'reuse') {
+        if (!this.reuse.has(input.grant)) throw Error('Unavailable');
+        continue;
+      }
+      if (input.kind === 'transfer' && !this.canTransfer(input)) throw Error('Unavailable');
+      if (input.kind === 'disclosure') {
+        const { issued, level, digest, location, range } = this.disclosures.get(input.ref)!;
+        const current = this.review(handle, issued.record.hit);
+        if (!current || !isDeepStrictEqual(current.record, issued.record) ||
+            !isDeepStrictEqual(current.record.bindings, plan.bindings) ||
+            !sameBasis(current.record.basis, plan.basis) || current.record.purpose !== plan.purpose) {
+          throw Error('Unavailable');
+        }
+        const item = project(current.view, level, current.checked);
+        if (item.kind !== 'delivery' || digest !== item.digest || !isDeepStrictEqual(location, item.location) ||
+            !isDeepStrictEqual(range, item.range)) throw Error('Unavailable');
+        restrictions = inherit(restrictions, { ...item, dependencies: [input.pin] });
+      }
+      restrictions = inherit(restrictions, { ...input, dependencies: [] });
+    }
+    return { locations: restrictions.locations, sensitivity: restrictions.sensitivity };
+  }
+
+  receiptsFor(handle: Handle) {
+    const start = this.attentionStart(handle);
+    const receipts = [];
+    for (const { accepted, input } of this.research.values()) {
+      const { question, receipt } = accepted;
+      if (this.research.get(researchKey(start, question.requestId))?.accepted === accepted &&
+          this.authorisedResearch(start, question, accepted) && this.canTransfer(input)) receipts.push(receipt);
+    }
+    return structuredClone(receipts);
+  }
+
+  requestFor(handle: Handle, receipt: string) {
+    if (!this.receiptsFor(handle).some(r => r.id === receipt)) return;
+    return [...this.research.values()].find(r =>
+      r.accepted.receipt.id === receipt)?.accepted.question.requestId;
+  }
+
   // Handles are unforgeable and tied to a single admitted attempt, actor,
   // commission, appointment and generation. No worker supplies Access.
   private recalls = new WeakMap<Handle, Map<string, Recall>>();

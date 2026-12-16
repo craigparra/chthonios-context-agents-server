@@ -4,7 +4,7 @@ import type { ResourceRef } from './terms.ts';
 export type Ticket = Readonly<AttemptKey & { sequence: number }>;
 type Settings = { model?: string; reasoning?: string; provider?: string };
 export type Action = {
-  kind: 'model' | 'read' | 'loadSkill' | 'select' | 'context' | 'remember';
+  kind: 'model' | 'read' | 'loadSkill' | 'select' | 'context' | 'remember' | 'retrieval';
   maximum: number;
   requested?: Settings;
   selected?: Settings & { location: string; revision: string };
@@ -17,6 +17,7 @@ export type Action = {
 export type Report = {
   cost: number | 'unknown';
   reported?: Settings;
+  offered?: readonly ResourceRef[];
   acquired?: readonly ResourceRef[];
   delivered?: readonly ResourceRef[];
   claimed?: readonly ResourceRef[];
@@ -105,6 +106,7 @@ export function actionRecord(action: Action, sequence: number): ActionRecord {
 export function reportRecord(report: Report, maximum: number): Report {
   const { cost, reported, acquired, delivered, claimed, usage, digests, failure } = report;
   return {
+    ...(report.offered && { offered: report.offered.map(reference) }),
     cost, reported: settings(reported), acquired: acquired?.map(reference),
     delivered: delivered?.map(reference), claimed: claimed?.map(reference),
     usage: usage && { input: usage.input, output: usage.output }, digests: digests?.slice(),
