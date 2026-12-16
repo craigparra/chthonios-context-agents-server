@@ -47,3 +47,18 @@ Paraphrasing alone cannot release restricted information. If disclosure cannot b
 For example, a Billing analyst may have used an alias match to locate a candidate dependency and then verified it against an independent contract. Another analyst may have accepted the match as decisive. An exception to the matching technique can have different consequences for these two findings.
 
 Where policy requires reassessment, record a review obligation and route the work to the responsible party or an authorised successor. Apply the [standing acceptance and custody rules](../../commitments-and-custody.md#standing-acceptance-and-custody) if the original analyst has retired. Preserving evidence alone confers no authority to revise a decision. Keep protected reasons and evidence within their authorised scope.
+
+## How a lesson influenced the work
+
+**Agreed.** Attribute each account of use to its source. Keep the platform’s observations, the agent’s declarations and an independent reviewer’s assessments distinct, even when they disagree. Link each account to the exact lesson revision and the work it concerns. Policy can require an explicit account of reliance before a consequential decision.
+
+| Relationship | What the account records |
+| --- | --- |
+| Encountered | The lesson entered the agent’s context. An offer alone leaves delivery unconfirmed. |
+| Investigated | The agent examined the lesson or its evidence. |
+| Applied | The agent used the lesson as a method or heuristic. |
+| Relied upon | The agent identified the lesson as material to a conclusion or decision. |
+| Rejected | The agent considered the lesson and explained why it did not apply. |
+| Challenged | The agent identified evidence calling the lesson into question. |
+
+An analyst can apply the alias technique to find a contract, cite the contract as evidence and reject the technique as a sufficient basis for confirming the dependency. Record these uses together where appropriate. Keep the [3.3c distinction between delivery and consideration](2026-12-16-bounded-retrieval.md#when-the-material-exceeds-the-window). A delivery record alone cannot establish reliance, and the absence of a citation leaves open whether the lesson guided the investigation.
