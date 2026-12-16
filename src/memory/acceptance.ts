@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Ticket } from '../execution/journal.ts';
+import type { Step } from './formation.ts';
 import { pinKey, qualify, type Access, type Facts, type Gap, type Intent, type Occurrence, type Requirement } from './policy.ts';
 
 export type Receipt = { request: string };
@@ -7,7 +8,8 @@ export type Activity = {
   receipt: Receipt; intent: Intent; acceptedAt: number; version: number;
   chain: string[]; ceiling: number; requirements: Requirement[];
   state: 'accepted' | 'forming' | 'verified' | 'terminated';
-  steps: { id: string; maximum: number; cost?: number }[];
+  formedAt?: number; outputRevisions?: Record<number, string>;
+  steps: (Step & { cost?: number; uncertain?: boolean })[];
 };
 
 export interface AcceptanceStore {
@@ -35,7 +37,7 @@ function comparable(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, comparable(field)]));
 }
 
-function matches(a: unknown, b: unknown) {
+export function matches(a: unknown, b: unknown) {
   return isDeepStrictEqual(comparable(a), comparable(b));
 }
 

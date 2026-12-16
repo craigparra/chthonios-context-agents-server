@@ -122,7 +122,8 @@ export function buildOutputs(activity: Activity, profile: Profile, formedAt: num
   function write<R extends keyof Specs>(role: R, ordinal: number, apiVersion: string, kind: string, spec: Specs[R]) {
     const identity = createHash('sha256').update(JSON.stringify([receipt.request, role, ordinal])).digest('hex');
     const name = role + '-' + identity;
-    const pin = { context, apiVersion, namespace, kind, name, identity, revision: '1' };
+    const revision = activity.outputRevisions?.[ordinal] ?? '1';
+    const pin = { context, apiVersion, namespace, kind, name, identity, revision };
     const metadata = { namespace: namespace!, name, annotations: { 'iac.chthonios.org/parent-resource': parent } };
     outputs.push({ role, ordinal, pin, resource: { apiVersion, kind, metadata, spec } } as Output);
     return ref(pin);

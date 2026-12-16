@@ -1,18 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { Handle, Run } from '../src/execution/admission.ts';
+import type { Admission, Handle, Proposal, Run } from '../src/execution/admission.ts';
 import { allowsRemember, resourceKey, type ResourceRef } from '../src/execution/terms.ts';
 import type { Ticket } from '../src/execution/journal.ts';
 import {
   accept, attachRequirements, denied, fundingGaps, inScope, policyIntent,
-  type AcceptanceStore, type Activity, type Receipt,
+  type Activity, type Receipt,
 } from '../src/memory/acceptance.ts';
 import { pinKey, type Access, type Facts, type Gap, type Intent } from '../src/memory/policy.ts';
 import {
   checkRetry, deliveredObservation, observationAllocation, submissionAccess, submissionKey,
   type ObservationFacts, type Remember, type Submission,
 } from '../src/memory/submission.ts';
-import { pin } from './memory-fixture.ts';
+import {
+  checkPublication, checkRetention, claimStep, repairGroup, type FormationStore, type InvocationResult, type Step,
+} from '../src/memory/formation.ts';
+import type { Output } from '../src/memory/profile.ts';
+import { pin, profile } from './memory-fixture.ts';
 import { ExecutionFixture } from './execution-service.ts';
 
 function historyKey({ occurrence, subject }: Facts | Intent) {
@@ -24,12 +28,12 @@ function observationGrant({ context, attempt, appointment, actor, commission }: 
 }
 
 const permissions = ['accept', 'inspect', 'source', 'retain'] as const;
-type Permission = typeof permissions[number];
+type Permission = typeof permissions[number] | 'execute' | 'repair';
 function permission({ actor, context, programme, purpose, recipient }: Access, key: string, action: Permission) {
   return JSON.stringify([actor, context, programme, purpose, recipient, key, action]);
 }
 
-export class MemoryService extends ExecutionFixture implements AcceptanceStore, Submission {
+export class MemoryService extends ExecutionFixture implements FormationStore, Submission {
   private history = new Map<string, Facts>();
   private grants = new Set<string>();
   private funding = new Set<string>();
@@ -176,8 +180,10 @@ export class MemoryService extends ExecutionFixture implements AcceptanceStore, 
   }
 
   allowFunding(intent: Intent, allowed: boolean) {
-    if (allowed) this.funding.add(intent.binding);
-    else this.funding.delete(intent.binding);
+    const grant = this.submissions.get(intent.key)?.grant;
+    const allocation = grant ? observationAllocation(grant, intent) : intent.binding;
+    if (allowed) this.funding.add(allocation);
+    else this.funding.delete(allocation);
   }
 
   acceptanceCounts() {
@@ -200,15 +206,144 @@ export class MemoryService extends ExecutionFixture implements AcceptanceStore, 
     const row = this.activities.get(receipt.request);
     if (!row || !inScope(access, row.intent.occurrence)) return;
     const submission = this.submissions.get(row.intent.key);
-    const grant = submission?.grant ?? row.intent.key;
-    if (this.grants.has(permission(access, grant, 'inspect')) &&
-        (!submission || this.grants.has(permission(access, grant, 'source')))) return row;
+    const grants = submission ? [submission.grant, row.intent.key] : [row.intent.key];
+    if (grants.some(grant => this.grants.has(permission(access, grant, 'inspect')) &&
+        (!submission || this.grants.has(permission(access, grant, 'source'))))) return row;
   }
 
   activity(access: Access, receipt: Receipt): Activity {
     const row = this.visible(access, receipt);
     if (!row) denied();
     return structuredClone(row);
+  }
+
+  private written = new Map<string, Output[]>();
+  archived = new Set<string>();
+  invocations: string[] = [];
+  results = new Map<string, InvocationResult>();
+  formationFault?: 'unknown' | 'after';
+
+  authoriseFormation(access: Access, intent: Intent) {
+    for (const action of ['inspect', 'source', 'retain', 'execute'] as const) {
+      this.allowMemory(access, intent.key, action, true);
+    }
+  }
+
+  private readable(access: Access, receipt: Receipt) {
+    const row = this.visible(access, receipt);
+    if (!row) denied();
+    const { key } = row.intent;
+    if (!this.grants.has(permission(access, key, 'source'))) denied();
+    return row;
+  }
+
+  profile(access: Access, receipt: Receipt) {
+    const { intent } = this.readable(access, receipt);
+    const grant = this.submissions.get(intent.key)?.grant;
+    const facts = grant && this.observations.get(grant);
+    const terms = profile(this.identity.graphs, facts ? [facts.subject] : []);
+    terms.graphs = terms.graphs.filter(g => pinKey(g.pin) === pinKey(intent.scope.graph));
+    const used = [intent.occurrence.source, intent.subject, ...intent.procedure.inputs].map(pinKey);
+    terms.targets = terms.targets.filter(p => used.includes(pinKey(p)));
+    if (intent.procedure.kind !== 'investigate') terms.investigation = [];
+    return terms;
+  }
+
+  outputHistory(access: Access, receipt: Receipt) {
+    this.readable(access, receipt);
+    return structuredClone(this.written.get(receipt.request) ?? []);
+  }
+
+  outputs(access: Access, receipt: Receipt) {
+    const { outputRevisions } = this.readable(access, receipt);
+    return this.outputHistory(access, receipt).filter(o => o.pin.revision === (outputRevisions?.[o.ordinal] ?? '1'));
+  }
+
+  // Inject damage without going through the normal conditional publication.
+  changeOutput(receipt: Receipt, role: Output['role'], ordinal: number, replacement: Output) {
+    const records = this.written.get(receipt.request)!;
+    const index = records.findLastIndex(o => o.role === role && o.ordinal === ordinal);
+    if (index < 0) denied();
+    records[index] = structuredClone(replacement);
+  }
+
+  private work(access: Access, receipt: Receipt) {
+    const activity = this.readable(access, receipt);
+    const { chain, intent, ceiling } = activity;
+    const { key, scope, funding } = intent;
+    const grant = this.submissions.get(key)?.grant;
+    const allocation = grant ? observationAllocation(grant, intent) : intent.binding;
+    if (!this.grants.has(permission(access, key, 'execute')) ||
+        !this.grants.has(permission(access, key, 'retain')) ||
+        this.archived.has(pinKey(scope.graph)) || this.identity.agents.get(scope.owner)?.state === 'archived' ||
+        !this.funding.has(allocation) ||
+        !isDeepStrictEqual(chain, this.policy.fundingChain(access.context, access.programme, funding.payer)) ||
+        !this.policy.holds(access.context, chain, receipt.request, ceiling, 'formation')) denied();
+    if (intent.origin === 'policy') {
+      const facts = this.history.get(historyKey(intent)) ?? denied();
+      policyIntent(access, intent, facts);
+    } else {
+      const { subject } = intent;
+      if (!grant || !subject.namespace) denied();
+      const facts = this.observations.get(grant) ?? denied();
+      const material = this.submissionMaterial({ ...subject, namespace: subject.namespace }) ?? denied();
+      checkRetention(intent, facts, material);
+    }
+    return {
+      activity, profile: this.profile(access, receipt), outputs: this.outputs(access, receipt),
+      now: this.policy.now(), results: this.results,
+    };
+  }
+
+  claim(proposal: Proposal): Admission;
+  claim(access: Access, receipt: Receipt): Step | undefined;
+  claim(access: Access | Proposal, receipt?: Receipt) {
+    if ('proposal' in access) return super.claim(access);
+    if (!receipt) denied();
+    const work = this.work(access, receipt);
+    const step = claimStep(work, access);
+    if (!step) return;
+    const { activity } = work;
+    const pending = activity.steps[step.ordinal];
+    activity.steps[step.ordinal] = { ...pending, ...structuredClone(step) };
+    activity.version = step.fence;
+    activity.state = 'forming';
+    return step;
+  }
+
+  publish(access: Access, step: Step, outputs: readonly Output[], cost: number) {
+    const work = this.work(access, { request: step.request });
+    const { recovered, group } = checkPublication(work, access, step, { outputs, cost });
+    const { activity, now } = work;
+    const pending = activity.steps[step.ordinal]!;
+    if (!recovered && cost) {
+      this.invocations.push(step.id);
+      if (this.formationFault === 'unknown') {
+        this.formationFault = undefined;
+        pending.uncertain = true;
+        activity.version++;
+        denied();
+      }
+    }
+    const history = this.written.get(step.request) ?? [];
+    this.written.set(step.request, [...history, ...group]);
+    activity.formedAt ??= now;
+    activity.steps[step.ordinal] = { ...structuredClone(step), cost };
+    activity.version++;
+    if (this.formationFault === 'after') {
+      this.formationFault = undefined;
+      denied();
+    }
+  }
+
+  repair(access: Access, receipt: Receipt, ordinal: number) {
+    const work = this.work(access, receipt);
+    const { activity } = work;
+    if (!this.grants.has(permission(access, activity.intent.key, 'repair'))) denied();
+    const { outputRevisions, group } = repairGroup(work, ordinal);
+    this.written.get(receipt.request)!.push(...group);
+    activity.outputRevisions = outputRevisions;
+    activity.version++;
   }
 
   commit(access: Access, intent: Intent, ticket?: Ticket): Receipt {
