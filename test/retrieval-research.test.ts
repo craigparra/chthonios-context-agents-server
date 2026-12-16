@@ -90,7 +90,12 @@ test('Only the designated start can use the question, subject to current permiss
   service.finish(first, failed);
   const child = childRun(receipt);
   assert.equal((await admit(service, { ...child, attempt: 'other' })).kind, 'denied');
+  const proposal = await service.prepare(child);
+  const held = service.policy.balance(child.context, 'root');
   service.allowPin(toLibrarian, plan, 'read', false);
+  assert.equal(service.claim(proposal).kind, 'denied');
+  assert.equal(service.attemptsUsed(child), 0);
+  assert.deepEqual(service.policy.balance(child.context, 'root'), held);
   assert.equal((await admit(service, child)).kind, 'denied');
   service.allowPin(toLibrarian, plan, 'read', true);
   const handle = await start(fixture, child);
@@ -113,7 +118,7 @@ test('Withdrawal after settlement fences launch even with an accepted receipt', 
 });
 
 test('Only a delivered, digest-bound finding is recoverable without a notification', async () => {
-  for (const variant of ['incomplete', 'corrupt', 'persona', 'unread', 'valid']) {
+  for (const variant of ['corrupt', 'incomplete', 'persona', 'unread', 'valid']) {
     const fixture = await reviewOrders();
     const { service, question, childRun, run, history, toSecretariat } = fixture;
     const first = await start(fixture, run('first'));
@@ -135,6 +140,9 @@ test('Only a delivered, digest-bound finding is recoverable without a notificati
     const projected = answer();
     if (variant !== 'valid') {
       assert.equal(projected.kind, 'gap');
+      service.allowPin(toSecretariat, history, 'read', false);
+      assert.equal(service.note(replacement, { kind: 'save', investigation: 'Ledger', id: 'n',
+        expected: 0, text: 'Still awaiting research.' }).kind, 'note');
       continue;
     }
     assert.equal(projected.kind, 'handover');

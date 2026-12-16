@@ -253,10 +253,17 @@ export class ExecutionFixture implements ContextService {
     return this.propose(request, activation);
   }
 
+  // Additional service-specific authority can change independently of the
+  // account balances and policy revision. Recheck it at the claim boundary.
+  protected permitsRun(_request: Run): boolean {
+    return true;
+  }
+
   private propose({ context, attempt, actor, appointment, commission }: Run, activation?: Activation) {
     const proposal = Object.freeze({ proposal: Symbol() });
     if ([context, attempt, actor, appointment, commission].every(validText)) {
       const request = { context, attempt, actor, appointment, commission };
+      if (!this.permitsRun(request)) return proposal;
       if (activation && !isDeepStrictEqual(request, this.activations.get(activation)?.request)) return proposal;
       const start = this.entries.has(key(request)) ? undefined : this.resolveAuthority(request);
       this.proposals.set(proposal, {
@@ -269,7 +276,7 @@ export class ExecutionFixture implements ContextService {
   claim(proposal: Proposal): Admission {
     const denied = { kind: 'denied', reason: 'Admission denied' } as const;
     const prepared = this.proposals.get(proposal);
-    if (!prepared) return denied;
+    if (!prepared || !this.permitsRun(prepared.request)) return denied;
     const { request, start, activation } = prepared;
     const registration = activation && this.activations.get(activation);
     if (activation && !registration?.current()) {

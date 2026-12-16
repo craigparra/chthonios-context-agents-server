@@ -13,7 +13,7 @@ import { resolve, type Binding } from '../src/retrieval/policy.ts';
 import { inherit, revise, type Note, type NoteOp } from '../src/retrieval/window.ts';
 import { allocate } from '../src/retrieval/funding.ts';
 import {
-  authorised, researchKey, researchPlans,
+  authorised, projectHandover, researchKey, researchPlans,
   type Accepted, type Mandate, type Question, type ResearchReceipt, type ResearchStore,
 } from '../src/retrieval/research.ts';
 import { MemoryService } from './memory-service.ts';
@@ -239,24 +239,24 @@ export class RetrievalService extends MemoryService implements ResearchStore {
     return structuredClone(run);
   }
 
-  override async prepare(request: Run) {
-    const run = this.mandate?.run;
-    if (run && request.context === run.context && request.commission === run.commission) {
-      const row = [...this.research.values()].find(r => r.accepted.mandate.run.attempt === request.attempt);
-      if (!row?.ready || !this.authorisedResearch(row.start, row.accepted.question, row.accepted) ||
-          !this.canTransfer(row.input)) return { proposal: Symbol() };
-    }
-    return super.prepare(request);
+  private researchFor(request: Run) {
+    return [...this.research.values()].find(({ accepted: { mandate: { run } } }) =>
+      run.context === request.context && run.commission === request.commission);
+  }
+
+  protected override permitsRun(request: Run) {
+    const row = this.researchFor(request);
+    return !row || (row.ready === true && request.attempt === row.accepted.mandate.run.attempt &&
+      !!this.authorisedResearch(row.start, row.accepted.question, row.accepted) && this.canTransfer(row.input));
   }
 
   override check(handle: Handle) {
     super.check(handle);
-    if (!this.mandate) return;
+    if (!this.research.size) return;
     const { start } = this.submissionContext(handle);
-    if (start.commission !== this.mandate.child.ref || start.context !== this.mandate.run.context) return;
-    const row = [...this.research.values()].find(r => r.accepted.mandate.run.attempt === start.attempt);
-    if (!row?.ready || !this.authorisedResearch(row.start, row.accepted.question, row.accepted) ||
-        !this.canTransfer(row.input)) throw Error('Unavailable');
+    const row = this.researchFor(start);
+    if (!row) return;
+    if (!this.permitsRun(start)) throw Error('Unavailable');
     row.worker = handle;
     this.inputs(handle).set(row.accepted.receipt.id, row.input);
   }
@@ -268,12 +268,13 @@ export class RetrievalService extends MemoryService implements ResearchStore {
     const row = this.research.get(researchKey(start, requestId));
     if (!row?.worker || !this.authorisedResearch(start, row.accepted.question, row.accepted)) return;
     const snapshot = this.submissionContext(row.worker);
-    if (snapshot.status !== 'succeeded') return;
+    const handover = projectHandover(requestId, row.accepted, snapshot);
+    if (handover.kind === 'gap') return;
     const { context, programme, actor, appointment: recipient } = start;
     const input = this.transfer(row.worker, { context, programme, actor, recipient, purpose: 'handover' }, policies);
     if (!input) return;
     this.inputs(handle).set(row.accepted.receipt.id, input);
-    return { accepted: structuredClone(row.accepted), snapshot };
+    return handover;
   }
 
   private inputs(handle: Handle) {

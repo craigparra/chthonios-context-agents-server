@@ -28,7 +28,7 @@ export interface ResearchStore {
   // Check and commit in one synchronous transaction, including retry recovery.
   issueResearch(handle: Handle, question: Question): ResearchReceipt | undefined;
   // Check both mandates and all disclosure dependencies before projection.
-  readResearch(handle: Handle, requestId: string): { accepted: Accepted; snapshot: Snapshot } | undefined;
+  readResearch(handle: Handle, requestId: string): Handover | undefined;
 }
 
 const gap = { kind: 'gap' } as const;
@@ -73,29 +73,33 @@ export function commission(store: ResearchStore, handle: Handle, q: Question): R
 
 export function handover(store: ResearchStore, handle: Handle, id: string): Handover | Gap {
   try {
-    const row = store.readResearch(handle, id);
-    if (!row) return gap;
-    const { accepted: { question, mandate }, snapshot: { start, status, finish, actions, invalidated } } = row;
-    const { run, generation, classRevision, terms, policies } = mandate;
-    if (question.requestId !== id || invalidated || status !== 'succeeded' || finish?.status !== 'succeeded' ||
-        start.context !== run.context || start.attempt !== run.attempt || start.commission !== run.commission ||
-        start.actor !== run.actor || start.appointment !== run.appointment || finish.performer !== run.appointment ||
-        start.generation !== generation || start.classRevision !== classRevision || start.termsRevision !== terms.revision ||
-        !isDeepStrictEqual(start.policyRevisions, policies.map(p => p.revision))) return gap;
-    const { answer, evidence } = finish.result;
-    const delivered = new Set(actions.flatMap(a =>
-      a.reason === 'persona' || a.kind === 'loadSkill' ? [] : a.delivered ?? []).map(resourceKey));
-    if (!validText(answer) || !evidence.length || !evidence.every(ref => delivered.has(resourceKey(ref)))) return gap;
-    const reference = JSON.stringify([start.context, start.programme, start.attempt, 'finding']);
-    const digest = createHash('sha256').update(JSON.stringify(finish.result)).digest('hex');
-    if (!isDeepStrictEqual(finish.outputs, [{ reference, digest }])) return gap;
-    const finding = { context: start.context, apiVersion: 'memory.chthonios.org/v1', namespace: 'findings',
-      kind: 'Finding', name: reference, revision: digest };
-    return structuredClone({
-      kind: 'handover', request: id, performer: finish.performer, finding, answer, citations: evidence,
-      limitations: [question.scope], status: 'complete',
-    });
+    return structuredClone(store.readResearch(handle, id) ?? gap);
   } catch {
     return gap;
   }
+}
+
+// Validate before the service records any dependencies for the recipient.
+export function projectHandover(id: string, accepted: Accepted, snapshot: Snapshot): Handover | Gap {
+  const { question, mandate } = accepted;
+  const { start, status, finish, actions, invalidated } = snapshot;
+  const { run, generation, classRevision, terms, policies } = mandate;
+  if (question.requestId !== id || invalidated || status !== 'succeeded' || finish?.status !== 'succeeded' ||
+      start.context !== run.context || start.attempt !== run.attempt || start.commission !== run.commission ||
+      start.actor !== run.actor || start.appointment !== run.appointment || finish.performer !== run.appointment ||
+      start.generation !== generation || start.classRevision !== classRevision || start.termsRevision !== terms.revision ||
+      !isDeepStrictEqual(start.policyRevisions, policies.map(p => p.revision))) return gap;
+  const { answer, evidence } = finish.result;
+  const delivered = new Set(actions.flatMap(a =>
+    a.reason === 'persona' || a.kind === 'loadSkill' ? [] : a.delivered ?? []).map(resourceKey));
+  if (!validText(answer) || !evidence.length || !evidence.every(ref => delivered.has(resourceKey(ref)))) return gap;
+  const reference = JSON.stringify([start.context, start.programme, start.attempt, 'finding']);
+  const digest = createHash('sha256').update(JSON.stringify(finish.result)).digest('hex');
+  if (!isDeepStrictEqual(finish.outputs, [{ reference, digest }])) return gap;
+  const finding = { context: start.context, apiVersion: 'memory.chthonios.org/v1', namespace: 'findings',
+    kind: 'Finding', name: reference, revision: digest };
+  return structuredClone({
+    kind: 'handover', request: id, performer: finish.performer, finding, answer, citations: evidence,
+    limitations: [question.scope], status: 'complete',
+  });
 }
