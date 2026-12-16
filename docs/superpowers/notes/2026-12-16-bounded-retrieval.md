@@ -20,6 +20,12 @@ Use independently versioned retrieval policies with bindings to classes, mandate
 
 Each route has an explicit allowance. Record what the platform surfaced, what the agent pursued and what the agent identified as grounds for its judgement. These records let evaluators compare retrieval policies, including cases where a consequential memory came to light only later.
 
+## Recall allowances
+
+**Agreed.** Retrieval policy protects capacity for mandatory attention, reconciliation and completing the determination. It caps automatic recall so unsolicited material cannot fill the working context. The agent can allocate the remaining discretionary capacity between its own investigation and commissioned research within its mandate. Account for context space, expenditure, time and actions separately.
+
+The commissioning authority controls the overall limits. If the Secretariat discovers a dependency that needs more investigation than it can fund, it can report the shortfall as a finding, explain the additional work and request more resources or a revised commission. Further expenditure requires authority. The outstanding obligation remains visible.
+
 ## When the material exceeds the window
 
 Retrieval policy establishes attention obligations under the [commitment framework](../../commitments-and-custody.md). It specifies both the attention required and the evidence needed to demonstrate fulfilment.
