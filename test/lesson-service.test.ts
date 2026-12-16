@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { admit } from '../src/execution/admission.ts';
+import { certify, dispose } from '../src/lessons/certification.ts';
 import { contextOps } from '../src/execution/context.ts';
 import { proposeReview } from './lesson-scripts.ts';
 import { history } from './lesson-history.ts';
@@ -211,4 +212,79 @@ test('an assigned analyst can recover the confirmed assessment after settlement'
   assert.equal(settled.status, 'succeeded');
   assert.deepEqual(service.decisionFacts(start)?.assessments, [assessment]);
   assert.deepEqual(service.assessments({ ...start, appointment: 'another' }), []);
+});
+
+async function billingReader() {
+  const w = await lessonAppointments();
+  const agent = await w.appoint('billing');
+  const { pin, analyst: adoption, decide } = w.scenario;
+  const { l1, mapping7 } = w.data;
+  const graph = pin('Graph', 'class-lessons');
+  const common = { graph, authority: pin('Mandate', 'curate'), issuer: l1.author, effectiveAt: 1, recordedAt: 1 };
+  w.store.seed({ ...common, tag: 'lesson', pin: l1.pin, payload: l1 });
+  w.store.seed({ ...common, tag: 'source', pin: mapping7, payload: {} });
+  assert.equal(decide(adoption).kind, 'committed');
+  const b = w.billing(agent);
+  w.grantGuidance(b.base, adoption, true, false);
+  return { w, agent, b, adoption };
+}
+
+test('expiry after projection prevents selection, continued display and use in the same attempt', async () => {
+  const { w, agent, b, adoption } = await billingReader();
+  const target = b.pin('Declaration', 'use');
+  const job = w.prepare(agent, 'apply', { task: 'Check the reader.', work: b.originalFinding, duty: b.billing,
+    adoptions: [adoption.pin], materials: [{ pin: b.alias, text: 'Ledger reader via alias' }],
+    commands: [{ action: 'use', target, references: [b.alias, adoption.pin, adoption.lesson] }] });
+  w.store.setUseAdmission(b.base, target, { actor: b.base.actor, source: 'agent', work: b.originalFinding,
+    graph: b.graph, authority: job.authority, now: w.policy.now(), evidence: [b.alias], cleared: true,
+    delivered: { lesson: adoption.lesson, adoption: adoption.pin } });
+  const { broker, card, stop } = await begin(w.service, job.run);
+  assert.deepEqual(card.actions, ['use']);
+  w.policy.setTime(adoption.period.until - 1);
+  assert.equal(w.service.select(b.base, [adoption.pin], 1).length, 1);
+  w.policy.setTime(adoption.period.until);
+  assert.deepEqual(w.service.select(b.base, [adoption.pin], 1), []);
+  w.policy.setTime(101);
+  assert.deepEqual(w.service.select(b.base, [adoption.pin], 1), []);
+  assert.throws(() => broker.current());
+  assert.throws(() => broker.apply({ kind: 'lesson', request: { ...card.bindings[0]!, action: 'use',
+    references: card.references.map(r => r.id), relationship: 'relied-upon', reason: 'Alias matched.' } }));
+  assert.equal(w.store.read(target), undefined);
+  stop();
+});
+
+test('recommendations outrank informative guidance after required material', async () => {
+  const { w, b, adoption } = await billingReader();
+  const { pin, decide } = w.scenario;
+  const candidates = (['informative', 'recommended', 'consider', 'presumptive'] as const).map(level => {
+    const row = { ...adoption, level, pin: pin('Adoption', level), graph: pin('Graph', level),
+      assessment: pin('Review', level), endorsement: pin('Endorsement', level),
+      authority: pin('Mandate', level), release: pin('Release', level) };
+    assert.equal(decide(row).kind, 'committed');
+    w.store.setGuidanceAccess(b.base, row.pin, { role: row.conditions.class.name, conditions: row.conditions,
+      now: w.policy.now(), alternative: true, clearanceRequired: false });
+    return row.pin;
+  });
+  const levels = (pins: typeof candidates, limit: number) => w.service.select(b.base, pins, limit).map(r => r.level);
+  assert.deepEqual(levels(candidates.slice(0, 2), 1), ['recommended']);
+  assert.deepEqual(levels([...candidates, adoption.pin], 4), ['mandatory', 'presumptive', 'consider', 'recommended']);
+});
+
+test('the service clock governs both assurance reviews and the later disposition', async () => {
+  const { w, b } = await billingReader();
+  w.policy.setTime(17);
+  const original = b.original;
+  w.policy.setTime(21);
+  for (const view of ['visible', 'protected'] as const) {
+    b.assess(original);
+    b.assess(original, 'satisfied', view, row => ({ ...row, period: { ...row.period, until: 21 } }));
+    assert.deepEqual(certify(w.store, b.certifier, original), { kind: 'pending' });
+  }
+  b.assess(original);
+  assert.equal(certify(w.store, b.certifier, original).kind, 'committed');
+  assert.equal(w.store.read(original.target)?.recordedAt, 21);
+  const closing = b.closing(original);
+  w.policy.setTime(90);
+  assert.deepEqual(dispose(w.store, b.secretariat, closing), { kind: 'denied' });
+  assert.equal(b.state(b.billing), 'open');
 });

@@ -64,6 +64,8 @@ export type Use = Readonly<{
   reasons: readonly string[];
 }>;
 
+const maxEvidence = 128;
+
 // Links are exact assertions in the same context, even when a claim or
 // contribution carries them. Read legacy payloads as untrusted input.
 export function supportAssertions(source: Entry | undefined, expected: Pin): readonly Pin[] | undefined {
@@ -74,7 +76,7 @@ export function supportAssertions(source: Entry | undefined, expected: Pin): rea
     const assertions = source.tag === 'claim' ? (payload as Claim).assertions :
       source.tag === 'contribution' ? [(payload as Contribution).assertion?.pin] :
       source.tag === 'assertion' ? [payload.pin] : undefined;
-    if (!Array.isArray(assertions) || assertions.length === 0) return undefined;
+    if (!Array.isArray(assertions) || assertions.length === 0 || assertions.length > maxEvidence) return undefined;
     return [...assertions].every(pin => pin?.context === expected.context && pin.kind === 'Statement' &&
       pin.apiVersion === 'context.chthonios.org/v1' && pinKey(pin).length > 0) ? assertions : undefined;
   } catch {
@@ -93,15 +95,17 @@ export function resolveSupportAssertions(source: Entry | undefined, pin: Pin, re
 }
 
 export function useEvidence(pins: readonly Pin[], read: ReadEntry): readonly Pin[] | undefined {
+  if (!Array.isArray(pins) || pins.length > maxEvidence) return undefined;
   const evidence: Pin[] = [];
   for (const pin of pins) {
     const source = read(pin);
     if (!source || pinKey(source.pin) !== pinKey(pin)) return undefined;
+    if (evidence.length >= maxEvidence) return undefined;
     evidence.push(pin);
     if (source.tag === 'assertion' || source.tag === 'claim' || source.tag === 'contribution') {
       const assertions = resolveSupportAssertions(source, pin, read);
-      if (!assertions) return undefined;
-      evidence.push(...assertions);
+      if (!assertions || evidence.length + assertions.length > maxEvidence) return undefined;
+      for (const assertion of assertions) evidence.push(assertion);
     }
   }
   return evidence;

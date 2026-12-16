@@ -167,7 +167,7 @@ type AdoptionCase = Readonly<{
 }>;
 
 export function adoptionScenario(shared?: LessonStore, classGraph?: string,
-  deployment?: { classRevision: string; personaRevision: string; mandate: string }) {
+  deployment?: { classRevision: string; personaRevision: string; mandate: string; from: number }) {
   const { l1, l2, mapping7, first } = example();
   const store = shared ?? new LessonStore();
   const pin = (kind: string, name: string, revision = '1'): Pin => ({
@@ -187,7 +187,7 @@ export function adoptionScenario(shared?: LessonStore, classGraph?: string,
   function initial(className: string, purpose: string, level: Adoption['level']): Adoption {
     return {
       pin: pin('Adoption', className), graph: pin('Graph', className), conditions: conditionsFor(className, purpose),
-      purpose, level, lesson: l1.pin, period: { from: 10, until: 90 }, succession,
+      purpose, level, lesson: l1.pin, period: { from: deployment?.from ?? 10, until: 90 }, succession,
       authority: pin('Mandate', className + '-adopt'), assessment: pin('Review', className),
       endorsement: pin('Endorsement', className), release: pin('Release', className), mode: 'explicit',
     };

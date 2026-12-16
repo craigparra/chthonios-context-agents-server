@@ -288,3 +288,30 @@ for (const tag of ['claim', 'contribution'] as const) {
     assert.equal(store.read(held.target), undefined);
   });
 }
+
+for (const change of ['revoked', 'programme', 'role'] as const) {
+  test('material reliance rechecks disclosure after admission for ' + change, () => {
+    const { store, pin, billing, analyst, authority, dependentFinding, graph, operation, relied } =
+      scenario('assertion', false, true);
+    const historical = store.read(relied)!;
+    const payload = historical.payload as Use;
+    const caller = change === 'programme' ? { ...billing, programme: 'orders' } : billing;
+    const target = pin('LessonUse', 'fresh-reliance');
+    store.setUseAdmission(caller, target, { actor: caller.actor, source: 'agent', graph, work: dependentFinding,
+      authority, now: 10, evidence: payload.evidence, cleared: true,
+      delivered: { lesson: analyst.lesson, adoption: analyst.pin } });
+    const request = operation(target, payload, caller);
+    if (change === 'revoked') store.setDisclosureAuthority(store.read(analyst.release)!.authority, undefined);
+    if (change === 'role') {
+      const scope = store.atomic(tx => tx.adoptionScope!(analyst))!;
+      store.setAdoptionScope(analyst, { ...scope, audience: { ...scope.audience, role: 'architect' } });
+    }
+    assert.deepEqual(recordUse(store, caller, request), { kind: 'pending' });
+    assert.equal(store.read(target), undefined);
+    assert.deepEqual(store.read(relied), historical);
+    if (change === 'revoked') {
+      assert.equal(recordUse(store, caller, { ...request,
+        payload: { ...payload, relationship: 'investigated' } }).kind, 'committed');
+    }
+  });
+}

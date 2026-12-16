@@ -4,6 +4,7 @@ import { validText } from '../execution/terms.ts';
 import { pinKey, type Access, type Pin } from '../memory/policy.ts';
 import { sameBasis, type Basis } from '../retrieval/basis.ts';
 import { continuity, type Adoption } from './adoption.ts';
+import { releaseCovers } from './disclosure.ts';
 import { commit, type Entry, type Operation, type Result, type Store, type Transaction } from './operations.ts';
 import { useEvidence, type Use } from './records.ts';
 
@@ -98,7 +99,8 @@ export function recordUse(store: Store, access: Access, op: Operation<UseDraft &
       const scope = tx.adoptionScope?.(adoption);
       const head = tx.adoptionHead?.(adoption);
       if (!grant.cleared || !scope || !head || !samePin(head.adoption.pin, adoption.pin) ||
-          continuity(adoption, scope.conditions) !== 'eligible' ||
+          continuity(adoption, scope.conditions) !== 'eligible' || scope.audience.programme !== access.programme ||
+          !releaseCovers(tx, adoption, grant.now, scope.audience) ||
           !tx.adoptionSuspended || head.suspended ||
           tx.adoptionSuspended(adoption, adoption.graph, evidence) ||
           (!samePin(adoption.graph, grant.graph) && tx.adoptionSuspended(adoption, grant.graph, evidence))) return undefined;

@@ -200,7 +200,7 @@ export function fixture(level: Adoption['level'], allowAlternative: boolean, act
       const attempt = 'attempt-' + suffix;
       const requirement: Requirement = { ...proofRule(method), material, duty, responsible: access.recipient,
         basis, purpose: base.purpose, operation: 'approve', assurance,
-        ...(wrongRule ? { id: 'other-reader', revision: 'r2' } : {}) };
+        ...(wrongRule === 'id' && { id: 'other-reader' }), ...(wrongRule === 'revision' && { revision: 'r2' }) };
       const assessment = assessProof(requirement, { actor: access.actor, appointment: access.recipient, attempt,
         deliveries: [{ actor: access.actor, attempt, purpose: access.purpose, ref, pin: material,
           level: 'source', content: 'Ledger reader is identified by the mapping.' }],

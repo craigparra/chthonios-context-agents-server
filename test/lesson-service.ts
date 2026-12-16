@@ -30,7 +30,7 @@ const key = (run: Run) => JSON.stringify([run.context, run.attempt]);
 export class LessonService extends RetrievalService {
   protected override monotonicNow() { return this.policy.now(); }
 
-  readonly store = new LessonStore();
+  readonly store = new LessonStore(() => this.policy.now());
   private assignments = new Map<string, Assignment>();
   private lessonResults = new WeakMap<Handle, Result>();
   private pages = new WeakMap<Handle, { query: Query; page: Page }[]>();
@@ -134,9 +134,10 @@ export class LessonService extends RetrievalService {
       const view = guidance(this.store, access, pin);
       return view ? [view] : [];
     });
-    const required = rows.filter(row => row.level === 'mandatory');
-    if (required.length > limit) throw Error('Mandatory guidance unavailable');
-    return [...required, ...rows.filter(row => row.level !== 'mandatory')].slice(0, limit);
+    const priority = { mandatory: 0, presumptive: 1, consider: 2, recommended: 3, informative: 4 };
+    rows.sort((a, b) => priority[a.level] - priority[b.level]);
+    if (rows[limit]?.level === 'mandatory') throw Error('Mandatory guidance unavailable');
+    return rows.slice(0, limit);
   }
 
   override check(handle: Handle) {

@@ -240,3 +240,34 @@ test('a trace inspection must occur after the provisional finding and by the cor
   f.assess(timely);
   assert.equal(certify(f.store, f.certifier, timely).kind, 'committed');
 });
+
+for (const hidden of [false, true]) {
+  test((hidden ? 'protected' : 'visible') + ' suspension blocks closure before impact traversal', () => {
+    const f = billingDecisions();
+    assert.equal(certify(f.store, f.certifier, f.original).kind, 'committed');
+    const historical = f.store.read(f.original.target);
+    f.correctNamespace(hidden);
+    assert.deepEqual(f.store.unresolvedReviews(f.correction), []);
+    assert.deepEqual(dispose(f.store, f.secretariat, f.closing(f.original)), { kind: 'pending' });
+    assert.equal(f.state(f.billing), 'open');
+    assert.deepEqual(f.store.read(f.original.target), historical);
+    const trace = f.trace();
+    f.assess(trace);
+    assert.equal(certify(f.store, f.certifier, trace).kind, 'committed');
+    assert.equal(dispose(f.store, f.secretariat, f.closing(trace)).kind, 'committed');
+  });
+}
+
+test('consideration can conclude against use without a trace policy or mandatory exception', () => {
+  const f = billingDecisions('consider', false);
+  const missing = f.prepare('justified-departure', { noProof: true });
+  f.assess(missing);
+  assert.equal(certify(f.store, f.certifier, missing).kind, 'pending');
+  const assessed = f.prepare('justified-departure');
+  f.assess(assessed);
+  assert.equal(certify(f.store, f.certifier, assessed).kind, 'committed');
+  const mandatory = billingDecisions('mandatory', false);
+  const departure = mandatory.prepare('justified-departure');
+  mandatory.assess(departure);
+  assert.equal(certify(mandatory.store, mandatory.certifier, departure).kind, 'pending');
+});

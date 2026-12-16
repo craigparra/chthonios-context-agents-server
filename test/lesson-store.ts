@@ -15,6 +15,19 @@ function grantKey({ context, programme, actor, recipient, purpose }: Access, own
 }
 
 export class LessonStore implements Store {
+  readonly #clock?: () => number;
+
+  constructor(clock?: () => number) {
+    this.#clock = clock;
+  }
+
+  // Standalone fixtures supply the time explicitly. The supervised service
+  // resolves it anew for every grant, even during a long-running attempt.
+  #current<T extends { now: number }>(grant: T | undefined): T | undefined {
+    if (!grant) return;
+    return structuredClone(this.#clock ? { ...grant, now: this.#clock() } : grant);
+  }
+
   #bases = new Map<string, Basis>();
   #entries = new Map<string, Entry>();
   #adoptions = new Map<string, Pin>();
@@ -42,6 +55,7 @@ export class LessonStore implements Store {
   #certificationAdmissions = new Map<string, CertificationAccess>();
   #certificationGrants = new Map<string, DecisionGrant>();
   #certificationScopes = new Map<string, NonNullable<ReturnType<CertificationTransaction['scope']>>>();
+  #protectedWorkGraphs = new Map<string, readonly Pin[]>();
   #dispositions = new Map<string, Pin>();
   #reviewsByWork = new Map<string, Map<string, Entry<ReviewObligation>>>();
   #certificationAssignments = new Map<string, Pin>();
@@ -74,6 +88,10 @@ export class LessonStore implements Store {
   }
 
   #indexCertification(entry: Entry): void {
+    if (entry.tag === 'certification-assurance' && entry.protected) {
+      const { certification, workGraphs } = entry.payload as { certification: Pin; workGraphs: readonly Pin[] };
+      this.#protectedWorkGraphs.set(pinKey(certification), workGraphs);
+    }
     if (entry.tag === 'impact-review-obligation') {
       const review = entry as Entry<ReviewObligation>;
       const work = pinKey(review.payload.work);
@@ -217,19 +235,19 @@ export class LessonStore implements Store {
         lessonAdmission: (access, target) => structuredClone(this.#admissions.get(grantKey(access, '', target))),
         currentLesson: pin => structuredClone(this.#heads.get(pinKey({ ...pin, revision: 'head' }))),
         rotatePendingContributions: (policy, limit) => this.#rotatePending(policy, limit),
-        adoptionScope: row => structuredClone(this.#adoptionScopes.get(adoptionScopeKey(row))),
+        adoptionScope: row => this.#current(this.#adoptionScopes.get(adoptionScopeKey(row))),
         adoptionHead: row => {
           const adoption = this.#adoptionHeads.get(adoptionScopeKey(row));
           if (adoption) return { adoption: structuredClone(adoption), suspended: this.#suspended.has(pinKey(adoption.pin)) || this.#lessonIndex.suspended(adoption) };
         },
         decisionAuthority: pin => structuredClone(this.#decisionAuthorities.get(pinKey(pin))),
-        disclosureAuthority: pin => structuredClone(this.#disclosureAuthorities.get(pinKey(pin))),
-        guidanceAccess: (access, adoption) => structuredClone(this.#guidanceAccess.get(grantKey(access, '', adoption))),
+        disclosureAuthority: pin => this.#current(this.#disclosureAuthorities.get(pinKey(pin))),
+        guidanceAccess: (access, adoption) => this.#current(this.#guidanceAccess.get(grantKey(access, '', adoption))),
         adoptionSuspended: (adoption, graph, evidence) =>
           this.#suspended.has(pinKey(adoption.pin)) ||
           this.#lessonIndex.suspended(adoption, graph, evidence, pin => this.#entries.get(pinKey(pin))),
         certification: {
-          admission: (access, target) => structuredClone(this.#certificationAdmissions.get(grantKey(access, '', target))),
+          admission: (access, target) => this.#current(this.#certificationAdmissions.get(grantKey(access, '', target))),
           grant: authority => structuredClone(this.#certificationGrants.get(pinKey(authority))),
           scope: (target, view) => {
             const current = structuredClone(this.#certificationScopes.get(JSON.stringify([pinKey(target), view])));
@@ -240,14 +258,15 @@ export class LessonStore implements Store {
           },
           scopeBasis: (target, view) =>
             structuredClone(this.#certificationScopes.get(JSON.stringify([pinKey(target), view]))?.basis),
+          protectedWorkGraphs: decision => structuredClone(this.#protectedWorkGraphs.get(pinKey(decision))),
           disposition: duty => this.disposition(duty),
           reviewFor: work => structuredClone(this.#reviewsByWork.get(pinKey(work))?.values().next().value),
           reviewAssignment: duty => structuredClone(this.#certificationAssignments.get(pinKey(duty))),
         },
         impact: {
-          useAdmission: (access, target) => structuredClone(this.#useAdmissions.get(grantKey(access, '', target))),
-          challengeAdmission: (access, target) => structuredClone(this.#challengeAdmissions.get(grantKey(access, '', target))),
-          impactAccess: (access, target) => structuredClone(this.#impactAccess.get(grantKey(access, '', target))),
+          useAdmission: (access, target) => this.#current(this.#useAdmissions.get(grantKey(access, '', target))),
+          challengeAdmission: (access, target) => this.#current(this.#challengeAdmissions.get(grantKey(access, '', target))),
+          impactAccess: (access, target) => this.#current(this.#impactAccess.get(grantKey(access, '', target))),
           impactIndex: (subject, graphs, purpose) => this.#lessonIndex.page(subject, graphs, purpose),
           impactKey: () => Uint8Array.from(this.#lessonIndex.key),
           reviewProgress: challenge => this.#lessonIndex.progress(challenge),

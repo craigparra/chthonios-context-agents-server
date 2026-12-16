@@ -77,7 +77,7 @@ export async function lessonAppointments() {
     const agent = await platform.appoint(seat);
     if (!seat.programme) return agent;
     if (scenario.analyst.graph.name !== agent.classGraph) scenario = adoptionScenario(store, agent.classGraph, {
-      classRevision: agent.currentRevision, personaRevision: agent.currentPersona, mandate: 'billing-mandate',
+      classRevision: agent.currentRevision, personaRevision: agent.currentPersona, mandate: 'billing-mandate', from: policy.now(),
     });
     const programme = seat.programme;
     const mandate = role + '-mandate';

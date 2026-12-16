@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { validateLesson } from '../src/lessons/records.ts';
+import { useEvidence, validateLesson } from '../src/lessons/records.ts';
 import { pinKey } from '../src/memory/policy.ts';
 import { example } from './lesson-fixture.ts';
 
@@ -33,4 +33,18 @@ test('revision pins survive recreation', () => {
   assert.equal(validateLesson({ ...l1, guidance: '\ud800' }, undefined, originals), false);
   const unrelatedStatement = { ...first.pin, apiVersion: 'other.chthonios.org/v1' };
   assert.equal(validateLesson({ ...l1, supports: [unrelatedStatement] }, undefined, [unrelatedStatement]), false);
+});
+
+test('legacy claim expansion is bounded before reading assertions', () => {
+  const { claim, first } = example();
+  const common = { issuer: first.author, graph: first.graph, authority: first.graph, effectiveAt: 1, recordedAt: 1 };
+  const oversized = { ...claim, assertions: Array(150000).fill(first.pin) };
+  let reads = 0;
+  const evidence = useEvidence([claim.pin], pin => {
+    if (pin === claim.pin) return { ...common, tag: 'claim', pin, payload: oversized };
+    reads++;
+    return { ...common, tag: 'assertion', pin, payload: first };
+  });
+  assert.equal(evidence, undefined);
+  assert.equal(reads, 0);
 });

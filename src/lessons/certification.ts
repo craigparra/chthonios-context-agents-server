@@ -50,6 +50,7 @@ export interface CertificationTransaction {
   scope(proposal: Pin, view: 'visible' | 'protected'): Scope | undefined;
   scopeBasis(proposal: Pin, view: 'visible' | 'protected'): Basis | undefined;
   disposition(duty: Pin): Pin | undefined;
+  protectedWorkGraphs(decision: Pin): readonly Pin[] | undefined;
   reviewAssignment(duty: Pin): Pin | undefined;
   reviewFor(work: Pin): Entry<ReviewObligation> | undefined;
 }
@@ -174,6 +175,17 @@ function proofQualifies(tx: Transaction, pin: Pin, row: Certification, finding: 
     (assurance !== 'consideration' || (validText(claim.disposition?.effect) && validText(claim.disposition?.reason)));
 }
 
+function relianceCurrent(tx: Transaction, adoption: Adoption, graph: Pin, evidence: readonly Pin[],
+  protectedGraphs: readonly Pin[], now: number) {
+  const head = tx.adoptionHead?.(adoption);
+  if (!head || !same(head.adoption.pin, adoption.pin) || head.suspended ||
+      !active(adoption.period, now) || !tx.adoptionSuspended) return false;
+  for (const work of [adoption.graph, graph, ...protectedGraphs]) {
+    if (tx.adoptionSuspended(adoption, work, evidence)) return false;
+  }
+  return true;
+}
+
 type Prepared = Readonly<{ entries: readonly Entry[]; protectedBasis: Basis }> | Readonly<{ kind: 'stale' }> | undefined;
 
 function prepare(tx: Transaction, access: Access, op: Operation<Certification>, grant: CertificationAccess): Prepared {
@@ -201,7 +213,6 @@ function prepare(tx: Transaction, access: Access, op: Operation<Certification>, 
   if (protectedScope.kind !== 'complete' ||
       !visible.members.every(member => protectedScope.members.some(pin => same(pin, member)))) return;
   const current = tx.adoptionScope?.(adoption);
-  const head = tx.adoptionHead?.(adoption);
   if (duty.programme !== access.programme || duty.purpose !== access.purpose || policy.purpose !== access.purpose ||
       !same(duty.policy, row.policy) || !same(policy.criterion, duty.criterion) ||
       !recordAt(policyRecord, dutyRecord.effectiveAt) ||
@@ -226,10 +237,8 @@ function prepare(tx: Transaction, access: Access, op: Operation<Certification>, 
   if (underReview(tx, finding.pin)) return;
 
   if (row.method === 'alias-check') {
-    if (!head || !same(head.adoption.pin, adoption.pin) || head.suspended ||
-        !active(adoption.period, now) || use.relationship !== 'relied-upon' || !tx.adoptionSuspended ||
-        tx.adoptionSuspended(adoption, adoption.graph, evidence) ||
-        [finding.graph, ...assurance.workGraphs].some(graph => tx.adoptionSuspended?.(adoption, graph, evidence))) return;
+    if (use.relationship !== 'relied-upon' ||
+        !relianceCurrent(tx, adoption, finding.graph, evidence, assurance.workGraphs, now)) return;
   } else if (use.relationship !== 'rejected') return;
 
   let proofAfter: number | undefined;
@@ -244,7 +253,7 @@ function prepare(tx: Transaction, access: Access, op: Operation<Certification>, 
     proofAfter = original.recordedAt;
   }
 
-  if (row.method === 'justified-departure' && adoption.level !== 'presumptive') return;
+  if (row.method === 'justified-departure' && !['consider', 'presumptive'].includes(adoption.level)) return;
   if (row.method === 'exception') {
     if (adoption.level !== 'mandatory' || !row.procedure ||
         !reviewQualifies(tx, row.procedure, 'approve-exception', access, op, finding, duty, basis, f.evidence, now, graph)) return;
@@ -269,7 +278,7 @@ function prepare(tx: Transaction, access: Access, op: Operation<Certification>, 
       pin: target, graph, issuer: owner, authority, effectiveAt: now, recordedAt: now, payload: row },
     { tag: 'certification-assurance', protected: true, pin: assurance.pin, graph: assurance.graph, issuer: owner,
       authority: assurance.authority, effectiveAt: now, recordedAt: now,
-      payload: { certification: target, basis: protectedScope.basis, review: assurance.review } },
+      payload: { certification: target, basis: protectedScope.basis, review: assurance.review, workGraphs: assurance.workGraphs } },
   ] };
 }
 
@@ -306,6 +315,22 @@ function underReview(tx: Transaction, finding: Pin): boolean {
   return obligation !== undefined && !tx.certification?.disposition(obligation.pin);
 }
 
+// A suspension can already apply before the Curator reaches this finding.
+// Look up the original protected scope privately, without relying on the
+// certifier still being appointed or disclosing the hold to the caller.
+function qualifiesForClosure(tx: Transaction, decision: Entry<Certification>, now: number) {
+  const { finding, method, use } = decision.payload;
+  if (underReview(tx, finding)) return false;
+  if (method !== 'alias-check') return true;
+  const record = read<Use>(tx, use, 'lesson-use');
+  const graphs = tx.certification?.protectedWorkGraphs(decision.pin);
+  if (!record || !same(record.payload.work, finding) || record.payload.relationship !== 'relied-upon' ||
+      !graphs || !bounded(graphs)) return false;
+  const adoption = read<Adoption>(tx, record.payload.adoption, 'adoption')?.payload;
+  const evidence = useEvidence(record.payload.evidence, pin => tx.read(pin));
+  return adoption && evidence && relianceCurrent(tx, adoption, record.graph, evidence, graphs, now);
+}
+
 export function dispose(store: Store, access: Access, op: Operation<Disposition>): Result {
   try {
     return commit(store, access, op, (tx, operation) => {
@@ -320,12 +345,14 @@ export function dispose(store: Store, access: Access, op: Operation<Disposition>
           !same(dutyRecord.authority, originalAuthority) || disposition.originalDecision !== pinKey(originalAuthority) ||
           disposition.actor !== access.actor || disposition.ref !== pinKey(operation.target) ||
           disposition.action !== 'close' || disposition.acceptance !== undefined ||
-          underReview(tx, decision.payload.finding) || dutyRecord.payload.programme !== access.programme || dutyRecord.payload.purpose !== access.purpose) return undefined;
+          !qualifiesForClosure(tx, decision, grant.now) ||
+          dutyRecord.payload.programme !== access.programme || dutyRecord.payload.purpose !== access.purpose) return undefined;
       return [{ tag: 'duty-disposition', pin: operation.target, graph: grant.graph, issuer: access.actor,
         authority: grant.authority, effectiveAt: grant.now, recordedAt: grant.now, payload: operation.payload }];
     }, (tx, caller, operation) => !!permitted(tx, caller, operation, 'dispose'), (tx, operation) => {
       const decision = tx.read(operation.payload.qualifyingDecision) as Entry<Certification> | undefined;
-      return !decision || underReview(tx, decision.payload.finding) ? { kind: 'pending' } : undefined;
+      const grant = permitted(tx, access, operation, 'dispose');
+      return grant && decision && qualifiesForClosure(tx, decision, grant.now) ? undefined : { kind: 'pending' };
     });
   } catch {
     return { kind: 'denied' };
