@@ -55,7 +55,7 @@ export class ExecutionFixture implements ContextService {
   private owners = new WeakMap<Handle, Entry>();
   private tickets = new WeakMap<Ticket, Entry>();
   private entries = new Map<string, Entry>();
-  private open = new Map<string, string>();
+  private openAttempts = new Map<string, string>();
   private counts = new Map<string, number>();
 
   private indexed = new Map<string, Set<Entry>>();
@@ -287,7 +287,7 @@ export class ExecutionFixture implements ContextService {
     const startedAt = this.policy.now();
     if (!start || !isDeepStrictEqual(start, this.resolveAuthority(request, false, startedAt)) ||
         !isDeepStrictEqual(prepared.balances, this.balances(start)) ||
-        this.open.has(work(request)) || used !== prepared.used || used >= start.limits.attempts) return denied;
+        this.openAttempts.has(work(request)) || used !== prepared.used || used >= start.limits.attempts) return denied;
     const handle = Object.freeze({ owner: Symbol() });
     const entry: Entry = {
       wait: registration?.wait,
@@ -297,7 +297,7 @@ export class ExecutionFixture implements ContextService {
     };
     if (!this.policy.reserve(request.context, start.chain, request.attempt, start.reserved)) return denied;
     this.counts.set(work(request), used + 1);
-    this.open.set(work(request), key(request));
+    this.openAttempts.set(work(request), key(request));
     this.entries.set(key(request), entry);
     this.owners.set(handle, entry);
     this.index(entry, true);
@@ -430,7 +430,7 @@ export class ExecutionFixture implements ContextService {
     snapshot.status = input.status;
     entry.settled = input;
     entry.effectiveAt = this.policy.now();
-    this.open.delete(work(request));
+    this.openAttempts.delete(work(request));
     this.index(entry, false);
     return structuredClone(snapshot);
   }
