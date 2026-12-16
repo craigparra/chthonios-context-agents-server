@@ -32,6 +32,19 @@ Structural recall continues when semantic discovery is disabled or unavailable. 
 
 Use provenance to distinguish repeated accounts of one observation from independent corroboration. Fifty recollections tracing back to one Statement can offer different interpretations of that Statement. Their number alone supplies no additional independent observations.
 
+## Progressive disclosure
+
+**Agreed.** Retrieval policy selects the initial level. The agent can request more detail. An attention obligation can require it. Check current authority at each disclosure.
+
+| Level | What the agent receives |
+| --- | --- |
+| Awareness | Subject, significance, reason for recall and a reference. |
+| Synopsis | An attributed account with status, material qualifications and known disputes. |
+| Inspection | Relevant claims, relationships, determinations and supporting evidence. |
+| Source | Original material at the applicable revision, where available and authorised. |
+
+A synopsis is a [governed interpretation](2026-12-16-memory-model.md) with its own attribution, provenance and curation status. Where reuse warrants the cost, prepare it during formation or later curation. Preserve which source revisions it describes. Record the level and revision actually [delivered](../../execution.md). Receiving a synopsis establishes no inspection of the underlying evidence.
+
 ## Recall allowances
 
 **Agreed.** Retrieval policy protects capacity for mandatory attention, reconciliation and completing the determination. It caps automatic recall so unsolicited material cannot fill the working context. The agent can allocate the remaining discretionary capacity between its own investigation and commissioned research within its mandate. Account for context space, expenditure, time and actions separately.
