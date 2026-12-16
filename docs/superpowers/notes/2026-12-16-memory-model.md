@@ -35,7 +35,25 @@ An ordinary notification can remain an observation. The agent cannot waive a pol
 
 **Agreed unit of identity.** One distinct act of retention produces one recollection. A single act can meet several policy requirements. A later assessor can recognise an existing entry where a requirement permits reuse. Record the assessment separately. Independent formation creates another entry. Keep the historical rule revisions and distinguish occurrence, formation and recognition times.
 
-**Open retry decision.** The listener and reconciliation must recognise the same intended act within its owning graph, authorised scope and exact occurrence. A requirement alone cannot identify an act shared by several requirements. A deliberate request could use an identifier scoped to its author. An authorised identical retry recovers the existing record. Conflicting reuse fails. A fresh interpretation gets its own Statement identity. The [dispatch tests](../../../test/dispatch.test.ts) allow repeated observations of the same event. Their number cannot establish how many things happened or how many people independently interpreted them.
+**Retry semantics.** The listener and reconciliation must recognise the same intended act within its owning graph, authorised scope and exact occurrence. A requirement alone cannot identify an act shared by several requirements. A deliberate request could use an identifier scoped to its author. An authorised identical retry recovers the existing record. Conflicting reuse fails. A fresh interpretation gets its own Statement identity. The [dispatch tests](../../../test/dispatch.test.ts) allow repeated observations of the same event. Their number cannot establish how many things happened or how many people independently interpreted them.
+
+### Formation procedures and verified completion
+
+**Agreed.** Policy specifies what must be remembered. A named, versioned procedure specifies how to form the recollection. It declares its inputs, constraints, expected outputs, completion criteria and implementation. Rules in a RuleSession, a Route or a commissioned agent running a skill can implement that contract. Prefer deterministic execution where judgement adds nothing. A policy can require an investigation even though the decision to request it is deterministic.
+
+The activity records the exact procedure revision used and who executed it. Requirements for the same occurrence and authorised scope can share a formation activity when they invoke the same procedure revision and permit shared formation. Preserve the separate policy revisions and assess each requirement independently. A requirement for independent formation still calls for a separate act.
+
+One activity may progressively complete its own recollection. Subsequent independent acts of remembering produce linked recollections. Evidence, challenges and corrections can continue to accumulate against individual claims after the formation activity ends.
+
+| Question | Decision |
+| --- | --- |
+| Did the activity produce the required outputs? | An authorised verifier checks the procedure’s completion criteria and records its determination. Reconciliation uses those same criteria after interruption. |
+| Does the recollection satisfy a requirement? | An assessor checks the applicable policy revision. One activity may satisfy several requirements and leave another unmet. |
+| Is a particular interpretation credible? | Evaluate its evidence. Later refutation can change confidence in the interpretation while the original completion determination remains valid. |
+
+For example, a policy recording the Secretariat’s acceptance can finish with zero interpretations. An investigation that promised three claims and their evidence is unfinished after writing just two. If the worker exits after writing all three but before verification, the verifier can inspect the existing outputs. A missing completion record alone is insufficient reason to repeat the investigation.
+
+**Open questions.** Which consumers may use incomplete material? How does a verification decision identify the exact outputs it checked? The procedure’s representation and the components to exercise in the first prototype remain open.
 
 **Examples for the first policy.** Consider requiring recollections for accepted obligations and consequential decisions. Let an agent retain a surprising counterexample or useful technique. Repeated failures can become significant through a threshold or the agent’s judgement. The exact triggers and thresholds remain proposals.
 
