@@ -37,6 +37,8 @@ export type ContributionWork = Readonly<{
   op: Operation<Contribution>;
 }>;
 
+export type PolicyContribution = Contribution & Readonly<{ mode: 'policy'; occurrence: Readonly<Occurrence> }>;
+
 export function contributionBinding(policy: Pin, occurrence: Occurrence): string {
   return JSON.stringify(['policy-contribution', pinKey(policy), occurrence.programme,
     occurrence.id, pinKey(occurrence.source)]);
@@ -82,7 +84,7 @@ function submission(
 ): Exclude<LessonAdmission, { kind: 'curator' }> | undefined {
   const admission = tx.lessonAdmission?.(access, op.target);
   const row = op.payload;
-  if (!admission || admission.kind !== row.mode || !admission.custodyEligible ||
+  if (!admission || !row?.assertion || admission.kind !== row.mode || !admission.custodyEligible ||
       op.owner !== admission.owner || !samePin(op.target, row.pin) || !samePin(row.authority, admission.authority) ||
       row.instance !== admission.instance || row.class !== admission.class ||
       !samePin(row.classRevision, admission.classRevision) || !samePin(row.personaRevision, admission.personaRevision) ||
@@ -119,7 +121,10 @@ function record(
     const verified = assertion.origins.map(origin =>
       [...origin.sources, ...(origin.via ?? [])].every(source => source.context === access.context && tx.read(source))
         ? origin : { ...origin, verified: false as const });
-    const contribution = { ...row, assertion: { ...assertion, origins: verified } };
+    const observation = { ...row, assertion: { ...assertion, origins: verified } };
+    const contribution = admission.kind === 'policy'
+      ? { ...observation, mode: 'policy', occurrence: admission.occurrence } satisfies PolicyContribution
+      : observation;
     prepared = true;
     return [entry('contribution', row.pin, admission, access, contribution)];
   }, (tx, caller, current) => submission(tx, caller, current, work) !== undefined);
@@ -132,7 +137,7 @@ export function contribute(store: Store, access: Access, op: Operation<Contribut
 
 export function recoverContributions(store: Store, policy: Pin, limit: number): number {
   if (!Number.isSafeInteger(limit) || limit <= 0) return 0;
-  const pending = store.atomic(tx => tx.pendingContributions?.(policy, limit) ?? []);
+  const pending = store.atomic(tx => tx.rotatePendingContributions?.(policy, limit) ?? []);
   let created = 0;
   for (const work of pending.slice(0, limit)) {
     if (!samePin(work.policy, policy) || !validText(work.occurrence.id)) continue;
@@ -145,7 +150,7 @@ export function recoverContributions(store: Store, policy: Pin, limit: number): 
 function curator(tx: Transaction, access: Access, op: Operation<Lesson>) {
   const admission = tx.lessonAdmission?.(access, op.target);
   return admission?.kind === 'curator' && access.actor === admission.author &&
-    op.owner === admission.owner && op.payload.author === admission.author &&
+    op.owner === admission.owner && op.payload?.author === admission.author &&
     op.payload.steward === admission.steward && samePin(op.payload.pin, op.target) ? admission : undefined;
 }
 

@@ -92,19 +92,27 @@ export class LessonStore implements Store {
         read: pin => this.read(pin),
         lessonAdmission: (access, target) => structuredClone(this.#admissions.get(grantKey(access, '', target))),
         currentLesson: pin => structuredClone(this.#heads.get(pinKey({ ...pin, revision: 'head' }))),
-        pendingContributions: (policy, limit) => {
-          const pending: ContributionWork[] = [];
-          for (const work of this.#pending.get(pinKey(policy))?.values() ?? []) {
-            if (pending.length === limit) break;
-            pending.push(work);
-          }
-          return structuredClone(pending);
-        },
+        rotatePendingContributions: (policy, limit) => this.#rotatePending(policy, limit),
         append: (key, operation, entries) => this.#append(key, operation, entries),
       });
     } finally {
       this.#inTransaction = false;
     }
+  }
+
+  #rotatePending(policy: Pin, limit: number): readonly ContributionWork[] {
+    const queue = this.#pending.get(pinKey(policy));
+    if (!queue || limit <= 0) return [];
+    const visited: [string, ContributionWork][] = [];
+    for (const pair of queue) {
+      visited.push(pair);
+      if (visited.length === limit) break;
+    }
+    for (const [key, work] of visited) {
+      queue.delete(key);
+      queue.set(key, work);
+    }
+    return structuredClone(visited.map(([, work]) => work));
   }
 
   #append(key: string, operation: Operation<unknown>, entries: readonly Entry[]): Result {

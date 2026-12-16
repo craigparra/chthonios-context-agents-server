@@ -102,3 +102,37 @@ test('additional evidence links leave the guidance revision intact', () => {
   assert.equal(propose(store, successor.access, successor.op).kind, 'committed');
   assert.equal(store.activeAdoptions().length, 0);
 });
+
+test('recovery advances past denied rows and retains the deferred work', () => {
+  const { store, policy, notification, otherPolicyWork } = contributionScenario();
+  const { access, op, admission } = otherPolicyWork;
+  store.retire(access, op.target);
+  store.enqueueContribution(otherPolicyWork.notification);
+  store.enqueueContribution(notification);
+  assert.equal(recoverContributions(store, policy, 1), 0);
+  assert.equal(recoverContributions(store, policy, 1), 1);
+  assert.equal(store.read(op.target), undefined);
+  store.admit(access, op.target, admission);
+  assert.equal(recoverContributions(store, policy, 1), 1);
+  assert.equal(store.effectCount(), 2);
+});
+
+test('the policy contribution retains the full admitted occurrence after recovery', () => {
+  const { store, policy, notification } = contributionScenario();
+  store.enqueueContribution(notification);
+  assert.equal(recoverContributions(store, policy, 1), 1);
+  assert.deepEqual(store.read(notification.op.target)?.payload, {
+    ...notification.op.payload, occurrence: notification.occurrence,
+  });
+});
+
+test('a different admitted target cannot expose a retired contribution by conflict', () => {
+  const { submissions: [first, , , other], store } = contributionScenario();
+  assert.ok(first && other);
+  assert.deepEqual(first.access, other.access);
+  assert.equal(contribute(store, first.access, first.op).kind, 'committed');
+  const reused = { ...other.op, id: first.op.id };
+  assert.equal(contribute(store, other.access, reused).kind, 'conflict');
+  store.retire(first.access, first.op.target);
+  assert.equal(contribute(store, other.access, reused).kind, 'denied');
+});

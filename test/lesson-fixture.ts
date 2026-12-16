@@ -110,8 +110,8 @@ export function contributionScenario() {
       custodyEligible: true, delivered: [assertion.pin], effectiveAt, recordedAt,
     };
     const occurrence: Occurrence = {
-      id: 'closed-occurrence', programme: access.programme, source: assertion.pin,
-      trigger: 'succeeded', effectiveAt, recordedAt,
+      id: assertion.pin.name + '-closed', programme: access.programme, source: assertion.pin,
+      trigger: 'succeeded', effectiveAt: effectiveAt - 2, recordedAt: recordedAt - 1,
     };
     const admission: LessonAdmission = policyMode
       ? { ...scope, kind: 'policy', authority: policy, owner: pinKey(policy), occurrence }
@@ -131,11 +131,16 @@ export function contributionScenario() {
   const notification: ContributionWork = {
     policy, occurrence: policySubmission.occurrence, access: policySubmission.access, op: policySubmission.op,
   };
+  const otherPolicySubmission = submission(corroborating, true);
+  const otherPolicyWork = { ...otherPolicySubmission, notification: {
+    policy, occurrence: otherPolicySubmission.occurrence, access: otherPolicySubmission.access,
+    op: otherPolicySubmission.op,
+  } };
   const curate = (lesson: Lesson) => configure(accessFor('Curator', 'standing-curator'), {
     kind: 'curator', author: 'Curator', steward: 'Curator', graph: curatorGraph, authority: synthesis, owner: 'Curator',
     delivered: [primary.pin, corroborating.pin, derivative.pin, ...(lesson.prior ? [l1.pin] : [])],
     effectiveAt, recordedAt,
   }, lesson);
   const curator = curate(l1);
-  return { first, copy, second, untraced, submissions, store, curator, curate, l2, policy, notification };
+  return { first, copy, second, untraced, submissions, store, curator, curate, l2, policy, notification, otherPolicyWork };
 }

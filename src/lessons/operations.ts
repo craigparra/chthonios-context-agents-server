@@ -39,7 +39,9 @@ export interface Transaction {
   snapshot(target: Pin): Basis | undefined;
   read(pin: Pin): Entry | undefined;
   lessonAdmission?(access: Access, target: Pin): LessonAdmission | undefined;
-  pendingContributions?(policy: Pin, limit: number): readonly ContributionWork[];
+  // Visit at most limit rows and place them behind the rows still awaiting
+  // inspection. Only a successful append removes a pending row.
+  rotatePendingContributions?(policy: Pin, limit: number): readonly ContributionWork[];
   currentLesson?(target: Pin): Entry | undefined;
   // The first entry is the effect named by the receipt. Publish the batch,
   // indexes and operation together, or return without changing any of them.
@@ -68,7 +70,8 @@ export function commit<T>(
     if (!permitted()) return { kind: 'denied' };
     const prior = tx.prior(key);
     if (prior) {
-      if (!tx.authorised(caller, prior.operation, prior.receipt)) return { kind: 'denied' };
+      if (!tx.authorised(caller, prior.operation, prior.receipt) ||
+          (permit && !permit(tx, caller, prior.operation as Operation<T>))) return { kind: 'denied' };
       return isDeepStrictEqual(operation, prior.operation)
         ? { kind: 'committed', receipt: structuredClone(prior.receipt) }
         : { kind: 'conflict' };
