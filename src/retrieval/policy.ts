@@ -1,5 +1,5 @@
 import type { Start } from '../execution/admission.ts';
-import { validText, type ExecutionPolicy, type Terms } from '../execution/terms.ts';
+import { resourceKey, validText, type ExecutionPolicy, type Terms } from '../execution/terms.ts';
 import { pinKey, type Pin } from '../memory/policy.ts';
 
 const levels = ['class', 'mandate', 'commission'] as const;
@@ -23,6 +23,7 @@ export type Binding = Readonly<Scope & {
 
 export type Profile = Readonly<Scope & {
   commission: string;
+  triggerKey?: string;
   bindings: readonly Pin[];
   routes: readonly Route[];
   limits: Limits;
@@ -75,7 +76,7 @@ export function resolve(
   const requirements = [...new Set(ordered.flatMap(b => b.requirements))].sort();
   return structuredClone({
     context, programme, goalRevision, commission, bindings: ordered.map(b => b.pin),
-    routes: allowed, limits, ranking, requirements,
+    triggerKey: terms.trigger && resourceKey(terms.trigger), routes: allowed, limits, ranking, requirements,
   });
 }
 
@@ -140,7 +141,12 @@ export function mandatory(profile: Profile, facts: DutyFacts): Brief {
   }
   const accepted = new Set(obligations.map(o => o.id));
   if (profile.requirements.some(id => !accepted.has(id))) gaps.add('requirement');
-  if (!include(facts.trigger)) return finish();
+  const { trigger } = facts;
+  if (!trigger?.namespace || resourceKey({ ...trigger, namespace: trigger.namespace }) !== profile.triggerKey) {
+    gaps.add('trigger');
+    return finish();
+  }
+  if (!include(trigger)) return finish();
   for (const pin of facts.constraints) if (!include(pin)) return finish();
   for (const pin of required) {
     const links = facts.links.get(pinKey(pin));

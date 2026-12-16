@@ -90,3 +90,14 @@ test('Missing grants, incomplete pages and foreign obligations cannot establish 
   view.obligations[0]!.duty.identity = 'recreated';
   assert.equal(mandatory(profile, facts).complete, true);
 });
+
+test('A complete set of links cannot substitute another trigger or revision for the commissioned plan', () => {
+  const { start, terms, policies, bindings, facts, pins } = orders();
+  const profile = resolve(start, terms, policies, bindings)!;
+  for (const trigger of [pins.mapping8, { ...pins.plan, revision: '2' }]) {
+    const links = new Map(facts.links).set(pinKey(trigger), []);
+    const brief = mandatory(profile, { ...facts, trigger, links });
+    assert.equal(brief.complete, false);
+    assert.ok(brief.gaps.length);
+  }
+});
