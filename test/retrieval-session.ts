@@ -27,23 +27,26 @@ export function configure(
     entry, origins: [target], reason, routes: ['graph'], perspective: 'migration',
     signals: { proximity: 1, significance: 1, recency: 0, similarity: 0 },
   }));
-  const entries = new Map(rows.map((row, i) => [pinKey(row.entry), { ...row, hit: hits[i]! }]));
-  const watched = new Set(hits.flatMap(hit => [hit.entry, ...hit.origins].map(pinKey)));
+  const candidates = rows.map(({ entry, target, synopsis }, i) => ({ entry, target, synopsis, hit: hits[i]! }));
   const root = pinKey(trigger);
-  function build(): Source {
-    const visible = hits.filter(hit => [hit.entry, ...hit.origins].every(p => service.permitted(reader, p, 'read')))
-      .map(hit => hit.entry);
-    const adjacency = new Map([[root, visible], ['ledger', visible]]);
-    const source = paged('graph', adjacency, query => source === graph && query.authority === 'r1' &&
+  function build() {
+    const visible = candidates.filter(row => service.visibleRecall(reader, row));
+    const entries = new Map(visible.map(row => [pinKey(row.entry), row]));
+    const links = visible.map(row => row.entry);
+    const adjacency = new Map([[root, links], ['ledger', links]]);
+    const graph: Source = paged('graph', adjacency, query => graph === index.graph && query.authority === 'r1' &&
       isDeepStrictEqual(query.access, reader) && query.purpose === purpose && query.profile.commission === run.commission &&
       query.profile.context === run.context && query.profile.programme === reader.programme &&
       query.profile.goalRevision === facts.goalRevision && isDeepStrictEqual(query.basis, basis),
     key => key === root, id => entries.get(id)!.hit);
-    return source;
+    return { visible, entries, graph };
   }
-  let graph = build();
-  service.indexReads(run, (access, pin) => {
-    if (isDeepStrictEqual(access, reader) && watched.has(pinKey(pin))) graph = build();
+  let index = build();
+  service.indexReads(run, access => {
+    if (access.context !== reader.context || access.actor !== reader.actor || access.programme !== reader.programme ||
+        access.recipient !== reader.recipient || access.purpose !== reader.purpose) return;
+    const next = build();
+    if (!isDeepStrictEqual(next.visible, index.visible)) index = next;
   });
   service.seedRetrieval(run, (start, handle) => {
     const current = bindings.map(b => ({
@@ -53,7 +56,7 @@ export function configure(
         b.level === 'class' ? start.policyRevisions[0]! : start.policyRevisions.at(-1)!,
     }));
     if (handle) service.indexRecalls(handle, candidate => {
-      const row = entries.get(pinKey(candidate.entry));
+      const row = index.entries.get(pinKey(candidate.entry));
       if (!row) return;
       const { entry, target, synopsis, hit } = row;
       return { entry, target, purpose, hit, levels, basis, bindings: current,
@@ -62,7 +65,7 @@ export function configure(
     return {
       bindings: current, facts: { ...(options.withoutAcceptanceMemory ? committed : facts),
         trigger, links, commission: start.commission },
-      basis, purpose, authority: 'r1', sources: [graph], expires: options.expires ?? start.limits.deadline,
+      basis, purpose, authority: 'r1', sources: [index.graph], expires: options.expires ?? start.limits.deadline,
       operations: options.operations ?? ['search', 'open', 'note', 'release', 'research', 'handover', 'proof'],
       reserve: options.reserve ?? { turns: 0, money: 0, bytes: 0, milliseconds: 1, actions: 1 },
       nextCall: options.nextCall ?? { turns: 1, money: 2, bytes: 0, milliseconds: 1, actions: 1 },

@@ -29,9 +29,8 @@ async function fixture(text = uniquePassage) {
   const { entry, receipt, dependencies } = await recollection(service, target, text, 'Harmless.', 'Earlier migration');
   service.authoriseRead(reader, receipt);
   const basis = new ScopeStore().snapshot('visible');
-  const seed = service.seedRecall.bind(service);
-  service.seedRecall = (handle, row) => seed(handle, { ...row, synopsis: { basis, dependencies } });
-  configure(service, request, plan, [{ entry, target, reason: 'Earlier migration' }], { basis });
+  configure(service, request, plan, [{ entry, target, reason: 'Earlier migration',
+    synopsis: { basis, dependencies } }], { basis });
   service.seedRequirement({ id: 'alias', revision: '1', duty: orders().pins.duty, responsible: request.appointment,
     basis, material: target, level: 'source', operation: 'recommend', purpose: 'review', assurance: 'inspection' });
   const prompts: string[] = [];

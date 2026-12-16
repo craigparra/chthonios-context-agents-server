@@ -204,3 +204,11 @@ test('A verified Refutes link qualifies a current synopsis even without response
   assert.match(synopsis.content, /"evidence":"Refutes"/);
   assert.equal(synopsis.qualified, true);
 });
+
+test('An unreadable synopsis claim withholds the initial offer reason', async () => {
+  const { store, handle, hit, reader, claim } = await formed();
+  store.allowPin(reader, claim, 'read', false);
+  assert.throws(() => store.offer(handle, hit), /Unavailable/);
+  store.allowPin(reader, claim, 'read', true);
+  assert.equal(store.offer(handle, hit).reason, 'Ledger finding');
+});

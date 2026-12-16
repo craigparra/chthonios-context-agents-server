@@ -478,3 +478,68 @@ test('Required quotes are visible only while the matching disclosure is active',
   const released = broker.apply({ kind: 'release', ref: opened.active[0]!.ref });
   assert.ok(!JSON.stringify(released).includes(passage));
 });
+
+for (const denied of ['manifest', 'synopsis', 'status'] as const) {
+  test('A denied ' + denied + ' cannot occupy the supervised search fan-out before or after a grant change', async () => {
+    const { service, run, plan, toSecretariat } = await reviewOrders();
+    const request = run('first');
+    const reader = { ...toSecretariat, purpose: 'review' };
+    const first = await recollection(service, orders().pins.mapping7, '7', 'Audit', 'Private lead');
+    const last = await recollection(service, orders().pins.mapping8, '8', 'Audit', 'Public lead');
+    for (const row of [first, last]) service.authoriseRead(reader, row.receipt);
+    const status = service.view(reader, first.entry)!.statuses.find(s => s.role === 'claim-status')!.pin;
+    const pin = denied === 'manifest' ? first.entry : denied === 'status' ? status : first.dependencies[0]!;
+    const grant = (value: boolean) => service.allowPin(reader, pin, denied === 'manifest' ? 'manifest' : 'read', value);
+    const synopsis = { basis: new ScopeStore().snapshot('visible'), dependencies: first.dependencies };
+    grant(false);
+    configure(service, request, plan, [...Array(8).fill({ ...first, synopsis }), last]);
+    const admission = await admit(service, request);
+    assert.equal(admission.kind, 'created');
+    const { handle } = admission;
+    const broker = session(service, handle, new AbortController().signal);
+    function check(packet: ReturnType<typeof broker.begin>, visible: boolean) {
+      assert.deepEqual(packet.offers.map(o => o.reason), [visible ? 'Private lead' : 'Public lead']);
+      assert.equal(packet.routes.find(r => r.route === 'graph')?.state, visible ? 'partial' : 'exhausted');
+    }
+    check(broker.begin(), false);
+    service.acknowledgeDelivery(handle);
+    const search = { kind: 'search', query: 'Ledger' } as const;
+    grant(true);
+    check(broker.apply(search), true);
+    grant(false);
+    check(broker.apply(search), false);
+  });
+}
+
+test('A restricted duplicate cannot replace the readable origin in the supervised search lookup', async () => {
+  const { service, run, plan, toSecretariat } = await reviewOrders();
+  const request = run('first');
+  const row = await recollection(service, orders().pins.mapping7, '7', 'Audit', 'Readable lead');
+  service.authoriseRead({ ...toSecretariat, purpose: 'review' }, row.receipt);
+  configure(service, request, plan, [row, { ...row, target: orders().pins.mapping8, reason: 'Restricted origin' }]);
+  const admission = await admit(service, request);
+  assert.equal(admission.kind, 'created');
+  const { handle } = admission;
+  const broker = session(service, handle, new AbortController().signal);
+  const initial = broker.begin();
+  assert.deepEqual(initial.offers.map(o => o.reason), ['Readable lead']);
+  service.acknowledgeDelivery(handle);
+  const opened = broker.apply({ kind: 'open', offer: initial.offers[0]!.id, level: 'source' });
+  assert.equal(opened.active[0]?.content, '7');
+});
+
+test('Supervised search resolves a selected entry without scanning damaged unrelated history', async () => {
+  const { service, run, plan, toSecretariat } = await reviewOrders();
+  const request = run('first');
+  const reader = { ...toSecretariat, purpose: 'review' };
+  const damaged = await recollection(service, orders().pins.mapping7, '7', 'Audit', 'Unrelated');
+  const row = await recollection(service, orders().pins.mapping8, '8', 'Audit', 'Readable lead');
+  for (const item of [damaged, row]) service.authoriseRead(reader, item.receipt);
+  const original = service.resolve(reader, damaged.entry)!;
+  configure(service, request, plan, [row]);
+  service.changeOutput(damaged.receipt, 'entry', 0, { ...original, pin: { ...original.pin, identity: '' } });
+  const admission = await admit(service, request);
+  assert.equal(admission.kind, 'created');
+  const broker = session(service, admission.handle, new AbortController().signal);
+  assert.deepEqual(broker.begin().offers.map(o => o.reason), ['Readable lead']);
+});

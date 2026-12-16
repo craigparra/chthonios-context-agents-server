@@ -456,13 +456,21 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     return this.projection(access, receipt.request)?.progress;
   }
 
+  // Index committed entry revisions. The authorised projection still checks
+  // the current revision and the integrity of this particular publication.
+  private entryRequests = new Map<string, string>();
+  private indexEntries(request: string, group: readonly Output[]) {
+    for (const output of group) {
+      if (output.role === 'entry') this.entryRequests.set(pinKey(output.pin), request);
+    }
+  }
+
   private byEntry(access: Access, entry: Pin) {
     if (!this.permitted(access, entry, 'read')) return;
-    for (const [request, records] of this.written) {
-      if (!records.some(o => o.role === 'entry' && pinKey(o.pin) === pinKey(entry))) continue;
-      const result = this.projection(access, request);
-      if (result?.entry && pinKey(result.entry.pin) === pinKey(entry)) return result;
-    }
+    const request = this.entryRequests.get(pinKey(entry));
+    if (!request) return;
+    const result = this.projection(access, request);
+    if (result?.entry && pinKey(result.entry.pin) === pinKey(entry)) return result;
   }
 
   resolve(access: Access, entry: Pin) {
@@ -619,6 +627,7 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     }
     const history = this.written.get(step.request) ?? [];
     this.written.set(step.request, [...history, ...group]);
+    this.indexEntries(step.request, group);
     activity.formedAt ??= at;
     activity.steps[step.ordinal] = { ...structuredClone(step), cost };
     activity.version++;
@@ -635,6 +644,7 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     const history = this.written.get(receipt.request) ?? denied();
     const { outputRevisions, group } = repairGroup(work, ordinal, history);
     history.push(...group);
+    this.indexEntries(receipt.request, group);
     activity.outputRevisions = outputRevisions;
     activity.version++;
   }

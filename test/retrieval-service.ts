@@ -30,16 +30,16 @@ type ExtractBinding = Pick<Delivery, 'digest' | 'location' | 'range'>;
 type Issued = Readonly<{ offer: Offer; record: Recall }>;
 
 export class RetrievalService extends MemoryService implements Retrieval {
-  private indexes = new Map<string, (access: Access, pin: Pin) => void>();
-  indexReads(run: Run, update: (access: Access, pin: Pin) => void) {
+  private indexes = new Map<string, (access: Access) => void>();
+  indexReads(run: Run, update: (access: Access) => void) {
     this.indexes.set(attemptKey(run), update);
   }
 
   override allowPin(access: Access, pin: Pin, operation: string, allowed: boolean | 'default') {
     const before = this.permitted(access, pin, operation);
     super.allowPin(access, pin, operation, allowed);
-    if (operation === 'read' && before !== this.permitted(access, pin, operation)) {
-      for (const update of this.indexes.values()) update(access, pin);
+    if ((operation === 'read' || operation === 'manifest') && before !== this.permitted(access, pin, operation)) {
+      for (const update of this.indexes.values()) update(access);
     }
   }
 
@@ -192,11 +192,29 @@ export class RetrievalService extends MemoryService implements Retrieval {
   private review(handle: Handle, hit: Hit) {
     const { terms, policies } = this.settings(handle);
     const { start } = this.submissionContext(handle);
-    if (!this.recalls.get(handle)?.has(pinKey(hit.entry))) {
-      const record = this.recallLookup.get(handle)?.(hit);
-      if (record) this.seedRecall(handle, record);
+    const lookup = this.recallLookup.get(handle);
+    if (lookup) {
+      const record = lookup(hit);
+      if (!record || !isDeepStrictEqual(record.hit, hit)) return;
+      if (!isDeepStrictEqual(record, this.recalls.get(handle)?.get(pinKey(hit.entry)))) this.seedRecall(handle, record);
     }
     return this.verifyRecall(start, { terms, policies }, this.recalls.get(handle), hit);
+  }
+
+  // Use the same reader before fan-out and again before issuing the
+  // reason. An isolated read grant does not establish branch visibility.
+  visibleRecall(access: Access, record: Pick<Recall, 'entry' | 'target' | 'hit' | 'synopsis' | 'requiredResponses'>) {
+    const { entry, target, hit, synopsis, requiredResponses } = record;
+    if (![hit.entry, ...hit.origins, target, entry].every(pin =>
+      pin.context === access.context && this.permitted(access, pin, 'read'))) return;
+    const view = retrieve(this, access, entry);
+    if (!view || view.provisional || !view.sources.some(s => pinKey(s.pin) === pinKey(target))) return;
+    if (synopsis?.dependencies.some(pin => !view.outputs.some(o =>
+      o.role === 'claim' && pinKey(o.pin) === pinKey(pin)))) return;
+    if (requiredResponses?.some(pin => !view.responses.some(r => pinKey(r.pin) === pinKey(pin)))) return;
+    const original = target.namespace && this.submissionMaterial({ ...target, namespace: target.namespace });
+    if (original && original.identity !== target.identity) return;
+    return { view, original };
   }
 
   private verifyRecall(start: Start, { terms, policies }: Pick<ReturnType<RetrievalService['settings']>, 'terms' | 'policies'>,
@@ -209,13 +227,9 @@ export class RetrievalService extends MemoryService implements Retrieval {
         !isDeepStrictEqual(profile.bindings.map(pinKey), record.basis.policies.map(pinKey))) return;
     const { context, actor, programme, appointment: recipient } = start;
     const access = { context, actor, programme, recipient, purpose: record.purpose };
-    const { entry, target } = record;
-    if (![hit.entry, ...hit.origins, target, entry].every(pin =>
-      pin.context === context && this.permitted(access, pin, 'read'))) return;
-    const view = retrieve(this, access, entry);
-    if (!view || view.provisional || !view.sources.some(s => pinKey(s.pin) === pinKey(target))) return;
-    const original = target.namespace && this.submissionMaterial({ ...target, namespace: target.namespace });
-    if (original && original.identity !== target.identity) return;
+    const visible = this.visibleRecall(access, record);
+    if (!visible) return;
+    const { view, original } = visible;
     const sensitivity = original && original.sensitivity === 'restricted' ? 'restricted' : record.sensitivity;
     const locations = record.locations.filter(l => (!original || original.locations.includes(l)) &&
       policies.every(policy => policy.locations.includes(l)));
