@@ -1,5 +1,7 @@
+import type { Receipt } from '../src/memory/acceptance.ts';
+import type { Basis } from '../src/memory/assessment.ts';
 import type { Profile } from '../src/memory/profile.ts';
-import type { Facts, Intent, Pin } from '../src/memory/policy.ts';
+import type { Intent, Pin } from '../src/memory/policy.ts';
 
 export function pin(kind: string, name: string, revision = '1'): Pin {
   const group = kind === 'Graph' ? 'prov' : kind === 'Evidence' ? 'eval' : 'fixture';
@@ -9,10 +11,11 @@ export function pin(kind: string, name: string, revision = '1'): Pin {
   };
 }
 
-export function monday(): Facts {
+export function monday(): Basis {
   const source = pin('Acceptance', 'OrdersPlan');
+  const commitment = pin('Commitment', 'plan');
   return {
-    complete: true, authority: 'Orders', subject: { ...source },
+    complete: true, duty: { commitment, open: true }, authority: 'Orders', subject: { ...source },
     occurrence: {
       id: 'monday', source, programme: 'Orders', trigger: 'duty-accepted',
       effectiveAt: 10, recordedAt: 12,
@@ -22,7 +25,7 @@ export function monday(): Facts {
       trigger: 'duty-accepted', obligation: 'plan-check', perspective: 'office', share: 'plan-record',
       reuse: false, criteria: pin('Criteria', 'continuity'),
       acceptance: {
-        commitment: pin('Commitment', 'plan'), from: 5, until: 20, recordedAt: 11,
+        commitment, from: 5, until: 20, recordedAt: 11,
         conditions: true, mandate: true, reservation: { winner: 'plan-check' },
         operational: true, disputed: false,
       },
@@ -79,4 +82,29 @@ export function profile(graphs: ReadonlyMap<string, string> = new Map(), targets
       { literal: 'The plan check has been closed.', evidence: inputs[2]!, role: 'refutes' },
     ],
   };
+}
+
+// Tuesday's revision permits retrospective review. Only the bounded Curator
+// commission supplies a Friday trigger, with Monday's original as subject.
+export function friday(candidate?: Receipt): Basis {
+  const facts = monday();
+  facts.occurrence = {
+    ...facts.occurrence, id: 'friday', source: pin('Acceptance', 'review'), effectiveAt: 50, recordedAt: 51,
+  };
+  const rule = facts.requirements[0]!;
+  rule.policy = pin('Policy', 'Orders', '2');
+  rule.revision = '2';
+  rule.from = 20;
+  rule.until = 60;
+  rule.obligation = 'review-plan-check';
+  rule.scope.decision = pin('Decision', 'Curator-review');
+  rule.scope.mandate = pin('Mandate', 'Curator');
+  rule.acceptance = {
+    ...rule.acceptance!, commitment: pin('Commitment', 'review'), from: 50, until: 60,
+    recordedAt: 51, reservation: { winner: rule.obligation },
+  };
+  delete rule.share;
+  rule.reuse = !!candidate;
+  if (candidate) rule.assessment = { candidate };
+  return facts;
 }

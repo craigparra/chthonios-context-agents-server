@@ -7,7 +7,7 @@ import {
   accept, attachRequirements, denied, fundingGaps, inScope, policyIntent,
   type Activity, type Receipt,
 } from '../src/memory/acceptance.ts';
-import { pinKey, type Access, type Facts, type Gap, type Intent } from '../src/memory/policy.ts';
+import { pinKey, type Access, type Gap, type Intent, type Requirement } from '../src/memory/policy.ts';
 import {
   checkRetry, deliveredObservation, observationAllocation, submissionAccess, submissionKey,
   type ObservationFacts, type Remember, type Submission,
@@ -17,28 +17,29 @@ import {
 } from '../src/memory/formation.ts';
 import {
   checkTermination, manifestFor, prepareSettlement, verdictFor,
-  type Manifest, type Verdict, type VerificationHistory, type VerificationStore,
+  type Manifest, type Verdict, type VerificationHistory,
 } from '../src/memory/verification.ts';
+import {
+  cancelUndispatched, checkAssignment, determinationFor, type AssessmentStore, type Basis, type Determination,
+} from '../src/memory/assessment.ts';
+import { AssessmentLedger } from './assessment-ledger.ts';
 import type { Output } from '../src/memory/profile.ts';
 import { pin, profile } from './memory-fixture.ts';
 import { ExecutionFixture } from './execution-service.ts';
-
-function historyKey({ occurrence, subject }: Facts | Intent) {
-  return JSON.stringify([occurrence.programme, occurrence.id, pinKey(occurrence.source), pinKey(subject)]);
-}
 
 function observationGrant({ context, attempt, appointment, actor, commission }: Run, ref: ResourceRef, generation: number) {
   return JSON.stringify([context, attempt, appointment, generation, actor, commission, resourceKey(ref)]);
 }
 
 const permissions = ['accept', 'inspect', 'source', 'retain'] as const;
-type Permission = typeof permissions[number] | 'execute' | 'repair' | 'verify' | 'settle' | 'terminate';
+type Permission = typeof permissions[number] | 'execute' | 'repair' | 'verify' | 'settle' | 'terminate'
+  | 'resolve' | 'assess' | 'replace';
 function permission({ actor, context, programme, purpose, recipient }: Access, key: string, action: Permission) {
   return JSON.stringify([actor, context, programme, purpose, recipient, key, action]);
 }
 
-export class MemoryService extends ExecutionFixture implements VerificationStore, Submission {
-  private history = new Map<string, Facts>();
+export class MemoryService extends ExecutionFixture implements AssessmentStore, Submission {
+  private ledger = new AssessmentLedger();
   private grants = new Set<string>();
   private funding = new Set<string>();
   private activities = new Map<string, Activity>();
@@ -173,8 +174,44 @@ export class MemoryService extends ExecutionFixture implements VerificationStore
     }
   }
 
-  seedFacts(facts: Facts) {
-    this.history.set(historyKey(facts), structuredClone(facts));
+  seedFacts(facts: Basis) {
+    this.ledger.seed(facts, this.activities.values(), this.policy.now());
+  }
+
+  authoriseAssessment(access: Access, intent: Intent) {
+    for (const action of ['inspect', 'source', 'assess'] as const) this.allowMemory(access, intent.key, action, true);
+  }
+
+  facts(access: Access, rule: Requirement) {
+    return this.ledger.lookup(access, rule, this.activities.values(), {
+      check: (key, action) => this.grants.has(permission(access, key, action)) &&
+        this.grants.has(permission(access, key, 'inspect')) && this.grants.has(permission(access, key, 'source')),
+      funded: intent => this.funding.has(intent.binding),
+      read: request => this.readable(access, { request }),
+    });
+  }
+
+  history(access: Access, rule: Requirement) {
+    const history = this.ledger.history(rule, this.facts(access, rule));
+    for (const decision of history) this.readable(access, decision.activity);
+    return history;
+  }
+
+  recordAssessment(access: Access, decision: Determination, version: number) {
+    const row = this.activity(access, decision.activity);
+    if (row.version !== version) denied();
+    return this.ledger.record(decision, determinationFor(this, access, decision.requirement, row));
+  }
+
+  disputed(access: Access, receipt: Receipt) {
+    return this.ledger.disputed(this.readable(access, receipt));
+  }
+
+  confirm(access: Access, receipt: Receipt, version: number) {
+    const row = this.readable(access, receipt);
+    if (row.version !== version || !this.grants.has(permission(access, row.intent.key, 'resolve'))) denied();
+    this.ledger.resolve(row, access, this.policy.now(), 'confirm');
+    row.version++;
   }
 
   allowMemory(access: Access, key: string, action: Permission, allowed: boolean) {
@@ -293,8 +330,9 @@ export class MemoryService extends ExecutionFixture implements VerificationStore
         !(settled ? action === 'verify' || action === 'settle' :
           this.policy.holds(access.context, chain, receipt.request, ceiling, 'formation'))) denied();
     if (intent.origin === 'policy') {
-      const facts = this.history.get(historyKey(intent)) ?? denied();
-      policyIntent(access, intent, facts);
+      if (action !== 'terminate' && !(activity.state === 'terminated' && action === 'settle')) {
+        policyIntent(access, intent, this.ledger.get(intent, activity));
+      }
     } else {
       const { subject } = intent;
       if (!grant || !subject.namespace) denied();
@@ -416,6 +454,8 @@ export class MemoryService extends ExecutionFixture implements VerificationStore
   terminate(access: Access, receipt: Receipt, version: number) {
     const { activity, history, now } = this.conditional(access, receipt, version, 'terminate');
     checkTermination(activity);
+    if (this.ledger.disputed(activity)) this.ledger.resolve(activity, access, now, 'terminate');
+    cancelUndispatched(activity);
     history.termination = { authority: structuredClone(access), at: now };
     this.reviews.set(receipt.request, history);
     activity.state = 'terminated';
@@ -465,9 +505,11 @@ export class MemoryService extends ExecutionFixture implements VerificationStore
     } else {
       if (proposed.origin !== 'policy' || !this.grants.has(permission(access, key, 'inspect')) ||
           !this.grants.has(permission(access, key, 'accept'))) denied();
-      const facts = this.history.get(historyKey(proposed));
-      if (!facts) denied();
+      const accepted = this.groups.get(proposed.group);
+      const prior = accepted && this.activities.get(accepted.request);
+      const facts = this.ledger.get(proposed, prior);
       intent = policyIntent(access, proposed, facts);
+      checkAssignment(this, access, intent, facts, this.activities.values(), prior);
       authority = facts.authority;
     }
     const occupied = this.groups.get(intent.group);
