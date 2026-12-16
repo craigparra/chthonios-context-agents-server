@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { denied, type Activity, type Receipt } from './acceptance.ts';
 import type { FormationStore, InvocationResult } from './formation.ts';
 import { pinKey, type Access, type Pin } from './policy.ts';
-import { buildOutputs, validateOutputs, type Output, type Profile } from './profile.ts';
+import { availableInputs, buildOutputs, validateOutputs, type Output, type Profile } from './profile.ts';
 import type { Observation } from './submission.ts';
 
 type Item = { pin: Pin; digest: string };
@@ -56,11 +56,13 @@ export function manifestFor(review: Review, access: Access): Manifest {
 function currentManifest({ activity, profile, outputs, history }: Review): Manifest {
   const { intent, state } = activity;
   const { procedure, subject, occurrence } = intent;
+  if (!availableInputs(activity, profile)) denied();
   const inputs = [item(procedure.pin, procedure)];
   if (intent.origin === 'deliberate') {
     inputs.push({ pin: subject, digest: history.sourceDigest ?? denied() });
   } else {
     inputs.push(item(occurrence.source, occurrence));
+    if (pinKey(subject) !== pinKey(occurrence.source)) inputs.push(item(subject, profile.subjectRecord ?? denied()));
     for (const rule of intent.requirements) inputs.push(item(rule.policy, rule));
   }
   const evidence = profile.investigation.map(record => item(record.evidence, record));
@@ -68,7 +70,6 @@ function currentManifest({ activity, profile, outputs, history }: Review): Manif
   // A known target address does not prove the service retained its contents.
   const retained = new Set(inputs.map(input => pinKey(input.pin)));
   if (procedure.inputs.some(pin => !retained.has(pinKey(pin)))) denied();
-  if (!retained.has(pinKey(subject))) inputs.push(item(subject, subject));
   const previous = history.manifests.at(-1);
   const manifest: Manifest = {
     activity: activity.receipt, version: previous?.version ?? 0, procedure: procedure.pin,

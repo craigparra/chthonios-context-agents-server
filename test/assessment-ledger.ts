@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { denied, inScope, matches, type Activity } from '../src/memory/acceptance.ts';
 import {
   assessmentFacts, confirmedBasis, conflicting, sameRequirement,
-  type AssessmentAccess, type Basis, type Determination, type Facts,
+  type AssessmentAccess, type AssessmentScope, type Basis, type Determination, type Facts,
 } from '../src/memory/assessment.ts';
 import { pinKey, type Access, type Intent, type Requirement } from '../src/memory/policy.ts';
 
@@ -31,6 +31,12 @@ export class AssessmentLedger {
     }
   }
 
+  subjectRecord({ subject, occurrence }: Intent) {
+    const originals = [...this.records.values()].filter(facts =>
+      facts.occurrence.programme === occurrence.programme && matches(facts.occurrence.source, subject));
+    if (originals.length === 1) return structuredClone(originals[0]!.occurrence);
+  }
+
   disputed(row: Activity) {
     const latest = this.conflicts.get(row.receipt.request)?.at(-1);
     return !!latest && !latest.resolution;
@@ -53,9 +59,12 @@ export class AssessmentLedger {
     return facts;
   }
 
-  lookup(access: Access, rule: Requirement, activities: Iterable<Activity>, grants: AssessmentAccess): Facts {
+  lookup(access: Access, rule: Requirement, activities: Iterable<Activity>, grants: AssessmentAccess,
+      scope?: AssessmentScope): Facts {
     const matchesRule = [...this.records.values()].filter(facts =>
-      inScope(access, facts.occurrence) && facts.requirements.some(r => matches(r, rule)));
+      inScope(access, facts.occurrence) &&
+      (!scope || (matches(scope.occurrence, facts.occurrence) && matches(scope.subject, facts.subject))) &&
+      facts.requirements.some(r => matches(r, rule)));
     if (matchesRule.length !== 1) denied();
     return assessmentFacts(matchesRule[0]!, rule, activities, {
       ...grants, disputed: row => this.disputed(row), resolved: row => this.get(row.intent, row),
@@ -63,11 +72,13 @@ export class AssessmentLedger {
   }
 
   assessed(request: string) {
-    const rules: Requirement[] = [];
-    for (const { activity, requirement } of this.decisions) {
-      if (activity.request === request && !rules.some(rule => sameRequirement(rule, requirement))) rules.push(requirement);
+    const cases: Pick<Determination, 'occurrence' | 'subject' | 'requirement'>[] = [];
+    for (const { activity, occurrence, subject, requirement } of this.decisions) {
+      if (activity.request !== request) continue;
+      if (!cases.some(c => matches(c.occurrence, occurrence) && matches(c.subject, subject) &&
+          sameRequirement(c.requirement, requirement))) cases.push({ occurrence, subject, requirement });
     }
-    return structuredClone(rules);
+    return structuredClone(cases);
   }
 
   history(rule: Requirement, facts: Facts) {

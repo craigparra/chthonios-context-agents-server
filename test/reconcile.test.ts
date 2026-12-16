@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { accept } from '../src/memory/acceptance.ts';
+import { assess } from '../src/memory/assessment.ts';
+import { advance } from '../src/memory/formation.ts';
+import { verify } from '../src/memory/verification.ts';
 import { admit } from '../src/execution/admission.ts';
 import { contextOps } from '../src/execution/context.ts';
 import { qualify, type Access } from '../src/memory/policy.ts';
@@ -403,4 +407,134 @@ test('visit gaps survive every continuation until a fresh complete pass', () => 
     assert.equal(fresh.partial, false);
     assert.deepEqual(fresh.covered, interval);
   }
+});
+
+test('direct acceptance and later execution recheck the historical commission', () => {
+  for (const accepted of [false, true]) {
+    const store = setup();
+    store.policy.setTime(51);
+    const basis = review();
+    const [intent] = registerMemory(store, [access], basis);
+    const { issuer } = roles(intent!);
+    const submit = () => accept(store, issuer, intent!);
+    if (accepted) submit();
+    delete basis.commission;
+    store.seedFacts(basis);
+    assert.deepEqual(route(store, access, 'friday'), []);
+    if (!accepted) assert.throws(submit);
+    repeat(store);
+    assert.equal(store.invocations.length, 0);
+    assert.equal(store.acceptanceCounts().formationHolds, Number(accepted));
+  }
+});
+
+test('direct reuse assessment cannot bypass a missing, mismatched or expired commission', () => {
+  const store = setup();
+  registerMemory(store, [access], monday());
+  const [original] = route(store, access, 'monday');
+  repeat(store);
+  store.policy.setTime(51);
+  const basis = review(original);
+  const [intent] = registerMemory(store, [access], basis);
+  const { assessor } = roles(intent!);
+  for (const bad of ['missing', 'subject', 'trigger', 'mandate', 'expired'] as const) {
+    const invalid = structuredClone(basis);
+    if (bad === 'missing') delete invalid.commission;
+    else if (bad === 'expired') invalid.commission!.until = 50;
+    else invalid.commission![bad].identity = 'other';
+    store.seedFacts(invalid);
+    assert.throws(() => assess(store, assessor, basis.requirements[0]!, original!), bad);
+  }
+  store.seedFacts(basis);
+  assert.deepEqual(store.history(assessor, basis.requirements[0]!), []);
+});
+
+test('shared instructions assign only the sibling needing an act after successful reuse', () => {
+  const store = setup();
+  registerMemory(store, [access], monday());
+  const [original] = route(store, access, 'monday');
+  repeat(store);
+  store.policy.setTime(51);
+  const basis = review(original);
+  const first = basis.requirements[0]!;
+  first.share = 'joint';
+  const sibling = { ...structuredClone(first), id: 'audit', reuse: false };
+  delete sibling.assessment;
+  basis.requirements.push(sibling);
+  const [intent] = registerMemory(store, [access], basis, true);
+  repeat(store, 20);
+  const second = store.recover(access, intent!.key);
+  assert.ok(second);
+  assert.notDeepEqual(second, original);
+  assert.deepEqual(store.activity(access, second).requirements, [sibling]);
+  assert.deepEqual(store.activity(access, second).intent.requirements, [sibling]);
+  const { assessor } = roles(intent!);
+  assert.deepEqual(store.history(assessor, first).map(d => [d.activity, d.result]), [[original, 'satisfied']]);
+  assert.deepEqual(store.history(assessor, sibling).map(d => [d.activity, d.result]), [[second, 'satisfied']]);
+  assert.deepEqual(store.scan(access, later).candidates, []);
+  assert.equal(store.policy.balance('orders', 'office')!.spent, 2);
+  first.procedure.constraints = 'incompatible';
+  store.seedFacts(basis);
+  assert.equal(store.disputed(access, second), true);
+});
+
+test('identical standing rules produce separate assignments, histories and recoverable decisions per event', () => {
+  const store = setup();
+  const events = [monday(), monday()];
+  events[1]!.occurrence.id = 'second';
+  const intents = events.map(e => registerMemory(store, [access], e, true)[0]!);
+  repeat(store, 20);
+  assert.deepEqual(store.acceptanceCounts(), { requests: 2, formationHolds: 0 });
+  assert.deepEqual(store.scan(access, later).candidates, []);
+  const { assessor } = roles(intents[0]!);
+  const rule = events[0]!.requirements[0]!;
+  assert.throws(() => store.history(assessor, rule));
+  for (const intent of intents) {
+    const receipt = store.recover(access, intent.key)!;
+    assert.deepEqual(store.facts(assessor, rule, intent).assigned, receipt);
+    const decisions = store.history(assessor, rule, intent);
+    assert.deepEqual(decisions.map(d => [d.occurrence.id, d.activity, d.result]),
+      [[intent.occurrence.id, receipt, 'satisfied']]);
+    const wrong = intents.find(i => i !== intent)!;
+    assert.throws(() => assess(store, assessor, rule, receipt, wrong));
+    assert.throws(() => store.history(assessor, rule, { ...intent, subject: { ...intent.subject, identity: 'fake' } }));
+    assert.throws(() => store.recordAssessment(assessor,
+      { ...decisions[0]!, occurrence: wrong.occurrence }, store.activity(access, receipt).version));
+  }
+});
+
+test('reconciliation settles a verified exact hold after expiry without authorising more work', () => {
+  const store = setup();
+  const [intent] = registerMemory(store, [access], monday());
+  const [receipt] = route(store, access, 'monday');
+  const { executor, verifier } = roles(intent!);
+  assert.equal(advance(store, executor, receipt!), 'progress');
+  assert.equal(verify(store, verifier, receipt!)?.result, 'verified');
+  store.policy.setTime(20000);
+  registerMemory(store, [access], review(), true);
+  store.allowMemory(executor, intent!.key, 'settle', false);
+  repeat(store);
+  assert.equal(store.policy.balance('orders', 'office')!.held, 2);
+  store.allowMemory(executor, intent!.key, 'settle', true);
+  repeat(store, 20);
+  assert.deepEqual(store.acceptanceCounts(), { requests: 1, formationHolds: 0 });
+  assert.deepEqual(store.policy.balance('orders', 'office'), { ceiling: 10, held: 0, spent: 1, available: 9 });
+});
+
+test('a retrospective manifest binds the retained subject record, never just its address', () => {
+  const store = setup();
+  store.policy.setTime(51);
+  const basis = review();
+  const [intent] = registerMemory(store, [access], basis, true);
+  repeat(store);
+  const receipt = store.recover(access, intent!.key)!;
+  assert.deepEqual(store.verification(access, receipt).verdicts, []);
+  assert.equal(store.invocations.length, 0);
+  const [original] = registerMemory(store, [access], monday(), true);
+  repeat(store, 15);
+  const prior = store.recover(access, original!.key)!;
+  const digest = (act: typeof receipt) => store.verification(access, act).manifests[0]!.inputs
+    .find(input => input.pin.identity === basis.subject.identity)!.digest;
+  assert.equal(digest(receipt), digest(prior));
+  assert.equal(store.verification(access, receipt).verdicts[0]?.result, 'verified');
 });

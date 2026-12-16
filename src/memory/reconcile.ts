@@ -1,7 +1,7 @@
 import { accept, denied, inScope, matches, type Receipt } from './acceptance.ts';
 import { assess, remedy, type AssessmentStore, type Basis } from './assessment.ts';
 import { advance } from './formation.ts';
-import { qualify, type Access, type Intent, type Pin } from './policy.ts';
+import { qualify, type Access, type Intent } from './policy.ts';
 import { settleFormation, verify } from './verification.ts';
 
 export type Window = { from: number; until: number; limit: number; cursor?: string };
@@ -10,9 +10,7 @@ export type Page = Coverage & { scope: Access; results: readonly Receipt[] };
 type Candidate = { occurrence: string } | { work: string };
 export type Batch = Coverage & { candidates: readonly Candidate[] };
 export type Work = { occurrence: string; group?: string } | { receipt: Receipt };
-export type Facts = Basis & {
-  commission?: { from: number; until: number; trigger: Pin; subject: Pin; mandate: Pin };
-};
+export type Facts = Basis;
 
 export interface ReconciliationStore extends AssessmentStore {
   authorisedScan(access: Access): boolean;
@@ -37,17 +35,7 @@ export function roles({ occurrence, procedure, scope }: Intent) {
   };
 }
 
-export function instructions(facts: Facts) {
-  const { occurrence, subject, commission } = facts;
-  const { source, effectiveAt } = occurrence;
-  if (!matches(source, subject) && (!commission || !matches(commission.trigger, source) ||
-      !matches(commission.subject, subject) || !Number.isFinite(commission.from) ||
-      !Number.isFinite(commission.until) || !(commission.from <= effectiveAt && effectiveAt < commission.until) ||
-      facts.requirements.some(r => !matches(r.scope.mandate, commission.mandate)))) {
-    return qualify({ ...facts, complete: false });
-  }
-  return qualify(facts);
-}
+export { qualify as instructions };
 
 type Visit = { receipt?: Receipt; done?: boolean; partial?: boolean };
 
@@ -57,11 +45,11 @@ function apply(store: ReconciliationStore, intent: Intent): Visit {
   let form = false;
   let pending = false;
   for (const rule of intent.requirements) {
-    const facts = store.facts(assessor, rule);
-    const next = remedy(store, assessor, rule);
+    const facts = store.facts(assessor, rule, intent);
+    const next = remedy(store, assessor, rule, intent);
     if (next === 'reuse') {
       const candidate = facts.requirements[0]?.assessment?.candidate ?? denied();
-      assess(store, assessor, rule, candidate);
+      assess(store, assessor, rule, candidate, intent);
       return {};
     }
     if (next === 'form') form = true;
@@ -73,8 +61,8 @@ function apply(store: ReconciliationStore, intent: Intent): Visit {
     if (history.settlement || history.verdicts.at(-1)?.result === 'failed') {
       // A negative or indeterminate decision remains visible. It cannot
       // trigger an automatic replacement or starve a sibling assessment.
-      const prior = store.history(assessor, rule);
-      const decision = assess(store, assessor, rule, facts.assigned);
+      const prior = store.history(assessor, rule, intent);
+      const decision = assess(store, assessor, rule, facts.assigned, intent);
       if (!prior.some(d => matches(d, decision))) return { receipt: assigned };
     } else return { receipt: assigned };
   }
@@ -86,8 +74,8 @@ function apply(store: ReconciliationStore, intent: Intent): Visit {
 export function completed(store: ReconciliationStore, access: Access, work: Work) {
   if ('receipt' in work) return !!store.verification(access, work.receipt).settlement;
   const facts = store.occurrence(access, work.occurrence) ?? denied();
-  const intent = instructions(facts).intents.find(i => i.group === work.group);
-  return !!intent && intent.requirements.every(r => remedy(store, roles(intent).assessor, r) === 'closed');
+  const intent = qualify(facts).intents.find(i => i.group === work.group);
+  return !!intent && intent.requirements.every(r => remedy(store, roles(intent).assessor, r, intent) === 'closed');
 }
 
 function resume(store: ReconciliationStore, access: Access, receipt: Receipt): Visit {
@@ -106,7 +94,7 @@ function visit(store: ReconciliationStore, access: Access, work: Work, listener 
   if ('receipt' in work) return [resume(store, access, work.receipt)];
   const facts = store.occurrence(access, work.occurrence);
   if (!facts || facts.occurrence.id !== work.occurrence || !inScope(access, facts.occurrence)) denied();
-  const { intents, gaps } = instructions(facts);
+  const { intents, gaps } = qualify(facts);
   store.track(access, work.occurrence);
   const selected = intents.filter(i => !work.group || i.group === work.group);
   const visits: Visit[] = [];

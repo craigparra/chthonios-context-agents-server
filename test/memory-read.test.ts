@@ -366,3 +366,18 @@ test('a permitted preserved copy recovers only the pinned mapping revision', asy
   store.allowPin(reader, source, 'read', false);
   assert.equal(retrieve(store, reader, entry), undefined);
 });
+
+test('later evidence loss preserves the verdict and earlier decision but prevents fresh satisfaction', () => {
+  const { store, intent, receipt, rule, read } = investigation();
+  store.authoriseAssessment(reviewer, intent);
+  store.authoriseRead(reviewer, receipt);
+  const original = assess(store, reviewer, rule, receipt);
+  const before = store.verification(reviewer, receipt);
+  const missing = intent.procedure.inputs[0]!;
+  store.missing.add(pinKey(missing));
+  assert.deepEqual(read(reviewer)?.gaps, [missing]);
+  assert.equal(assess(store, reviewer, rule, receipt).result, 'indeterminate');
+  assert.deepEqual(store.history(reviewer, rule).map(d => d.result), ['satisfied', 'indeterminate']);
+  assert.deepEqual(store.history(reviewer, rule)[0], original);
+  assert.deepEqual(store.verification(reviewer, receipt), before);
+});

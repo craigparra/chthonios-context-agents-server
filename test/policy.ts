@@ -229,6 +229,13 @@ export class TestPolicy implements Policy {
     return chain.length > 0 && chain.every(ref => this.account(context, ref)?.holds.get(key) === amount);
   }
 
+  // Expiry stops new spending. A withdrawal also freezes disposition of
+  // existing holds until the authority restores the affected account.
+  canDisposeFormation(context: string, chain: readonly string[], id: string, amount: number) {
+    return this.holds(context, chain, id, amount, 'formation') &&
+      chain.every(ref => !this.account(context, ref)?.withdrawn);
+  }
+
   settle(context: string, chain: readonly string[], id: string, held: number, charged: number, kind: HoldKind = 'attempt') {
     const key = JSON.stringify([kind, id]);
     if (!Number.isSafeInteger(charged) || charged < 0 || charged > held ||

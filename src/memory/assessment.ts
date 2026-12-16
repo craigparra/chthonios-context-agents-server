@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { denied, matches, type Activity, type Receipt } from './acceptance.ts';
 import { pinKey, qualify, type Access, type Facts as PolicyFacts, type Intent, type Pin, type Requirement } from './policy.ts';
+import { availableInputs } from './profile.ts';
 import { manifestFor, type Manifest, type Verdict, type VerificationStore } from './verification.ts';
 
 type Interval = { from: number; until: number };
@@ -15,6 +16,7 @@ export type Basis = Omit<PolicyFacts, 'requirements'> & {
   requirements: Rule[]; interval?: Interval; preservation?: Preservation;
   duty?: { commitment: Pin; open: boolean };
 };
+export type AssessmentScope = Pick<Basis, 'occurrence' | 'subject'>;
 export type Facts = Basis & {
   assessmentKey: string; assigned?: Receipt; disputed: boolean; replacement: 'none' | 'authorised' | 'blocked';
 };
@@ -26,8 +28,8 @@ export type Determination = {
 };
 
 export interface AssessmentStore extends VerificationStore {
-  history(access: Access, requirement: Requirement): readonly Determination[];
-  facts(access: Access, requirement: Requirement): Facts;
+  history(access: Access, requirement: Requirement, scope?: AssessmentScope): readonly Determination[];
+  facts(access: Access, requirement: Requirement, scope?: AssessmentScope): Facts;
   recordAssessment(access: Access, decision: Determination, version: number): Determination;
 }
 
@@ -68,12 +70,20 @@ export function cancelUndispatched(row: Activity) {
 export function checkAssignment(store: AssessmentStore, access: Access, intent: Intent, facts: Basis,
     activities: Iterable<Activity>, occupied?: Activity) {
   const rows = Array.from(activities);
-  for (const rule of intent.requirements) {
+  const requirements = intent.requirements.filter(rule => {
     const previous = priorAct(rows, facts, rule);
-    if (previous && previous === occupied) continue;
+    if (previous && previous === occupied) return true;
     const pinned = facts.requirements.find(r => matches(r, rule)) ?? denied();
-    if ((previous || rule.reuse || pinned.assessment?.replaces) && remedy(store, access, rule) !== 'form') denied();
-  }
+    if (!previous && !rule.reuse && !pinned.assessment?.replaces) return true;
+    const next = remedy(store, access, rule, facts);
+    if (next === 'form') return true;
+    // Compatibility was checked across the entire group. Reuse closes
+    // only its own requirement and never transfers its assignment.
+    if (!previous && rule.reuse && next === 'closed') return false;
+    denied();
+  });
+  if (!requirements.length) denied();
+  return { ...intent, requirements };
 }
 
 export function conflicting(intent: Intent, basis: Basis) {
@@ -152,11 +162,16 @@ function evaluate(store: AssessmentStore, access: Access, facts: Facts, rule: Ru
     // Recompute against the protected outputs, not a prior result alone.
     const outputs = store.outputs(access, receipt);
     const profile = store.profile(access, receipt);
-    try {
-      const exact = manifestFor({ activity: row, history, outputs, profile }, verdict.authority);
-      if (!isDeepStrictEqual(exact, manifest)) reasons.push('manifest mismatch');
-    } catch {
-      reasons.push('integrity');
+    if (!availableInputs(row, profile)) {
+      reasons.push('inputs unavailable');
+      result = 'indeterminate';
+    } else {
+      try {
+        const exact = manifestFor({ activity: row, history, outputs, profile }, verdict.authority);
+        if (!isDeepStrictEqual(exact, manifest)) reasons.push('manifest mismatch');
+      } catch {
+        reasons.push('integrity');
+      }
     }
     if (intent.origin !== 'policy' || !matches(subject, intent.subject)) reasons.push('subject');
     if (rule.scope.author !== intent.scope.author || rule.scope.owner !== intent.scope.owner ||
@@ -186,29 +201,32 @@ function evaluate(store: AssessmentStore, access: Access, facts: Facts, rule: Ru
   };
 }
 
-export function determinationFor(store: AssessmentStore, access: Access, requirement: Requirement, row: Activity) {
-  const facts = store.facts(access, requirement);
+export function determinationFor(store: AssessmentStore, access: Access, requirement: Requirement, row: Activity,
+    scope?: AssessmentScope) {
+  const facts = store.facts(access, requirement, scope);
   const rule = facts.requirements.find(r => matches(r, requirement)) ?? denied();
   const proposed = evaluate(store, access, facts, rule, row);
-  return store.history(access, requirement).find(d => matches(d,
+  return store.history(access, requirement, facts).find(d => matches(d,
     { ...proposed, at: d.at, assessor: d.assessor, authority: d.authority })) ?? proposed;
 }
 
-export function assess(store: AssessmentStore, access: Access, requirement: Requirement, receipt: Receipt): Determination {
+export function assess(store: AssessmentStore, access: Access, requirement: Requirement, receipt: Receipt,
+    scope?: AssessmentScope): Determination {
   const row = store.activity(access, receipt);
-  return store.recordAssessment(access, determinationFor(store, access, requirement, row), row.version);
+  return store.recordAssessment(access, determinationFor(store, access, requirement, row, scope), row.version);
 }
 
-export function remedy(store: AssessmentStore, access: Access, requirement: Requirement): 'reuse' | 'form' | 'wait' | 'closed' {
-  const facts = store.facts(access, requirement);
+export function remedy(store: AssessmentStore, access: Access, requirement: Requirement,
+    scope?: AssessmentScope): 'reuse' | 'form' | 'wait' | 'closed' {
+  const facts = store.facts(access, requirement, scope);
   const rule = facts.requirements.find(r => matches(r, requirement));
   if (!rule || !qualified(facts, rule) || facts.replacement === 'blocked') return 'wait';
   if (facts.replacement === 'authorised') return 'form';
   const receipt = facts.assigned ?? rule.assessment?.candidate;
   if (!receipt) return rule.reuse ? 'wait' : 'form';
   if (!facts.assigned && !rule.reuse) return 'wait';
-  const current = determinationFor(store, access, rule, store.activity(access, receipt));
-  if (!store.history(access, requirement).some(d => matches(d, current))) return facts.assigned ? 'wait' : 'reuse';
+  const current = determinationFor(store, access, rule, store.activity(access, receipt), facts);
+  if (!store.history(access, requirement, facts).some(d => matches(d, current))) return facts.assigned ? 'wait' : 'reuse';
   if (current.result === 'satisfied') return 'closed';
   if (!facts.assigned && current.result === 'unmet' && rule.assessment?.fallback) return 'form';
   return 'wait';

@@ -20,7 +20,7 @@ import {
   type Manifest, type Verdict, type VerificationHistory,
 } from '../src/memory/verification.ts';
 import {
-  cancelUndispatched, checkAssignment, determinationFor, type Determination,
+  cancelUndispatched, checkAssignment, determinationFor, type AssessmentScope, type Determination,
 } from '../src/memory/assessment.ts';
 import { projectRead, type Copy, type ReadStore, type Response } from '../src/memory/read.ts';
 import { AssessmentLedger } from './assessment-ledger.ts';
@@ -285,16 +285,19 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
       this.grants.has(permission(access, key, 'inspect')) && this.grants.has(permission(access, key, 'source'));
   }
 
-  facts(access: Access, rule: Requirement) {
-    return this.ledger.lookup(access, rule, this.activities.values(), {
+  facts(access: Access, rule: Requirement, scope?: AssessmentScope) {
+    const facts = this.ledger.lookup(access, rule, this.activities.values(), {
       check: (key, action) => this.assessmentGrant(access, key, action),
       funded: intent => this.funding.has(intent.binding),
       read: request => this.readable(access, { request }),
-    });
+    }, scope);
+    if (this.missing.has(pinKey(facts.occurrence.source))) facts.complete = false;
+    if (facts.preservation && this.missing.has(pinKey(facts.preservation.pin))) delete facts.preservation;
+    return facts;
   }
 
-  history(access: Access, rule: Requirement) {
-    const history = this.ledger.history(rule, this.facts(access, rule));
+  history(access: Access, rule: Requirement, scope?: AssessmentScope) {
+    const history = this.ledger.history(rule, this.facts(access, rule, scope));
     // A reused candidate and the policy that assessed it can have different grants.
     for (const decision of history) {
       if (!this.assessmentGrant(access, decision.assessmentKey, 'assess')) denied();
@@ -309,7 +312,7 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
   recordAssessment(access: Access, decision: Determination, version: number) {
     const row = this.activity(access, decision.activity);
     if (row.version !== version) denied();
-    return this.ledger.record(decision, determinationFor(this, access, decision.requirement, row));
+    return this.ledger.record(decision, determinationFor(this, access, decision.requirement, row, decision));
   }
 
   disputed(access: Access, receipt: Receipt) {
@@ -430,10 +433,9 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     const material = content ? { pin: { ...content.ref, identity: content.identity }, text: content.text } : undefined;
     const copy = this.copies.get(pinKey(subject));
     const determinations: Determination[] = [];
-    const rules = this.ledger.assessed(request);
-    for (const rule of rules) {
+    for (const scope of this.ledger.assessed(request)) {
       try {
-        determinations.push(...this.history(access, rule).filter(d => d.activity.request === request));
+        determinations.push(...this.history(access, scope.requirement, scope).filter(d => d.activity.request === request));
       } catch {
         // A separate assessment or one of its dependencies is inaccessible.
       }
@@ -499,7 +501,14 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
   }
 
   profile(access: Access, receipt: Receipt) {
-    return this.profileFor(this.readable(access, receipt).intent);
+    const intent = this.readable(access, receipt).intent;
+    const terms = this.profileFor(intent);
+    // A retained plan can describe evidence that is no longer present.
+    // Current execution and decisions need the actual records.
+    terms.targets = terms.targets.filter(p => !this.missing.has(pinKey(p)));
+    terms.investigation = terms.investigation.filter(r => !this.missing.has(pinKey(r.evidence)));
+    if (this.missing.has(pinKey(intent.subject))) delete terms.subjectRecord;
+    return terms;
   }
 
   private profileFor(intent: Intent) {
@@ -510,6 +519,7 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     terms.graphs = terms.graphs.filter(g => pinKey(g.pin) === pinKey(intent.scope.graph));
     const used = [intent.occurrence.source, intent.subject, ...intent.procedure.inputs].map(pinKey);
     terms.targets = terms.targets.filter(p => used.includes(pinKey(p)));
+    if (!matches(intent.subject, intent.occurrence.source)) terms.subjectRecord = this.ledger.subjectRecord(intent);
     if (intent.procedure.kind !== 'investigate') terms.investigation = [];
     return terms;
   }
@@ -539,13 +549,15 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     const grant = this.submissions.get(key)?.grant;
     const allocation = grant ? observationAllocation(grant, intent) : intent.binding;
     const settled = this.reviews.get(receipt.request)?.settlement;
+    const disposition = action === 'settle' || action === 'terminate';
+    const funded = disposition
+      ? settled || this.policy.canDisposeFormation(access.context, chain, receipt.request, ceiling)
+      : isDeepStrictEqual(chain, this.policy.fundingChain(access.context, access.programme, funding.payer)) &&
+        (settled ? action === 'verify' : this.policy.holds(access.context, chain, receipt.request, ceiling, 'formation'));
     if (!this.grants.has(permission(access, key, action)) ||
         !this.grants.has(permission(access, key, 'retain')) ||
         this.archived.has(pinKey(scope.graph)) || this.identity.agents.get(scope.owner)?.state === 'archived' ||
-        !this.funding.has(allocation) ||
-        !isDeepStrictEqual(chain, this.policy.fundingChain(access.context, access.programme, funding.payer)) ||
-        !(settled ? action === 'verify' || action === 'settle' || action === 'terminate' :
-          this.policy.holds(access.context, chain, receipt.request, ceiling, 'formation'))) denied();
+        !this.funding.has(allocation) || !funded) denied();
     if (intent.origin === 'policy') {
       if (action !== 'terminate' && !(activity.state === 'terminated' && action === 'settle')) {
         policyIntent(access, intent, this.ledger.get(intent, activity));
@@ -558,7 +570,8 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
       checkRetention(intent, facts, material);
     }
     return {
-      activity, profile: this.profile(access, receipt), outputs: this.outputs(access, receipt),
+      activity, profile: disposition ? this.profileFor(intent) : this.profile(access, receipt),
+      outputs: this.outputs(access, receipt),
       now: this.policy.now(), results: this.results,
     };
   }
@@ -727,7 +740,7 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
       const prior = accepted && this.activities.get(accepted.request);
       const facts = this.ledger.get(proposed, prior);
       intent = policyIntent(access, proposed, facts);
-      checkAssignment(this, access, intent, facts, this.activities.values(), prior);
+      intent = checkAssignment(this, access, intent, facts, this.activities.values(), prior);
       authority = facts.authority;
     }
     const occupied = this.groups.get(intent.group);

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { validText } from '../execution/terms.ts';
 import type { Activity } from './acceptance.ts';
-import { pinKey, type Intent, type Pin } from './policy.ts';
+import { pinKey, type Intent, type Occurrence, type Pin } from './policy.ts';
 import type { Observation } from './submission.ts';
 
 type Ref = Pick<Pin, 'apiVersion' | 'namespace' | 'kind' | 'name'>;
@@ -11,6 +11,7 @@ type Claim = { literal: string } & Partial<Evidence>;
 export type Profile = {
   graphs: { pin: Pin; owner: string }[];
   targets: Pin[];
+  subjectRecord?: Occurrence;
   types: { concept: Ref; scheme: Ref }[];
   properties: Record<'recalls' | 'interpretation' | 'status' | Evidence['role'], Ref>;
   candidate: Ref;
@@ -93,6 +94,14 @@ function claims(intent: Intent, profile: Profile, formation: Formation): Claim[]
   });
 }
 
+export function availableInputs({ intent }: Activity, profile: Profile) {
+  const { subject, occurrence, procedure } = intent;
+  const available = new Set(profile.targets.map(pinKey));
+  return [occurrence.source, subject, ...procedure.inputs].every(pin => available.has(pinKey(pin))) &&
+    (pinKey(subject) === pinKey(occurrence.source) ||
+      (!!profile.subjectRecord && pinKey(profile.subjectRecord.source) === pinKey(subject)));
+}
+
 export function buildOutputs(activity: Activity, profile: Profile, formedAt: number): readonly Output[] {
   const { intent, receipt, acceptedAt } = activity;
   const { scope, occurrence, subject, procedure } = intent;
@@ -105,8 +114,7 @@ export function buildOutputs(activity: Activity, profile: Profile, formedAt: num
       ('formedAt' in activity && activity.formedAt !== formedAt)) invalid();
 
   const inputs = [occurrence.source, subject, ...procedure.inputs];
-  const targets = new Set(profile.targets.map(pinKey));
-  if (!inputs.every(input => input.context === context && targets.has(pinKey(input)))) invalid();
+  if (!availableInputs(activity, profile) || inputs.some(input => input.context !== context)) invalid();
   // Attachments after acceptance do not change the plan that generated this act.
   const plans = intent.requirements.map(rule => rule.policy);
   const used = [...new Map([...inputs, procedure.pin, ...plans].map(p => [pinKey(p), p])).values()];

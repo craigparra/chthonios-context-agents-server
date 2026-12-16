@@ -5,8 +5,12 @@ import type { Activity } from '../src/memory/acceptance.ts';
 import { qualify } from '../src/memory/policy.ts';
 import { buildOutputs, validateOutputs, type Output } from '../src/memory/profile.ts';
 import { started } from './execution-fixture.ts';
-import { monday, pin, procedure, profile } from './memory-fixture.ts';
+import { monday, pin, procedure, profile as vocabulary } from './memory-fixture.ts';
 import { MemoryService } from './memory-service.ts';
+
+function profile(...args: Parameters<typeof vocabulary>) {
+  return { ...vocabulary(...args), subjectRecord: monday().occurrence };
+}
 
 function policy(kind: 'record' | 'investigate', failed = false): Activity {
   const facts = monday();
@@ -19,6 +23,9 @@ function policy(kind: 'record' | 'investigate', failed = false): Activity {
   if (kind === 'investigate') {
     rule.scope.author = 'specialist';
     facts.occurrence.source = pin('Acceptance', 'review');
+    facts.commission = {
+      trigger: facts.occurrence.source, subject: facts.subject, mandate: rule.scope.mandate, from: 10, until: 20,
+    };
   }
   const intent = qualify(facts).intents[0]!;
   return {

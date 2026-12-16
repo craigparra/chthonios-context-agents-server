@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { accept, type Receipt } from '../src/memory/acceptance.ts';
 import { assess, remedy, type Basis } from '../src/memory/assessment.ts';
 import { advance } from '../src/memory/formation.ts';
-import { qualify, type Access, type Intent } from '../src/memory/policy.ts';
+import { pinKey, qualify, type Access, type Intent } from '../src/memory/policy.ts';
 import { buildOutputs } from '../src/memory/profile.ts';
 import { settleFormation, verify } from '../src/memory/verification.ts';
 import { friday, monday, pin, procedure } from './memory-fixture.ts';
@@ -118,7 +118,7 @@ test('only an established negative with explicit fallback permits the first act'
     if (failure === 'assurance') criteria.assurance = 'independent';
     if (failure === 'evidence') criteria.evidence = [pin('Evidence', 'required')];
     if (failure === 'attribution') rule.scope.author = 'another';
-    if (failure === 'subject') review.subject.identity = 'another';
+    if (failure === 'subject') review.commission!.subject.identity = review.subject.identity = 'another';
     const intent = seed(review);
     assert.throws(() => submit(intent));
     const result = assess(store, access, rule, receipt);
@@ -455,4 +455,24 @@ test('authorised disposition of settled work preserves history and permits a fun
   assert.notDeepEqual(submit(proposal), receipt);
   assert.deepEqual(store.acceptanceCounts(), { requests: 2, formationHolds: 1 });
   assert.equal(store.policy.balance('orders', 'office')!.spent, 1);
+});
+
+test('reuse requires the triggering record and current preservation evidence', () => {
+  const { store, receipt, finish, seed } = fixture();
+  finish();
+  store.policy.setTime(51);
+  const review = friday(receipt);
+  const rule = review.requirements[0]!;
+  rule.assessment = { candidate: receipt, preservation: true, fallback: true };
+  review.preservation = { pin: pin('Evidence', 'integrity'), subject: review.subject, intact: true };
+  seed(review);
+  store.missing.add(pinKey(review.preservation.pin));
+  assert.equal(assess(store, access, rule, receipt).result, 'indeterminate');
+  assert.equal(remedy(store, access, rule), 'wait');
+  store.missing.clear();
+  store.missing.add(pinKey(review.occurrence.source));
+  assert.throws(() => assess(store, access, rule, receipt));
+  store.missing.clear();
+  assert.equal(assess(store, access, rule, receipt).result, 'satisfied');
+  assert.deepEqual(store.history(access, rule).map(d => d.result), ['indeterminate', 'satisfied']);
 });

@@ -110,6 +110,10 @@ test('committed outcomes and a later review use the applicable historical rule a
   facts.occurrence = { ...facts.occurrence, id: 'friday', source: pin('Acceptance', 'review'), effectiveAt: 50, recordedAt: 51 };
   assert.equal(qualify(facts).intents.length, 0);
   rule.until = rule.acceptance!.until = 60;
+  assert.equal(qualify(facts).intents.length, 0);
+  facts.commission = {
+    trigger: facts.occurrence.source, subject: facts.subject, mandate: rule.scope.mandate, from: 50, until: 60,
+  };
   const review = qualify(facts).intents[0]!;
   assert.deepEqual(review.subject, original.subject);
   assert.notEqual(review.key, original.key);

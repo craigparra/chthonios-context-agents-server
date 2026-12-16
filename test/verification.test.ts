@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { accept } from '../src/memory/acceptance.ts';
 import { advance } from '../src/memory/formation.ts';
-import { qualify, type Access, type Pin } from '../src/memory/policy.ts';
+import { pinKey, qualify, type Access, type Pin } from '../src/memory/policy.ts';
 import { buildOutputs } from '../src/memory/profile.ts';
 import { settleFormation, verify } from '../src/memory/verification.ts';
 import { monday, procedure } from './memory-fixture.ts';
@@ -242,4 +242,39 @@ test('a declared routine input needs a digest of the retained record, even for a
   assert.deepEqual(record.pin, source);
   assert.match(record.digest, /^[a-f0-9]{64}$/);
   assert.equal(available.settle(), true);
+});
+
+test('expiry blocks new execution but permits authorised termination and settlement of measured work', () => {
+  const { store, intent, receipt, activity, next, settle } = fixture();
+  assert.equal(next(), 'progress');
+  assert.equal(next(), 'progress');
+  store.policy.setTime(1000);
+  assert.equal(next(), 'blocked');
+  const terminate = () => store.terminate(executor, receipt, activity().version);
+  assert.throws(terminate);
+  store.allowMemory(executor, intent.key, 'terminate', true);
+  terminate();
+  assert.equal(settle(), true);
+  assert.equal(settle(), true);
+  for (const account of ['office', 'root']) {
+    assert.deepEqual(store.policy.balance('orders', account), { ceiling: 10, held: 0, spent: 1, available: 9 });
+  }
+});
+
+test('a missing investigation input blocks spending and cannot race a positive verdict', () => {
+  const { store, intent, next, review, history, settle } = fixture();
+  const key = pinKey(intent.procedure.inputs[0]!);
+  store.missing.add(key);
+  assert.equal(next(), 'blocked');
+  assert.equal(store.invocations.length, 0);
+  store.missing.clear();
+  for (let i = 0; i < 4; i++) assert.equal(next(), 'progress');
+  store.beforeVerdictCommit = () => store.missing.add(key);
+  assert.equal(review(), undefined);
+  assert.deepEqual(history().verdicts, []);
+  assert.equal(settle(), false);
+  store.beforeVerdictCommit = undefined;
+  store.missing.clear();
+  assert.equal(review()?.result, 'verified');
+  assert.equal(store.invocations.length, 3);
 });

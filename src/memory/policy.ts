@@ -37,6 +37,7 @@ export type Requirement = Period & {
   scope: Scope; procedure: Procedure; funding: Funding;
 };
 export type Facts = {
+  commission?: Period & { trigger: Pin; subject: Pin; mandate: Pin };
   occurrence: Occurrence; subject: Pin; complete: boolean; authority: string; requirements: Requirement[];
 };
 
@@ -123,12 +124,21 @@ function instructions(rule: Requirement) {
   return { routing, terms };
 }
 
-function select({ occurrence, subject, complete, requirements, authority }: Facts): Selection {
+function commissioned({ occurrence, subject, commission, requirements }: Facts) {
+  const { source, effectiveAt } = occurrence;
+  if (pinKey(source) === pinKey(subject)) return true;
+  return commission && active(commission, effectiveAt) && pinKey(commission.trigger) === pinKey(source) &&
+    pinKey(commission.subject) === pinKey(subject) &&
+    requirements.every(r => pinKey(r.scope.mandate) === pinKey(commission.mandate));
+}
+
+function select(facts: Facts): Selection {
+  const { occurrence, subject, complete, requirements, authority } = facts;
   const { trigger, effectiveAt, recordedAt } = occurrence;
   const intents: Intent[] = [];
   const gaps: Gap[] = [];
   if (!['duty-accepted', 'succeeded', 'failed'].includes(trigger)) return { intents, gaps };
-  if (!complete || !Number.isFinite(effectiveAt) || !Number.isFinite(recordedAt)) {
+  if (!complete || !commissioned(facts) || !Number.isFinite(effectiveAt) || !Number.isFinite(recordedAt)) {
     return { intents, gaps: [{ authority, occurrence, coverage: 'unknown', reason: 'incomplete' }] };
   }
 
