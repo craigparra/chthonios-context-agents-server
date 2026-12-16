@@ -1,6 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { Handle, Start, Run } from '../src/execution/admission.ts';
+import type { Handle, Start, Run, Snapshot } from '../src/execution/admission.ts';
+import type { Finish } from '../src/execution/journal.ts';
+import {
+  assess, interrupt, type Assessment, type ChangeNotice, type Proof, type ProofRecord, type Requirement,
+} from '../src/retrieval/attention.ts';
 import type { Content } from '../src/execution/context.ts';
 import { resourceKey, validText, type ExecutionPolicy } from '../src/execution/terms.ts';
 import { startPermit } from '../src/identity.ts';
@@ -14,7 +18,7 @@ import { inherit, revise, type Note, type NoteOp } from '../src/retrieval/window
 import { allocate } from '../src/retrieval/funding.ts';
 import {
   authorised, projectHandover, researchKey, researchPlans,
-  type Accepted, type Mandate, type Question, type ResearchReceipt, type ResearchStore,
+  type Accepted, type Handover, type Mandate, type Question, type ResearchReceipt, type ResearchStore,
 } from '../src/retrieval/research.ts';
 import { MemoryService } from './memory-service.ts';
 
@@ -27,7 +31,9 @@ export class RetrievalService extends MemoryService implements ResearchStore {
   // commission, appointment and generation. No worker supplies Access.
   private recalls = new WeakMap<Handle, Map<string, Recall>>();
   private offers = new WeakMap<Handle, Map<string, Issued>>();
-  private disclosures = new Map<string, ExtractBinding & { handle: Handle; issued: Issued; level: Level }>();
+  private disclosures = new Map<string, ExtractBinding & {
+    issued: Issued; level: Level; attempt: string; recheck: () => ReturnType<RetrievalService['verifyRecall']>;
+  }>();
 
   seedRecall(handle: Handle, record: Recall) {
     const rows = this.recalls.get(handle) ?? new Map<string, Recall>();
@@ -38,7 +44,12 @@ export class RetrievalService extends MemoryService implements ResearchStore {
   private review(handle: Handle, hit: Hit) {
     const { terms, policies } = this.settings(handle);
     const { start } = this.submissionContext(handle);
-    const record = this.recalls.get(handle)?.get(pinKey(hit.entry));
+    return this.verifyRecall(start, { terms, policies }, this.recalls.get(handle), hit);
+  }
+
+  private verifyRecall(start: Start, { terms, policies }: Pick<ReturnType<RetrievalService['settings']>, 'terms' | 'policies'>,
+      recalls: Map<string, Recall> | undefined, hit: Hit) {
+    const record = recalls?.get(pinKey(hit.entry));
     if (!record || !isDeepStrictEqual(record.hit, hit) || !validText(record.purpose)) return;
     const profile = resolve(start, terms, policies, record.bindings);
     if (!profile || record.basis.context !== start.context || !sameBasis(record.basis, record.basis) ||
@@ -95,7 +106,12 @@ export class RetrievalService extends MemoryService implements ResearchStore {
       if (delivery.kind === 'delivery') {
         const ref = resourceKey(delivery.ref);
         const { digest, location, range } = delivery;
-        this.disclosures.set(ref, { handle, issued, level, ...structuredClone({ digest, location, range }) });
+        const { start } = this.submissionContext(handle);
+        const settings = this.settings(handle);
+        const recalls = this.recalls.get(handle);
+        const recheck = () => this.verifyRecall(start, settings, recalls, record.hit);
+        this.disclosures.set(ref, { issued: { offer: issued.offer, record: current.record }, level,
+          attempt: start.attempt, recheck, ...structuredClone({ digest, location, range }) });
         this.inputs(handle).set(ref, { kind: 'disclosure', ref,
           pin: structuredClone(delivery.pin), sensitivity: delivery.sensitivity, locations: [...delivery.locations] });
       }
@@ -116,6 +132,203 @@ export class RetrievalService extends MemoryService implements ResearchStore {
   override seedMaterial(content: Content, description = false, identity: string = randomUUID()) {
     super.seedMaterial(content, description, identity);
     if (description) this.descriptions.set(resourceKey(content.ref), structuredClone({ ...content, identity }));
+  }
+
+  // Private, service-owned history. The next attempt gets obligations, never
+  // a previous worker's free text or a protected scope stamp.
+  private requirements = new Map<string, Requirement>();
+  private revisions = new Map<string, Requirement>();
+  private examinations = new Map<string, { assessment: Positive; epoch: number }>();
+  private reports = new Map<string, { handover: Handover; input: Transfer }>();
+  private changes = new Map<string, ChangeNotice[]>();
+  private suspended = new Set<string>();
+
+  seedRequirement(req: Requirement) {
+    const key = JSON.stringify([req.duty.context, req.responsible, req.id]);
+    const revision = JSON.stringify([key, req.revision]);
+    const prior = this.revisions.get(revision);
+    if (prior && !isDeepStrictEqual(prior, req)) throw Error('Immutable requirement');
+    if (prior) return;
+    const copy = structuredClone(req);
+    this.requirements.set(key, copy);
+    this.revisions.set(revision, copy);
+  }
+
+  private applicable(start: Start): Requirement[] {
+    const delegated = this.researchFor(start)?.accepted;
+    const result: Requirement[] = [];
+    for (const req of this.requirements.values()) {
+      if (req.duty.context !== start.context) continue;
+      if (req.responsible === start.appointment) result.push(req);
+      else if (req.assurance === 'comparison' && delegated?.question.requestId === req.requestId &&
+          delegated.mandate.parent.recipient === req.responsible) {
+        result.push({ ...req, responsible: start.appointment, assurance: 'inspection' });
+      }
+    }
+    return result;
+  }
+
+  private account(start: Start) {
+    // Bind only visible obligation identities. No protected basis or proof
+    // contents, even indirectly via a revision derived from their bytes.
+    const rows = this.applicable(start).map(r => [r.id, r.revision, pinKey(r.duty)]);
+    const revision = createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+    return { context: start.context, apiVersion: 'memory.chthonios.org/v1', namespace: 'attention',
+      kind: 'Account', name: start.attempt, revision };
+  }
+
+  // Ordinary pinned inputs already have immutable terms and journal digests.
+  // A retrieval reference also needs a fresh projection under current access.
+  private confirmed(snapshot: Snapshot, req: Requirement): ProofRecord['deliveries'] {
+    const { start: { actor, attempt, context }, actions } = snapshot;
+    const deliveries: ProofRecord['deliveries'][number][] = [];
+    for (const action of actions) {
+      if (action.pending || action.failure) continue;
+      for (const [i, ref] of (action.delivered ?? []).entries()) {
+        const disclosure = this.disclosures.get(resourceKey(ref));
+        if (req.assurance === 'awareness' && action.reason === 'account' &&
+            resourceKey(ref) === resourceKey(this.account(snapshot.start))) {
+          deliveries.push({ actor, attempt, ref, pin: req.duty, purpose: 'account', content: req.id, level: 'awareness' });
+        } else if (disclosure) {
+          const { issued, level, digest, location, range } = disclosure;
+          if (disclosure.attempt !== attempt || ref.context !== context) continue;
+          const current = disclosure.recheck();
+          if (!current || !isDeepStrictEqual(issued.record, current.record) ||
+              !sameBasis(current.record.basis, req.basis)) continue;
+          const item = project(current.view, level, current.checked);
+          if (item.kind === 'delivery' && item.digest === digest && isDeepStrictEqual(item.location, location) &&
+              isDeepStrictEqual(item.range, range)) {
+            deliveries.push({ ...item, ref, actor, attempt, purpose: issued.record.purpose });
+          }
+        } else if ((action.kind === 'context' && action.reason === 'initial') ||
+            (action.kind === 'read' && action.reason === 'read')) {
+          const material = this.submissionMaterial(ref);
+          if (material && action.resource && resourceKey(action.resource) === resourceKey(ref) &&
+              action.digests?.[i] === createHash('sha256').update(material.text).digest('hex')) {
+            deliveries.push({ actor, attempt, purpose: action.reason, ref, pin: { ...ref, identity: material.identity },
+              level: 'source', content: material.text });
+          }
+        }
+      }
+    }
+    return deliveries;
+  }
+
+  private evaluate(snapshot: Snapshot, req: Requirement, proof: Proof): Assessment {
+    const { start, actions } = snapshot;
+    const record = { ...start, proof, deliveries: this.confirmed(snapshot, req), findings: [] };
+    if (req.assurance !== 'comparison') return assess(req, record);
+    const row = this.research.get(researchKey(start, req.requestId));
+    const report = this.reports.get(reportKey(start, req.requestId));
+    if (!row || !report || !this.authorisedResearch(start, row.accepted.question, row.accepted) ||
+        !this.canTransfer(report.input) || !actions.some(a => !a.pending && !a.failure &&
+          a.delivered?.some(d => resourceKey(d) === resourceKey(report.handover.finding)))) return { satisfied: false };
+    const examination = this.assessments(row.accepted.mandate.run).find(a => a.requirement.id === req.id);
+    if (!examination) return { satisfied: false };
+    return assess(req, { ...record, mandate: row.accepted, findings: [{ handover: report.handover, examination }] });
+  }
+
+  private epoch(run: Run, req: Requirement) {
+    return this.changes.get(attemptKey(run))?.filter(c =>
+      c.response === 'reconsider' && c.requirement === req.id && c.revision === req.revision).length ?? 0;
+  }
+
+  recordProof(handle: Handle, proof: Proof): Assessment {
+    try {
+      const { terms, policies } = this.settings(handle);
+      const snapshot = this.submissionContext(handle);
+      const req = this.applicable(snapshot.start).find(r => r.id === proof.requirement);
+      if (req && terms.retrieval && policies.every(p => p.retrieval)) {
+        const assessment = this.evaluate(snapshot, req, structuredClone(proof));
+        if (assessment.satisfied) {
+          const epoch = this.epoch(snapshot.start, req);
+          const key = JSON.stringify([attemptKey(snapshot.start), req.id, req.revision, assessment.proofRevision]);
+          const prior = this.examinations.get(key);
+          if (prior && prior.epoch !== epoch) return { satisfied: false };
+          this.examinations.set(key, { assessment, epoch });
+          return structuredClone(assessment);
+        }
+      }
+    } catch { /* Invalid, expired and inaccessible inputs all leave work outstanding. */ }
+    return { satisfied: false };
+  }
+
+  // The decision authority can check committed records after settlement.
+  // Never trust a supplied snapshot or revive the old execution capability.
+  assessments(run: Run): Positive[] {
+    try {
+      const snapshot = this.inspect(run.actor, run);
+      const { start, status } = snapshot;
+      const agent = this.identity.agents.get(start.appointment);
+      if (snapshot.invalidated || (status !== 'running' && status !== 'succeeded') ||
+          start.appointment !== run.appointment || start.commission !== run.commission ||
+          start.actor !== run.actor || agent?.generation !== start.generation ||
+          start.limits.deadline <= this.policy.now() || !this.permitsRun(start) ||
+          !startPermit(this.policy, agent, start.context, start.actor, start.appointment,
+            start.principal, start.commission, 0)) return [];
+      const current = new Map<string, Positive>();
+      for (const { assessment, epoch } of this.examinations.values()) {
+        if (assessment.actor !== start.actor || assessment.attempt !== start.attempt ||
+            assessment.appointment !== start.appointment) continue;
+        const req = this.applicable(start).find(r => isDeepStrictEqual(r, assessment.requirement));
+        if (req && epoch === this.epoch(start, req) &&
+            isDeepStrictEqual(assessment, this.evaluate(snapshot, req, assessment.proof))) current.set(req.id, assessment);
+      }
+      return structuredClone([...current.values()]);
+    } catch {
+      return [];
+    }
+  }
+
+  attention(handle: Handle) {
+    const { terms, policies } = this.settings(handle);
+    if (!terms.retrieval || !policies.every(p => p.retrieval)) throw Error('Unavailable');
+    const { start } = this.submissionContext(handle);
+    const satisfied = new Set(this.assessments(start).map(a => a.requirement.id));
+    const outstanding = this.applicable(start).map(r => r.id).filter(id => !satisfied.has(id));
+    const changes = this.changes.get(attemptKey(start)) ?? [];
+    const notifications = changes.filter(c => c.response === 'notify').map(c => c.requirement);
+    const response = interrupt(changes.filter(c => c.response !== 'reconsider' || outstanding.includes(c.requirement)));
+    return { account: this.account(start), outstanding, notifications, response };
+  }
+
+  change(handle: Handle, changes: readonly ChangeNotice[]) {
+    this.check(handle);
+    const { start } = this.submissionContext(handle);
+    const applicable = this.applicable(start);
+    const matched = changes.filter(c => applicable.some(r =>
+      c.requirement === r.id && c.revision === r.revision && sameBasis(r.basis, c.basis)));
+    const key = attemptKey(start);
+    this.changes.set(key, [...(this.changes.get(key) ?? []), ...structuredClone(matched)]);
+    const response = interrupt(matched);
+    if (response === 'suspend') this.suspended.add(commissionKey(start));
+    if (response === 'suspend' || response === 'invalidate') {
+      this.invalidate({ context: start.context, grant: start.commission }, response);
+    }
+  }
+
+  resolveSuspension(run: Run) {
+    const agent = this.identity.agents.get(run.appointment);
+    if (!startPermit(this.policy, agent, run.context, run.actor, run.appointment,
+        run.actor, run.commission, 0)) throw Error('Unavailable');
+    this.suspended.delete(commissionKey(run));
+  }
+
+  private blocked(handle: Handle, start: Start, operation: Requirement['operation']) {
+    const required = this.applicable(start).filter(r => r.operation === operation);
+    if (!required.length && !this.changes.has(attemptKey(start))) return false;
+    const { response, outstanding } = this.attention(handle);
+    return response === 'reconsider' || required.some(r => outstanding.includes(r.id));
+  }
+
+  override finish(handle: Handle, finish: Finish) {
+    const { start, status, invalidated, invalidationReason } = this.submissionContext(handle);
+    if (status === 'running' && !invalidated && finish.status === 'succeeded' &&
+        this.blocked(handle, start, 'finding')) {
+      this.invalidate({ context: start.context, grant: start.commission }, 'reconsider');
+    }
+    if (finish.status === 'failed' && invalidationReason === 'suspend') finish = { ...finish, failure: 'suspend' };
+    return super.finish(handle, finish);
   }
 
   private mandate?: Mandate;
@@ -202,6 +415,7 @@ export class RetrievalService extends MemoryService implements ResearchStore {
     const { terms, policies } = this.settings(handle);
     if (!terms.retrieval || policies.some(p => !p.retrieval)) return;
     const { start } = this.submissionContext(handle);
+    if (this.blocked(handle, start, 'research')) return;
     const key = researchKey(start, question.requestId);
     const prior = this.research.get(key);
     const mandate = this.authorisedResearch(start, question, prior?.accepted);
@@ -245,6 +459,7 @@ export class RetrievalService extends MemoryService implements ResearchStore {
   }
 
   protected override permitsRun(request: Run) {
+    if (this.suspended.has(commissionKey(request))) return false;
     const row = this.researchFor(request);
     return !row || (row.ready === true && request.attempt === row.accepted.mandate.run.attempt &&
       !!this.authorisedResearch(row.start, row.accepted.question, row.accepted) && this.canTransfer(row.input));
@@ -274,6 +489,7 @@ export class RetrievalService extends MemoryService implements ResearchStore {
     const input = this.transfer(row.worker, { context, programme, actor, recipient, purpose: 'handover' }, policies);
     if (!input) return;
     this.inputs(handle).set(row.accepted.receipt.id, input);
+    this.reports.set(reportKey(start, requestId), structuredClone({ handover, input }));
     return handover;
   }
 
@@ -412,3 +628,8 @@ function investigationKey({ context, owner, commission, investigation }: Investi
 function reuseKey(note: Note, commission: string) {
   return JSON.stringify([investigationKey(note), note.id, note.version, commission]);
 }
+
+type Positive = Extract<Assessment, { satisfied: true }>;
+const attemptKey = (run: Run) => JSON.stringify([run.context, run.attempt]);
+const commissionKey = (run: Run) => JSON.stringify([run.context, run.commission]);
+const reportKey = (run: Run, request: string) => JSON.stringify([attemptKey(run), request]);
