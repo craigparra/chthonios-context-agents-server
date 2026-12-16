@@ -26,6 +26,12 @@ Each route has an explicit allowance. Record what the platform surfaced, what th
 
 The commissioning authority controls the overall limits. If the Secretariat discovers a dependency that needs more investigation than it can fund, it can report the shortfall as a finding, explain the additional work and request more resources or a revised commission. Further expenditure requires authority. The outstanding obligation remains visible.
 
+## Cooperative working memory
+
+**Agreed.** The platform enforces capacity and keeps the commission, applicable constraints and outstanding attention obligations visible across windows. The agent chooses which working material to retain and which to release. Releasing content frees space in the window. The agent can request it again by reference, subject to current authority and availability.
+
+The agent can carry private working notes between windows, including provisional conclusions, uncertainties and references. It can discard an abandoned hypothesis. Recording a working note does not automatically create a durable memory. Material worth remembering can enter the [3.3b formation process](../../memory.md). Private notes stay with their owner.
+
 ## When the material exceeds the window
 
 Retrieval policy establishes attention obligations under the [commitment framework](../../commitments-and-custody.md). It specifies both the attention required and the evidence needed to demonstrate fulfilment.
