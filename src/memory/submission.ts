@@ -86,7 +86,7 @@ export function deliveredObservation(
   return { ...intent, observation: { interpretation: input.interpretation, digest, sequence: delivery.sequence } };
 }
 
-export function checkRetry(intent: Intent, input: Remember) {
+export function checkRetry(intent: Intent, input: Remember, identity: string | undefined) {
   if (intent.origin !== 'deliberate' || (intent as Observation).observation.interpretation !== input.interpretation ||
-      pinKey({ ...input.ref, identity: intent.subject.identity }) !== pinKey(intent.subject)) denied();
+      !identity || pinKey({ ...input.ref, identity }) !== pinKey(intent.subject)) denied();
 }

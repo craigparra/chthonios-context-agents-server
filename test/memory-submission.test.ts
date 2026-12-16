@@ -229,3 +229,24 @@ test('an acknowledged initial input supports a protected observation without a s
   assert.deepEqual(service.inspect(request.actor, request).actions.map(a => a.reason), ['persona', 'initial', undefined]);
   assert.equal(service.activity(access, receipt).requirements.length, 0);
 });
+
+test('case changes recover only a trusted alias of the accepted source incarnation', async () => {
+  const f = await fixture();
+  const { text, sensitivity, locations } = await f.deliver();
+  const receipt = f.submit();
+  const alias = { ...f.mapping7, name: 'LEDGER' };
+  const replacement = { ...f.mapping7, name: 'Ledger' };
+  f.service.seedMaterial({ ref: alias, text, sensitivity, locations }, false, f.facts.subject.identity);
+  f.service.seedMaterial({ ref: replacement, text, sensitivity, locations }, false, 'new-incarnation');
+  const { access, grant } = f.service.authoriseObservation(f.request, replacement);
+  assert.throws(() => f.submit({ ref: replacement }), denied);
+  f.service.allowMemory(access, grant, 'source', false);
+  assert.throws(() => f.submit({ ref: replacement }), denied);
+  assert.throws(() => f.submit({ ref: { ...f.mapping7, name: 'LedGer' } }), denied);
+  f.service.finish(f.handle, { status: 'failed', failure: 'stopped', reporter: 'parent' });
+  assert.deepEqual(f.submit({ ref: alias }), receipt);
+  f.service.allowMemory(f.access, f.grant, 'source', false);
+  assert.throws(() => f.submit({ ref: alias }), denied);
+  assert.deepEqual(f.service.acceptanceCounts(), { requests: 1, formationHolds: 1 });
+  assert.equal(f.tickets().length, 1);
+});

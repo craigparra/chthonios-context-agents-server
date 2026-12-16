@@ -111,7 +111,7 @@ export class MemoryService extends ExecutionFixture implements AcceptanceStore, 
       if (this.operations.has(key)) {
         const existing = this.recover(access, key);
         if (!existing) denied();
-        checkRetry(this.activity(access, existing).intent, input);
+        checkRetry(this.activity(access, existing).intent, input, this.submissionMaterial(input.ref)?.identity);
         return existing;
       }
       const { intent } = this.observation(handle, input, signal);
