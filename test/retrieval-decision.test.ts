@@ -288,3 +288,49 @@ test('A reviewer must assess the exact proposal, and renewed protected review st
   assert.deepEqual(commit(), { kind: 'pending' });
   assert.deepEqual(store.audit().decisions, [copy]);
 });
+
+test('Only an admitted operation retains its denial after access returns', async () => {
+  for (const permission of ['decide', 'inspect'] as const) {
+    const { service, store, access, scopes, op, approve, commit } = await prepared();
+    approve();
+    function permit(allowed: boolean) {
+      if (permission === 'decide') service.allowPin(access, op.expected.proposal, 'decide', allowed);
+      else service.allowRead(access.actor, access.programme, op.determination.run, allowed);
+    }
+    permit(false);
+    assert.deepEqual(commit(), { kind: 'denied' });
+    assert.deepEqual(store.audit().attempts, []);
+    permit(true);
+
+    const page = scopes.page.bind(scopes);
+    scopes.page = (view, cursor) => {
+      if (view === 'full' && !cursor) permit(false);
+      return page(view, cursor);
+    };
+    assert.deepEqual(commit(), { kind: 'denied' });
+    scopes.page = page;
+    permit(true);
+    assert.deepEqual(commit(), { kind: 'denied' });
+    assert.deepEqual(store.audit().attempts.map(a => a.outcome.kind), ['denied']);
+    assert.equal(store.audit().decisions.length, 0);
+    assert.equal(decide(store, access, { ...op, id: 'fresh' }).kind, 'approved');
+  }
+});
+
+test('A revoked caller cannot read or overwrite a concurrent commit', async () => {
+  const { service, store, access, scopes, op, approve, commit } = await prepared();
+  approve();
+  const page = scopes.page.bind(scopes);
+  scopes.page = (view, cursor) => {
+    if (view === 'full' && !cursor) {
+      scopes.page = page;
+      assert.equal(commit().kind, 'approved');
+      service.allowPin(access, op.expected.proposal, 'decide', false);
+    }
+    return page(view, cursor);
+  };
+  assert.deepEqual(commit(), { kind: 'denied' });
+  assert.deepEqual(store.audit().attempts.map(a => a.outcome.kind), ['approved']);
+  service.allowPin(access, op.expected.proposal, 'decide', true);
+  assert.deepEqual(commit(), store.audit().decisions[0]);
+});

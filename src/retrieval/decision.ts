@@ -174,8 +174,16 @@ export function decide(store: DecisionStore, access: Access, op: Operation): Out
     const { id, determination: d, expected } = operation;
     if (!validText(id) || !isDeepStrictEqual(store.determination(d.finding), d) ||
         !sameBasis(expected, d.basis)) return denied;
-    const facts = store.facts(access, d.run, 'decide');
-    if (!facts || !permitted(facts, access, d.basis, d)) return denied;
+    function authority() {
+      try {
+        const facts = store.facts(access, d.run, 'decide');
+        if (facts && permitted(facts, access, d.basis, d)) return facts;
+      } catch {
+        // Losing inspection rights can also make the facts unavailable.
+        return;
+      }
+    }
+    if (!authority()) return denied;
     function replay() {
       const prior = store.prior(id);
       if (prior) return isDeepStrictEqual(prior.operation, operation) ? structuredClone(prior.outcome) : denied;
@@ -196,8 +204,13 @@ export function decide(store: DecisionStore, access: Access, op: Operation): Out
 
     // All reads that can span multiple pages precede the final synchronous
     // authority, coverage and assurance checks at the write boundary.
-    const current = store.facts(access, d.run, 'decide');
-    if (!current || !permitted(current, access, expected, d)) return denied;
+    const current = authority();
+    if (!current) {
+      // Preserve the admitted attempt without replaying another caller's
+      // result to a caller who has since lost access.
+      if (!store.prior(id)) store.record({ operation, outcome: denied, reviews: [] });
+      return denied;
+    }
     if (!members || !sameBasis(expected, store.snapshot('visible'))) return record({ kind: 'stale' });
     if (!covered(current, expected, members, d, d.recommendation === 'approve')) return record(denied);
     if (!full) return record({ kind: 'amendment', id: randomUUID() });
