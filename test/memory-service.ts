@@ -2,9 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Admission, Handle, Proposal, Run } from '../src/execution/admission.ts';
 import { allowsRemember, resourceKey, type ResourceRef } from '../src/execution/terms.ts';
-import type { Ticket } from '../src/execution/journal.ts';
+import type { Finish, Ticket } from '../src/execution/journal.ts';
 import {
-  accept, attachRequirements, denied, fundingGaps, inScope, policyIntent,
+  accept, attachRequirements, denied, fundingGaps, inScope, matches, policyIntent,
   type Activity, type Receipt,
 } from '../src/memory/acceptance.ts';
 import { pinKey, type Access, type Gap, type Intent, type Pin, type Requirement } from '../src/memory/policy.ts';
@@ -44,6 +44,7 @@ function permission({ actor, context, programme, purpose, recipient }: Access, k
 export class MemoryService extends ExecutionFixture implements ReconciliationStore, Submission, ReadStore {
   private ledger = new AssessmentLedger();
   private grants = new Set<string>();
+  private revoked = new Set<string>();
   private funding = new Set<string>();
   private activities = new Map<string, Activity>();
   private operations = new Map<string, Receipt>();
@@ -183,21 +184,28 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
 
   configureOrders(clients: Access[]) {
     this.clients = structuredClone(clients.filter(a => a.context === 'orders' && a.programme === 'Orders'));
+    this.indexJournal();
   }
 
-  allowReconciliation(access: Access, allowed: boolean) {
-    const grant = permission(access, 'history', 'reconcile');
-    if (allowed) this.grants.add(grant);
-    else this.grants.delete(grant);
+  override finish(handle: Handle, finish: Finish) {
+    const snapshot = super.finish(handle, finish);
+    this.indexJournal();
+    return snapshot;
+  }
+
+  allowReconciliation(access: Access, allowed: boolean | 'default') {
+    this.setGrant(this.grants, permission(access, 'history', 'reconcile'), allowed);
   }
 
   authorisedScan(access: Access) {
     return this.grants.has(permission(access, 'history', 'reconcile'));
   }
 
-  private indexJournal({ context, programme }: Access) {
-    if (!this.clients || context !== 'orders' || programme !== 'Orders') return;
-    for (const { snapshot, effectiveAt } of this.committedFinishes(context, programme)) {
+  // Initialise each outcome once at commit (or fixture setup for pre-existing
+  // finishes). A read or delayed delivery must never grant permission.
+  private indexJournal() {
+    if (!this.clients) return;
+    for (const { snapshot, effectiveAt } of this.committedFinishes('orders', 'Orders')) {
       const id = outcomeId(snapshot.start);
       if (this.journalPins.has(id)) continue;
       const facts = outcome(snapshot, effectiveAt);
@@ -219,8 +227,18 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
 
   occurrence(access: Access, id: string) {
     if (!this.authorisedScan(access)) return;
-    this.indexJournal(access);
-    return structuredClone(this.historical(access, id));
+    const facts = this.historical(access, id);
+    if (!facts) return;
+    // A confirmation limits one group, leaving both the original dispute
+    // and every unrelated instruction in the protected historical ledger.
+    let { requirements } = facts;
+    for (const row of this.activities.values()) {
+      if (row.intent.origin !== 'policy' || !matches(row.intent.occurrence, facts.occurrence) ||
+          !matches(row.intent.subject, facts.subject) || this.ledger.disputed(row)) continue;
+      const current = this.ledger.get(row.intent, row);
+      requirements = requirements.filter(rule => current.requirements.some(r => matches(r, rule)));
+    }
+    return structuredClone({ ...facts, requirements });
   }
 
   disclose(access: Access, receipt: Receipt) {
@@ -235,8 +253,12 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
 
   scan(access: Access, window: Window) {
     const allowed = this.authorisedScan(access);
-    if (allowed) this.indexJournal(access);
     return this.reconciliation.scan(access, window, allowed, item => this.visibleWork(access, item));
+  }
+
+  markPartial(access: Access, cursor: string) {
+    if (!this.authorisedScan(access)) denied();
+    this.reconciliation.markPartial(access, cursor);
   }
 
   outstanding(access: Access, id: string) {
@@ -254,8 +276,8 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     this.reconciliation.close(id);
   }
 
-  authoriseAssessment(access: Access, intent: Intent) {
-    for (const action of ['inspect', 'source', 'assess'] as const) this.allowMemory(access, intent.key, action, true);
+  authoriseAssessment(access: Access, intent: Intent, grant: true | 'default' = true) {
+    for (const action of ['inspect', 'source', 'assess'] as const) this.allowMemory(access, intent.key, action, grant);
   }
 
   private assessmentGrant(access: Access, key: string, action: 'assess' | 'replace') {
@@ -301,17 +323,27 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     row.version++;
   }
 
-  allowMemory(access: Access, key: string, action: Permission, allowed: boolean) {
-    const grant = permission(access, key, action);
-    if (allowed) this.grants.add(grant);
-    else this.grants.delete(grant);
+  // Explicit denials survive fixture defaults, including grants configured
+  // before the matching outcome or deliberate request becomes visible.
+  private setGrant(set: Set<string>, key: string, allowed: boolean | 'default') {
+    if (allowed === 'default' && this.revoked.has(key)) return;
+    if (allowed) {
+      this.revoked.delete(key);
+      set.add(key);
+    } else {
+      this.revoked.add(key);
+      set.delete(key);
+    }
   }
 
-  allowFunding(intent: Intent, allowed: boolean) {
+  allowMemory(access: Access, key: string, action: Permission, allowed: boolean | 'default') {
+    this.setGrant(this.grants, permission(access, key, action), allowed);
+  }
+
+  allowFunding(intent: Intent, allowed: boolean | 'default') {
     const grant = this.submissions.get(intent.key)?.grant;
     const allocation = grant ? observationAllocation(grant, intent) : intent.binding;
-    if (allowed) this.funding.add(allocation);
-    else this.funding.delete(allocation);
+    this.setGrant(this.funding, allocation, allowed);
   }
 
   acceptanceCounts() {
@@ -364,10 +396,8 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     this.copies.set(pinKey(source), structuredClone(copy));
   }
 
-  allowPin(access: Access, pin: Pin, operation: string, allowed: boolean) {
-    const grant = permission(access, pinKey(pin), operation);
-    if (allowed) this.grants.add(grant);
-    else this.grants.delete(grant);
+  allowPin(access: Access, pin: Pin, operation: string, allowed: boolean | 'default') {
+    this.setGrant(this.grants, permission(access, pinKey(pin), operation), allowed);
   }
 
   permitted(access: Access, pin: Pin, operation: string) {
@@ -447,16 +477,16 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
   results = new Map<string, InvocationResult>();
   formationFault?: 'unknown' | 'after';
 
-  authoriseFormation(access: Access, intent: Intent) {
+  authoriseFormation(access: Access, intent: Intent, grant: true | 'default' = true) {
     for (const action of ['inspect', 'source', 'retain', 'execute', 'settle'] as const) {
-      this.allowMemory(access, intent.key, action, true);
+      this.allowMemory(access, intent.key, action, grant);
     }
-    if (intent.procedure.assurance === 'routine') this.allowMemory(access, intent.key, 'verify', true);
+    if (intent.procedure.assurance === 'routine') this.allowMemory(access, intent.key, 'verify', grant);
   }
 
-  authoriseVerification(access: Access, intent: Intent) {
+  authoriseVerification(access: Access, intent: Intent, grant: true | 'default' = true) {
     for (const action of ['inspect', 'source', 'retain', 'verify'] as const) {
-      this.allowMemory(access, intent.key, action, true);
+      this.allowMemory(access, intent.key, action, grant);
     }
   }
 

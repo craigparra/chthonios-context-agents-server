@@ -7,7 +7,7 @@ import { checkWindow, instructions, type Batch, type Facts, type Window, type Wo
 type Key = { order: number; id: string };
 type Position = {
   scope: Access; from: number; until: number; high: number;
-  discovery?: Key; outstanding?: Key; next: 'discovery' | 'outstanding'; restricted: boolean;
+  discovery?: Key; outstanding?: Key; next: 'discovery' | 'outstanding'; incomplete: boolean;
 };
 type Record = { facts: Facts; created: number; known: boolean };
 type Row = { item: Work; occurrence: Occurrence; created: number };
@@ -70,11 +70,17 @@ export class ReconciliationIndex {
     this.work.delete(id);
   }
 
+  markPartial(access: Access, cursor: string) {
+    const position = this.cursors.get(cursor) ?? denied();
+    if (!isDeepStrictEqual(position.scope, access)) denied();
+    position.incomplete = true;
+  }
+
   scan(access: Access, window: Window, allowed: boolean, visible: (item: Work) => boolean): Batch {
     checkWindow(window);
     const { cursor, from, until, limit } = window;
     const pos: Position = cursor === undefined
-      ? { scope: access, high: this.sequence, from, until, next: 'discovery', restricted: false }
+      ? { scope: access, high: this.sequence, from, until, next: 'discovery', incomplete: false }
       : structuredClone(this.cursors.get(cursor) ?? denied());
     if (!isDeepStrictEqual(pos.scope, access) || pos.from !== from || pos.until !== until) denied();
     if (!allowed) return { candidates: [], partial: true };
@@ -83,12 +89,12 @@ export class ReconciliationIndex {
     for (const { facts: { occurrence }, created } of this.records.values()) {
       const { effectiveAt: order, id } = occurrence;
       if (created > pos.high || !inScope(access, occurrence) || order < from || order >= until) continue;
-      if (!visible({ occurrence: id })) pos.restricted = true;
+      if (!visible({ occurrence: id })) pos.incomplete = true;
       else if (!pos.discovery || compare({ order, id }, pos.discovery) > 0) discovery.push({ order, id });
     }
     for (const [id, { created: order, item, occurrence }] of this.work) {
       if (order > pos.high || !inScope(access, occurrence)) continue;
-      if (!visible(item)) pos.restricted = true;
+      if (!visible(item)) pos.incomplete = true;
       else if (!pos.outstanding || compare({ order, id }, pos.outstanding) > 0) outstanding.push({ order, id });
     }
     discovery.sort(compare);
@@ -110,6 +116,6 @@ export class ReconciliationIndex {
       this.cursors.set(cursor, structuredClone(pos));
       return { candidates, cursor, partial: true };
     }
-    return pos.restricted ? { candidates, partial: true } : { candidates, covered: { from, until }, partial: false };
+    return pos.incomplete ? { candidates, partial: true } : { candidates, covered: { from, until }, partial: false };
   }
 }

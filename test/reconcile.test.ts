@@ -6,7 +6,7 @@ import { qualify, type Access } from '../src/memory/policy.ts';
 import { reconcile, roles, type Window } from '../src/memory/reconcile.ts';
 import { started } from './execution-fixture.ts';
 import {
-  configureMemory, friday as review, monday, outcomeId, registerMemory, route, ruleSession,
+  configureMemory, friday as review, monday, outcome, outcomeId, registerMemory, route, ruleSession,
 } from './memory-fixture.ts';
 import { MemoryService } from './memory-service.ts';
 
@@ -328,4 +328,79 @@ test('unmet reuse is assessed before an explicit fallback, then no automatic rep
   assert.deepEqual(store.history(assessor, rule).map(d => d.result), ['unmet', 'unmet']);
   assert.equal(store.acceptanceCounts().requests, 2);
   assert.equal(store.invocations.length, 2);
+});
+
+test('outcome discovery honours each denial before the first hint or scan', async () => {
+  for (const entry of ['hint', 'scan', 'preconfigured']) for (const grant of ['history', 'issuer', 'funding', 'scope']) {
+    const store = new MemoryService();
+    const { handle } = await started({ service: store });
+    if (entry !== 'preconfigured') configureMemory(store, [access]);
+    store.policy.setTime(10);
+    const snapshot = store.finish(handle, { status: 'failed', reporter: 'parent', failure: 'stopped' });
+    const facts = outcome(snapshot, 10);
+    const intent = qualify(facts).intents[0]!;
+    if (grant === 'history') store.allowPin(access, facts.subject, 'history', false);
+    if (grant === 'issuer') store.allowMemory(roles(intent).issuer, intent.key, 'accept', false);
+    if (grant === 'funding') store.allowFunding(intent, false);
+    if (grant === 'scope') store.allowReconciliation(access, false);
+    if (entry === 'preconfigured') configureMemory(store, [access]);
+    const listen = () => route(store, access, facts.occurrence.id);
+    const scan = () => reconcile(store, access, period).results;
+    assert.deepEqual(entry === 'hint' ? listen() : scan(), [], entry + ' ' + grant);
+    assert.deepEqual(entry === 'hint' ? scan() : listen(), []);
+    assert.deepEqual(store.acceptanceCounts(), { requests: 0, formationHolds: 0 });
+  }
+});
+
+test('authorised confirmation restores assessment and work retirement for the original terms', () => {
+  const store = setup();
+  const facts = monday();
+  const [intent] = registerMemory(store, [access], facts);
+  const [receipt] = route(store, access, 'monday');
+  assert.ok(receipt);
+  const rule = facts.requirements[0]!;
+  const extra = structuredClone(rule);
+  extra.id = 'extra';
+  extra.procedure.constraints = 'disputed';
+  const conflict = { ...facts, requirements: [rule, extra] };
+  store.seedFacts(conflict);
+  assert.equal(store.disputed(access, receipt), true);
+  store.allowMemory(access, intent!.key, 'resolve', true);
+  store.confirm(access, receipt, store.activity(access, receipt).version);
+  assert.equal(store.disputed(access, receipt), false);
+  repeat(store);
+  assert.equal(store.activity(access, receipt).state, 'verified');
+  assert.deepEqual(store.history(roles(intent!).assessor, rule).map(d => d.result), ['satisfied']);
+  assert.deepEqual(store.scan(access, later).candidates, []);
+  assert.deepEqual(route(store, access, 'monday'), [receipt]);
+  store.seedFacts(conflict);
+  assert.equal(store.disputed(access, receipt), false);
+  extra.procedure.constraints = 'new evidence';
+  store.seedFacts(conflict);
+  assert.equal(store.disputed(access, receipt), true);
+});
+
+test('visit gaps survive every continuation until a fresh complete pass', () => {
+  for (const reason of ['incomplete', 'unfunded']) {
+    const store = setup();
+    const mondayFacts = monday();
+    const [intent] = registerMemory(store, [access], mondayFacts);
+    registerMemory(store, [access], review());
+    if (reason === 'incomplete') store.seedFacts({ ...mondayFacts, complete: false });
+    else store.allowFunding(intent!, false);
+    const interval = { from: 10, until: 60 };
+    const window = { ...interval, limit: 1 };
+    const first = reconcile(store, access, window);
+    assert.ok(first.cursor);
+    assert.equal(first.partial, true);
+    store.seedFacts(mondayFacts);
+    store.allowFunding(intent!, true);
+    const last = reconcile(store, access, { ...window, cursor: first.cursor });
+    assert.equal(last.cursor, undefined);
+    assert.equal(last.partial, true, reason);
+    assert.equal(last.covered, undefined);
+    const fresh = pass(store, window).at(-1)!;
+    assert.equal(fresh.partial, false);
+    assert.deepEqual(fresh.covered, interval);
+  }
 });

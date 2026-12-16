@@ -18,6 +18,7 @@ export interface ReconciliationStore extends AssessmentStore {
   authorisedScan(access: Access): boolean;
   occurrence(access: Access, id: string): Facts | undefined;
   scan(access: Access, window: Window): Batch;
+  markPartial(access: Access, cursor: string): void;
   outstanding(access: Access, id: string): Work | undefined;
   track(access: Access, id: string): void;
   close(access: Access, id: string): void;
@@ -160,8 +161,10 @@ export function reconcile(store: ReconciliationStore, access: Access, window: Wi
   }
   if (!store.authorisedScan(access)) return { scope: { ...access }, results: [], partial: true };
   const results = permitted(store, access, visits);
-  const partial = coverage.partial || visits.some(v => v.partial ||
+  const gap = visits.some(v => v.partial ||
     (v.receipt && !results.some(r => r.request === v.receipt!.request)));
+  if (gap && coverage.cursor) store.markPartial(access, coverage.cursor);
+  const partial = coverage.partial || gap;
   if (partial) delete coverage.covered;
   return { ...coverage, scope: { ...access }, partial, results };
 }

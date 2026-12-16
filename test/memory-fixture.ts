@@ -175,35 +175,35 @@ export function configureMemory(store: MemoryService, clients: Access[]) {
     ref: 'office', programme: 'Orders', goalRevision: 'goal', issuer: 'Orders', recipient: 'Orders',
     mandate: 'office', inputs: [], tools: [], term: 20000, budget: 10, delegation: true,
   });
-  for (const access of clients) store.allowReconciliation(access, true);
+  for (const access of clients) store.allowReconciliation(access, 'default');
   store.configureOrders(clients);
 }
 
 export function grantProcessing(store: MemoryService, clients: Access[], intent: Intent) {
   const { executor, verifier, assessor, issuer } = roles(intent);
-  store.authoriseFormation(executor, intent);
-  store.authoriseVerification(verifier, intent);
+  store.authoriseFormation(executor, intent, 'default');
+  store.authoriseVerification(verifier, intent, 'default');
   if (intent.origin === 'policy') {
-    store.authoriseAssessment(assessor, intent);
-    store.authoriseAssessment(issuer, intent);
-    store.allowMemory(issuer, intent.key, 'accept', true);
+    store.authoriseAssessment(assessor, intent, 'default');
+    store.authoriseAssessment(issuer, intent, 'default');
+    store.allowMemory(issuer, intent.key, 'accept', 'default');
   }
   for (const client of clients) {
-    store.allowMemory(client, intent.key, 'inspect', true);
-    store.allowMemory(client, intent.key, 'source', true);
+    store.allowMemory(client, intent.key, 'inspect', 'default');
+    store.allowMemory(client, intent.key, 'source', 'default');
   }
 }
 
 export function registerMemory(store: MemoryService, clients: Access[], facts: Facts, open = false) {
   store.seedFacts(facts, open);
   for (const client of clients) {
-    store.allowPin(client, facts.occurrence.source, 'history', true);
-    store.allowPin(client, facts.subject, 'history', true);
+    store.allowPin(client, facts.occurrence.source, 'history', 'default');
+    store.allowPin(client, facts.subject, 'history', 'default');
   }
   const { intents } = qualify(facts);
   for (const intent of intents) {
     grantProcessing(store, clients, intent);
-    store.allowFunding(intent, true);
+    store.allowFunding(intent, 'default');
   }
   return intents;
 }
