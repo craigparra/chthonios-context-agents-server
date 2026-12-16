@@ -115,6 +115,7 @@ export async function lessonAppointments() {
     const issued = policy.commission(context, agent.commission!)!;
     const { programme, mandate } = issued;
     if (policy.balance(context, issued.ref)?.held !== 0) throw Error('Unsettled work');
+    const status = service.terminalStatus(agent);
     for (const row of (await identity.closure(agent.id)).duties) {
       const duty = (await identity.item(agent.graph, programme, row.duty))!;
       const transfer = { action: 'transfer', actor: programme, ref: 'transfer-' + row.duty,
@@ -124,8 +125,7 @@ export async function lessonAppointments() {
       identity.acceptTransfer(context, duty, transfer);
     }
     identity.recordOutcome(context, { ref: 'outcome-' + issued.ref, actor: programme, target: agent.id,
-      status: service.attemptsUsed({ context, actor: agent.principal, appointment: agent.id,
-        commission: issued.ref, attempt: '' }) ? 'completed' : 'cancelled', programme, mandate, commission: issued.ref });
+      status, programme, mandate, commission: issued.ref });
     const retire = { action: 'retire', actor: programme, decision: 'archive-' + issued.ref } as const;
     identity.approveChange(context, agent.id, retire);
     return registry(identity, context, programme, policy).change(agent.id, retire);
@@ -141,6 +141,8 @@ export async function lessonAppointments() {
     const commission = agent.commission ?? 'curator-' + attempt;
     const purpose = scenario.analyst.purpose;
     const access = { context, actor, programme, recipient: agent.id, purpose };
+    if (agent.request.programme === 'billing' &&
+        job.materials.some(m => m.pin.kind === 'Lesson' || m.pin.kind === 'Adoption')) throw Error('Unavailable');
     const releases = service.select(access, job.adoptions ?? [], job.capacity ?? 8);
     const materials = [...job.materials, ...releases.flatMap(row => [
       { pin: row.lesson, text: row.content }, { pin: row.adoption, text: JSON.stringify(row) },

@@ -45,8 +45,18 @@ async function offered() {
   assert.ok(initial.lesson);
   const request = { ...initial.lesson.bindings[0]!, action: 'contribute' as const,
     references: initial.lesson.references.map(r => r.id), observation: 'Indirect reader', outcome: 'Confirmed' };
-  return { w, service, handle, access, broker, request };
+  return { w, service, handle, access, broker, request, agent };
 }
+
+test('a failed-only commission retires with a failed outcome', async () => {
+  const { w, service, handle, agent } = await offered();
+  service.finish(handle, { status: 'failed', reporter: 'worker', failure: 'exit' });
+  const archived = await w.retire(agent);
+  const closure = archived.history.at(-1)!.closure!;
+  const permit = w.policy.check({ action: 'outcome', context: agent.context, actor: 'orders',
+    current: agent, target: agent.id, ref: closure.outcome! });
+  assert.equal(permit?.evidence.outcome?.status, 'failed');
+});
 
 test('revoked after offer and same-name recreation both prevent contribution', async () => {
   const { service, handle, access, broker, request, w } = await offered();
@@ -133,6 +143,11 @@ test('hidden hit before mandatory guidance, missing capacity and revocation afte
   w.store.setGuidanceAccess(base, analyst.pin, undefined);
   assert.throws(() => service.validateInputs(billing.handle));
   billing.stop();
+  for (const material of job.materials.filter(m => ['Lesson', 'Adoption'].includes(m.pin.kind))) {
+    assert.throws(() => w.prepare(agent, 'replay-' + material.pin.kind, {
+      task: 'Recall old guidance.', materials: [material], commands: [],
+    }), /Unavailable/);
+  }
 
   w.store.setGuidanceAccess(base, analyst.pin, { role: analyst.conditions.class.name, conditions: analyst.conditions,
     now: 17, alternative: true, clearanceRequired: false });

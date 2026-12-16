@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Handle, Run, Snapshot } from '../src/execution/admission.ts';
 import { resourceKey, type ResourceRef } from '../src/execution/terms.ts';
+import type { Appointment, TerminalOutcome } from '../src/identity.ts';
 import { applyLesson, card, type Action, type ActionBinding, type Card, type Inputs } from '../src/lessons/actions.ts';
 import type { Adoption } from '../src/lessons/adoption.ts';
 import { guidance, type Guidance } from '../src/lessons/disclosure.ts';
@@ -78,7 +79,41 @@ export class LessonService extends RetrievalService {
     });
   }
 
+  terminalStatus(agent: Appointment): TerminalOutcome['status'] {
+    const { context, commission, request: { programme } } = agent;
+    if (!commission || !programme) throw Error('Missing assignment');
+    const attempts = this.attemptsUsed({ context, commission, appointment: agent.id, actor: agent.principal, attempt: '' });
+    if (!attempts) return 'cancelled';
+    let settled = 0;
+    let status: TerminalOutcome['status'] = 'failed';
+    for (const { snapshot } of this.committedFinishes(context, programme)) {
+      const { start, finish } = snapshot;
+      if (start.commission !== commission) continue;
+      if (start.appointment !== agent.id || start.generation !== agent.generation ||
+          finish?.performer !== agent.id || finish.status !== snapshot.status) throw Error('Invalid outcome');
+      settled++;
+      status = !snapshot.invalidated && finish.status === 'succeeded' ? 'completed' : 'failed';
+    }
+    if (settled !== attempts) throw Error('Unsettled work');
+    return status;
+  }
+
+  protected override permitsRun(run: Run) {
+    const job = this.assignments.get(key(run));
+    return !!job && isDeepStrictEqual(job.run, run) && super.permitsRun(run);
+  }
+
   assign(input: Assignment) {
+    const agent = this.identity.agents.get(input.run.appointment);
+    if (agent?.request.programme === 'billing') {
+      for (const { pin, text } of input.materials) {
+        if (pin.kind !== 'Lesson' && pin.kind !== 'Adoption') continue;
+        const approved = input.releases.some(row => pin.kind === 'Lesson'
+          ? pinKey(row.lesson) === pinKey(pin) && row.content === text
+          : pinKey(row.adoption) === pinKey(pin) && JSON.stringify(row) === text);
+        if (!approved) throw Error('Unavailable');
+      }
+    }
     if (this.assignments.has(key(input.run))) throw Error('Duplicate attempt');
     this.assignments.set(key(input.run), structuredClone(input));
   }
