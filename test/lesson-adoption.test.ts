@@ -92,3 +92,20 @@ test('automatic succession cannot extend the approved period', () => {
   } }).kind, 'denied');
   assert.deepEqual(store.activeAdoptions(), [analyst.pin]);
 });
+
+test('adoption and review obligations identify the deciding actor', () => {
+  const { store, prepare, analyst, successor, pin } = adoptionScenario();
+  function issuedByActor(input: Parameters<typeof prepare>[0]) {
+    const { access, op } = prepare(input);
+    const delegated: typeof access = { ...access, recipient: 'receiving-appointment' };
+    store.grant(delegated, op.owner, op.target);
+    const result = adopt(store, delegated, op);
+    assert.ok(result.kind === 'committed');
+    return store.read(result.receipt.effect);
+  }
+
+  assert.equal(issuedByActor({ payload: analyst })?.issuer, 'Class authority');
+  assert.equal(issuedByActor(successor('unresolved', {
+    skills: [pin('Skill', 'match-alias', '2')], conclusion: 'insufficient',
+  }))?.issuer, 'Curator');
+});

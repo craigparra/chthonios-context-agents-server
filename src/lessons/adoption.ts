@@ -211,13 +211,13 @@ export function adopt(store: Store, access: Access, op: Operation<Adoption>): Re
         scope.automatic.includes(review.change) && purpose === lesson.purpose &&
         isDeepStrictEqual(conditions, lesson.conditions) && isDeepStrictEqual(limits, lesson.limits);
       if (!clarification || continuity(previous, scope.conditions) !== 'eligible') {
-        return obligation(row, access.recipient, now, tx);
+        return obligation(row, access.actor, now, tx);
       }
     }
     if (applicability === 'review' || review.conclusion !== 'satisfied') {
-      return obligation(row, access.recipient, now, tx);
+      return obligation(row, access.actor, now, tx);
     }
     if (!tx.releaseCovers?.(row, now)) return undefined;
-    return [entry('adoption', row.pin, row, access.recipient, now, row)];
+    return [entry('adoption', row.pin, row, access.actor, now, row)];
   }, permit);
 }
