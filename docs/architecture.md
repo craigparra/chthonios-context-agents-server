@@ -74,7 +74,7 @@ The [Phase 3 roadmap](../../chthonios-context-agents/docs/chthonios-vision.md#th
 | Increment | What the Ledger review should demonstrate |
 | --- | --- |
 | [3.3a · Vocabulary](../../chthonios-context/memory/index.md) | One acceptance supports several attributed recollections. Each disputed interpretation can have its own evidence and correction. |
-| [3.3b · Formation and reconciliation](superpowers/notes/2026-12-16-memory-model.md#forming-recollections) | Lose the notification and replace the worker. Recover the open duty, fill the missing policy entry once and preserve any separate judgement by the Secretariat. |
+| [3.3b · Formation and reconciliation](superpowers/specs/2026-12-16-memory-formation-design.md) · Design for review | Recover the analyst’s deliberate request and the policy record of a failed attempt after worker exit and a lost notification. Recover the Secretariat’s open duty independently of its recollections. |
 | 3.3c · Retrieval | Select the relevant duty, finding, evidence and counterexample within the task’s context budget. |
 | 3.3d · Class memory | A new analyst can learn an authorised lesson about aliases after the original analyst retires. Private working notes stay with their owner. |
 | 3.3e · Preservation and curation | Follow an authorised citation to the retained revision or report a gap. Routine searches stay out of the archive. |
