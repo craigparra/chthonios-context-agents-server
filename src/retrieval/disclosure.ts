@@ -68,7 +68,7 @@ export function project(view: View, level: Level, checked: Review): Delivery | G
         return { name: pin.name, claim: resource.spec.object.literal, status: status?.resource.spec.object.name,
           evidence: evidence?.role === 'evidence' ? evidence.resource.spec.predicate.name : undefined };
       });
-      qualified = aged || responses.length > 0 || claimsWithStatus.some(c => c.evidence === 'refutes');
+      qualified = aged || responses.length > 0 || claimsWithStatus.some(c => c.evidence?.toLowerCase() === 'refutes');
       content = JSON.stringify({
         author, at, claims: claimsWithStatus,
         disputes: responses.map(({ author, at, reason, role, status, target }) =>

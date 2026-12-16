@@ -3,15 +3,16 @@ import { test } from 'node:test';
 import { admit } from '../src/execution/admission.ts';
 import { contextOps } from '../src/execution/context.ts';
 import type { ExecutionPolicy } from '../src/execution/terms.ts';
+import { accept, type Receipt } from '../src/memory/acceptance.ts';
 import { advance } from '../src/memory/formation.ts';
-import { pinKey } from '../src/memory/policy.ts';
+import { pinKey, qualify, type Access } from '../src/memory/policy.ts';
 import { submitMemory } from '../src/memory/submission.ts';
 import { verify } from '../src/memory/verification.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import { levels, type Delivery, type Gap } from '../src/retrieval/disclosure.ts';
 import type { Hit } from '../src/retrieval/discovery.ts';
 import { started } from './execution-fixture.ts';
-import { discussion, pin, preserved } from './memory-fixture.ts';
+import { discussion, monday, pin, preserved, procedure } from './memory-fixture.ts';
 import { orders } from './retrieval-fixture.ts';
 import { RetrievalService } from './retrieval-service.ts';
 
@@ -23,6 +24,12 @@ function delivered(result: Delivery | Gap) {
 async function formed() {
   // Opt this scenario's class and every grant into retrieval.
   const store = new class extends RetrievalService {
+    override profile(access: Access, receipt: Receipt) {
+      const profile = super.profile(access, receipt);
+      profile.properties.refutes.name = 'Refutes';
+      return profile;
+    }
+
     override seedPolicy(context: string, kind: 'class' | 'grant', ref: string, policy: ExecutionPolicy) {
       super.seedPolicy(context, kind, ref, { ...policy, retrieval: true });
     }
@@ -159,4 +166,41 @@ test('A foreign scope or malformed identifier cannot obtain a disclosure offer',
   assert.throws(() => store.offer(handle, { ...hit, entry: { ...hit.entry, identity: '' } }), /^Error: Unavailable$/);
   store.seedRecall(handle, { ...record, basis: { ...record.basis, context: 'elsewhere' } });
   assert.throws(() => store.offer(handle, hit), /^Error: Unavailable$/);
+});
+
+test('A verified Refutes link qualifies a current synopsis even without responses', async () => {
+  const { store, handle, reader, record } = await formed();
+  store.policy.setTime(30);
+  store.policy.seedProgrammeGrant('orders', {
+    ref: 'office', programme: 'Orders', goalRevision: 'goal', issuer: 'Orders', recipient: 'Orders',
+    mandate: 'office', inputs: [], tools: [], term: 1000, budget: 10, delegation: true,
+  });
+  const facts = monday();
+  const executor = { ...reader, actor: 'specialist', purpose: 'formation' };
+  const reviewer = { ...reader, actor: 'reviewer', purpose: 'oversight' };
+  const rule = facts.requirements[0]!;
+  rule.procedure = procedure('investigate');
+  rule.scope.author = executor.actor;
+  const intent = qualify(facts).intents[0]!;
+  store.seedFacts(facts);
+  store.allowFunding(intent, true);
+  store.authoriseFormation(executor, intent);
+  store.authoriseVerification(reviewer, intent);
+  store.allowMemory(executor, intent.key, 'accept', true);
+  const receipt = accept(store, executor, intent);
+  while (advance(store, executor, receipt) === 'progress') {}
+  assert.equal(verify(store, reviewer, receipt)?.result, 'verified');
+  store.authoriseRead(reader, receipt);
+  const outputs = store.outputs(executor, receipt);
+  const entry = outputs.find(o => o.role === 'entry')!.pin;
+  const dependencies = outputs.filter(o => o.role === 'claim').map(o => o.pin);
+  const hit = { ...record.hit, entry, origins: [intent.subject] };
+  store.seedRecall(handle, {
+    ...record, hit, entry, target: intent.subject, synopsis: { basis: record.basis, dependencies },
+  });
+  const offer = store.offer(handle, hit);
+  const synopsis = delivered(store.open(handle, offer.id, 'synopsis'));
+  assert.match(synopsis.content, /The plan check has been closed/);
+  assert.match(synopsis.content, /"evidence":"Refutes"/);
+  assert.equal(synopsis.qualified, true);
 });
