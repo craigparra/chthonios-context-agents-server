@@ -10,7 +10,7 @@ import { modelReport, promptBytes, type ModelAdapter } from './model.ts';
 import { parseDecision, type Request, type Response } from './protocol.ts';
 import { selectModel } from './selection.ts';
 import { supervise, type Launcher } from './supervisor.ts';
-import { resourceKey } from './terms.ts';
+import { resourceKey, type ResourceRef } from './terms.ts';
 
 export type Dependencies = {
   service: ContextService & { remaining(handle: Handle): number };
@@ -123,7 +123,9 @@ async function execute(
     }
     const { policy } = context;
     const selection = selectModel(policy, context, service.remaining(handle), timeout.now(), requested);
-    const settings = { ...policy.trial, ...(requested && { model: requested }) };
+    // An unrecognised identifier can be arbitrary text copied from a disclosure.
+    const known = policy.catalogue.find(c => c.model === requested);
+    const settings = { ...policy.trial, ...(known && { model: known.model }) };
     if (kind !== 'turn' || selection.kind === 'constraint') {
       const ticket = service.begin(handle, {
         kind: 'select', maximum: 0, requested: settings, reason: selection.reason,
@@ -137,6 +139,11 @@ async function execute(
     }
     if (kind !== 'turn') current = selection.model;
     return { selection, context };
+  }
+
+  function confirmed(evidence: readonly ResourceRef[]) {
+    const refs = new Set(ops.current(handle).delivered.map(resourceKey));
+    return evidence.every(ref => refs.has(resourceKey(ref)) || broker?.canCite(ref));
   }
 
   async function turn(): Promise<Response> {
@@ -172,7 +179,10 @@ async function execute(
             failure = 'remember';
             return { ...report, failure };
           }
-          if (decision.kind === 'answer') report.claimed = decision.evidence;
+          if (decision.kind === 'answer') {
+            if (!confirmed(decision.evidence)) throw Error('Invalid finding');
+            report.claimed = decision.evidence;
+          }
           return report;
         }
       } catch { /* Reject malformed candidates while retaining reported usage. */ }
@@ -231,18 +241,17 @@ async function execute(
         return { kind: 'cancel' };
       case 'answer': {
         failure = 'invalid-output';
-        const { delivered, projection } = ops.current(handle);
+        const { projection } = ops.current(handle);
         const { answer, evidence } = request;
         const result = { answer, evidence };
         const raw = JSON.stringify(result);
-        const refs = new Set(delivered.map(resourceKey));
         if (projection.result !== 'finding-with-evidence' || Buffer.byteLength(raw) > outputBytes) {
           throw Error('Invalid finding');
         }
         function validateFinding() {
           check();
           broker?.check('finish');
-          if (!evidence.every(ref => refs.has(resourceKey(ref)) || broker?.canCite(ref))) throw Error('Invalid finding');
+          if (!confirmed(evidence)) throw Error('Invalid finding');
         }
         const reference = JSON.stringify([start.context, start.programme, start.attempt, 'finding']);
         const digest = createHash('sha256').update(raw).digest('hex');

@@ -239,3 +239,17 @@ test('A lost finish cannot retry a finding after withdrawal of the cited disclos
   assert.equal(snapshot.status, 'failed');
   assert.equal(writes, 1);
 });
+
+for (const kind of ['answer', 'switch'] as const) {
+  test(`A forged ${kind} identifier cannot copy a disclosure into the journal`, async () => {
+    const { start, prompts } = await fixture();
+    const snapshot = await start([open, (p: string) => {
+      const { ref, content } = packet(p).active[0]!;
+      return kind === 'answer' ? answer({ ...ref, name: content }) : { kind, model: content, reason: 'review' };
+    }]);
+    assert.equal(packet(prompts[1]!).active[0]!.content, uniquePassage);
+    assert.equal(snapshot.status, 'failed');
+    assert.equal(snapshot.finish?.measured, 4);
+    assert.ok(!JSON.stringify(snapshot).includes(uniquePassage));
+  });
+}
