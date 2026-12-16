@@ -5,7 +5,7 @@ import type { ContextService } from '../execution/context.ts';
 import type { Report } from '../execution/journal.ts';
 import { resourceKey, validText, type ResourceRef } from '../execution/terms.ts';
 import { pinKey, type Pin } from '../memory/policy.ts';
-import type { Assessment, Proof, ResponsePolicy } from './attention.ts';
+import type { Assessment, Proof, Requirement, ResponsePolicy } from './attention.ts';
 import { sameBasis, type Basis } from './basis.ts';
 import type { Delivery, Gap, Level, Offer } from './disclosure.ts';
 import { discover, type Hit, type Page, type Source } from './discovery.ts';
@@ -30,7 +30,13 @@ type Attention = Readonly<{
   account: ResourceRef; outstanding: readonly string[]; notifications: readonly string[]; response: ResponsePolicy;
 }>;
 type Restrictions = Pick<Delivery, 'sensitivity' | 'locations'>;
-export type Packet = Attention & Readonly<{
+export type Contract = Readonly<{
+  proofs: readonly (Pick<Requirement, 'revision' | 'purpose' | 'material' | 'level' | 'operation' | 'assurance' | 'passage'> &
+    { requirement: string; requestId?: string })[];
+  research?: Omit<Question, 'requestId' | 'question'>;
+  recoverable: readonly (Pick<Note, 'id' | 'commission' | 'investigation'> & { expected: number })[];
+}>;
+export type Packet = Attention & Contract & Readonly<{
   brief: Brief;
   changes?: readonly Readonly<{ requirement: string; revision: string }>[];
   offers: readonly Offer[];
@@ -56,6 +62,9 @@ export interface Retrieval extends ResearchStore,
   Pick<ContextService, 'begin' | 'complete' | 'settings' | 'check'> {
   retrieval(handle: Handle): { snapshot: Snapshot; now: number; plan: Plan };
   remaining(handle: Handle): number;
+  contract(handle: Handle, outstanding: readonly string[], operations: Packet['operations'],
+    active: Packet['active'], limit: number): Contract;
+  recordProjection(handle: Handle, packet: Packet): void;
   recordShortfall(handle: Handle, shortage: Shortfall): void;
   attention(handle: Handle): Attention;
   informationalChanges(handle: Handle): NonNullable<Packet['changes']>;
@@ -189,7 +198,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     return restrictions;
   }
 
-  function render(a: Audit, base: Packet): Packet {
+  function render(a: Audit, base: Packet, sending = true): Packet {
     const current = base.changes ? api.informationalChanges(handle) : [];
     const changes = base.changes?.filter(c =>
       current.some(r => r.requirement === c.requirement && r.revision === c.revision));
@@ -203,10 +212,13 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       ({ ref, level, content, qualified, digest }));
     const operations = a.plan.operations.filter(kind => (a.brief.complete || !optional(kind)) &&
       (kind !== 'research' || a.attention.response !== 'reconsider'));
-    const { shortfall: previous, changes: _changes, ...rest } = base;
+    const { shortfall: previous, changes: _changes, research, recoverable, proofs, ...rest } = base;
+    const contract = sending
+      ? api.contract(handle, a.attention.outstanding, operations, active, a.profile.limits.mandatory)
+      : { proofs, recoverable, ...(research && { research }) };
     const shortfall = !a.brief.complete ? shortage(a, 'mandatory', 1)
       : previous?.missing === 'mandatory' ? undefined : previous;
-    return { ...rest, ...a.attention, brief: a.brief, operations, offers, active, notes,
+    return { ...rest, ...a.attention, ...contract, brief: a.brief, operations, offers, active, notes,
       ...(shortfall && { shortfall }), ...(changes?.length && { changes }),
       reports: [...reports.values()].filter(report => base.reports.some(r => same(r.finding, report.finding))),
       receipts: api.receiptsFor(handle) };
@@ -237,6 +249,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
           room(after, output, protect ? after.plan.nextCall : zero, protect ? after.plan.reserve : zero) ||
           signal.aborted) denied();
       api.check(handle);
+      api.recordProjection(handle, output);
       api.complete(ticket, report);
       packet = output;
       for (const ref of report.acquired ?? []) acquired.add(resourceKey(ref));
@@ -298,8 +311,8 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       sensitivity: 'public', locations: [] };
     const initial = dispatch('account', current => {
       const { account } = current.attention;
-      const next: Packet = { ...current.attention, brief: current.brief, notes: [], active: [], offers: [],
-        routes: [], operations: [], reports: [], receipts: [], assessments: [] };
+      const next: Packet = { ...current.attention, brief: current.brief, proofs: [], recoverable: [], notes: [],
+        active: [], offers: [], routes: [], operations: [], reports: [], receipts: [], assessments: [] };
       if (!current.brief.complete) return { next, report: { cost: 0 } };
       return { next, report: { cost: 0, acquired: [account], digests: [digest([current.brief, current.attention])] } };
     });
@@ -406,6 +419,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
     validate();
     const result = render(a, packet);
     if (room(a, result, zero, zero)) denied();
+    api.recordProjection(handle, result);
     packet = result;
     return structuredClone(result);
   }
@@ -423,7 +437,7 @@ export function session(api: Retrieval, handle: Handle, signal: AbortSignal): Se
       notifications: packet.notifications, response: packet.response, outstanding: packet.outstanding };
     const { changes: _changes, ...withoutChanges } = packet;
     const checked = sending ? packet : withoutChanges;
-    if (!isDeepStrictEqual(checked, render({ ...a, attention }, checked))) denied();
+    if (!isDeepStrictEqual(checked, render({ ...a, attention }, checked, sending))) denied();
     if (effect === 'substantive' || effect === 'finish') {
       ready(a);
       if (!a.brief.complete) denied();

@@ -12,7 +12,9 @@ import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import { retrieve } from '../src/memory/read.ts';
 import { sameBasis } from '../src/retrieval/basis.ts';
 import type { Hit } from '../src/retrieval/discovery.ts';
-import { levels, project, type Delivery, type Gap, type Level, type Offer, type Review } from '../src/retrieval/disclosure.ts';
+import {
+  dependencies, levels, offerDependencies, project, type Delivery, type Gap, type Level, type Offer, type Review,
+} from '../src/retrieval/disclosure.ts';
 import { resolve, type Binding } from '../src/retrieval/policy.ts';
 import { inherit, revise, type Note, type NoteOp } from '../src/retrieval/window.ts';
 import { allocate } from '../src/retrieval/funding.ts';
@@ -20,7 +22,7 @@ import {
   authorised, projectHandover, researchKey, researchPlans,
   type Accepted, type Handover, type Mandate, type Question, type ResearchReceipt,
 } from '../src/retrieval/research.ts';
-import type { Plan, Retrieval, Shortfall } from '../src/retrieval/session.ts';
+import type { Contract, Packet, Plan, Retrieval, Shortfall } from '../src/retrieval/session.ts';
 import { MemoryService } from './memory-service.ts';
 
 type Recall = Omit<Review, 'access'> & Readonly<{ purpose: string; bindings: readonly Binding[] }>;
@@ -28,10 +30,24 @@ type ExtractBinding = Pick<Delivery, 'digest' | 'location' | 'range'>;
 type Issued = Readonly<{ offer: Offer; record: Recall }>;
 
 export class RetrievalService extends MemoryService implements Retrieval {
-  private plans = new Map<string, (start: Start, handle: Handle) => Plan>();
+  private indexes = new Map<string, (access: Access, pin: Pin) => void>();
+  indexReads(run: Run, update: (access: Access, pin: Pin) => void) {
+    this.indexes.set(attemptKey(run), update);
+  }
+
+  override allowPin(access: Access, pin: Pin, operation: string, allowed: boolean | 'default') {
+    const before = this.permitted(access, pin, operation);
+    super.allowPin(access, pin, operation, allowed);
+    if (operation === 'read' && before !== this.permitted(access, pin, operation)) {
+      for (const update of this.indexes.values()) update(access, pin);
+    }
+  }
+
+  private plans = new Map<string, (start: Start, handle?: Handle) => Plan>();
+  private attemptBindings = new Map<string, readonly Binding[]>();
   private shortages = new Map<string, Shortfall[]>();
 
-  seedRetrieval(run: Run, configure: (start: Start, handle: Handle) => Plan) {
+  seedRetrieval(run: Run, configure: (start: Start, handle?: Handle) => Plan) {
     const expected = structuredClone(run);
     this.plans.set(attemptKey(run), (start, handle) => {
       if (start.actor !== expected.actor || start.appointment !== expected.appointment ||
@@ -51,7 +67,34 @@ export class RetrievalService extends MemoryService implements Retrieval {
     const current = trigger.namespace && this.submissionMaterial({ ...trigger, namespace: trigger.namespace });
     if (!current || current.identity !== trigger.identity) throw Error('Unavailable');
     const plan = { ...structuredClone(configuration), sources: [...sources] };
+    const key = attemptKey(start);
+    if (!this.attemptBindings.has(key)) this.attemptBindings.set(key, structuredClone(plan.bindings));
     return { snapshot, plan, now: this.policy.now() };
+  }
+
+  // Retain even unopened offers and earlier accounts after search or release.
+  // Capture only what survived selection and the packet's byte checks.
+  recordProjection(handle: Handle, packet: Packet) {
+    const { start } = this.submissionContext(handle);
+    const inputs = this.inputs(handle);
+    const pins = [...packet.brief.required, ...packet.brief.obligations.map(o => o.duty)];
+    for (const req of this.applicable(start)) pins.push(req.duty);
+    for (const proof of packet.proofs) pins.push(proof.material);
+    // The address itself can contain author-supplied text.
+    for (const address of packet.recoverable) {
+      if (this.note(handle, { ...address, kind: 'recover' }).kind !== 'note') throw Error('Unavailable');
+    }
+    for (const pin of pins) {
+      inputs.set('brief:' + pinKey(pin), { kind: 'brief', pin: structuredClone(pin) });
+    }
+    for (const offer of packet.offers) {
+      const issued = this.offers.get(handle)?.get(offer.id);
+      if (!issued || !isDeepStrictEqual(issued.offer, offer)) throw Error('Unavailable');
+      const checked = this.review(handle, issued.record.hit)?.checked;
+      if (!checked) throw Error('Unavailable');
+      inputs.set(offer.id, { kind: 'offer', record: issued.record, dependencies: offerDependencies(issued.record),
+        sensitivity: checked.sensitivity, locations: checked.locations });
+    }
   }
 
   recordShortfall(handle: Handle, shortage: Shortfall) {
@@ -90,6 +133,7 @@ export class RetrievalService extends MemoryService implements Retrieval {
         if (!this.reuse.has(input.grant)) throw Error('Unavailable');
         continue;
       }
+      if (input.kind === 'brief') continue;
       if (input.kind === 'transfer' && !this.canTransfer(input)) throw Error('Unavailable');
       if (input.kind === 'disclosure') {
         const { issued, level, digest, location, range } = this.disclosures.get(input.ref)!;
@@ -134,6 +178,11 @@ export class RetrievalService extends MemoryService implements Retrieval {
     issued: Issued; level: Level; attempt: string; recheck: () => ReturnType<RetrievalService['verifyRecall']>;
   }>();
 
+  private recallLookup = new WeakMap<Handle, (hit: Hit) => Recall | undefined>();
+  indexRecalls(handle: Handle, lookup: (hit: Hit) => Recall | undefined) {
+    this.recallLookup.set(handle, lookup);
+  }
+
   seedRecall(handle: Handle, record: Recall) {
     const rows = this.recalls.get(handle) ?? new Map<string, Recall>();
     rows.set(pinKey(record.hit.entry), structuredClone(record));
@@ -143,6 +192,10 @@ export class RetrievalService extends MemoryService implements Retrieval {
   private review(handle: Handle, hit: Hit) {
     const { terms, policies } = this.settings(handle);
     const { start } = this.submissionContext(handle);
+    if (!this.recalls.get(handle)?.has(pinKey(hit.entry))) {
+      const record = this.recallLookup.get(handle)?.(hit);
+      if (record) this.seedRecall(handle, record);
+    }
     return this.verifyRecall(start, { terms, policies }, this.recalls.get(handle), hit);
   }
 
@@ -212,6 +265,7 @@ export class RetrievalService extends MemoryService implements Retrieval {
         this.disclosures.set(ref, { issued: { offer: issued.offer, record: current.record }, level,
           attempt: start.attempt, recheck, ...structuredClone({ digest, location, range }) });
         this.inputs(handle).set(ref, { kind: 'disclosure', ref,
+          dependencies: dependencies(current.view, level, current.checked, delivery),
           pin: structuredClone(delivery.pin), sensitivity: delivery.sensitivity, locations: [...delivery.locations] });
       }
       return delivery;
@@ -341,12 +395,24 @@ export class RetrievalService extends MemoryService implements Retrieval {
   // checks after settlement must never reactivate the execution handle.
   private proofSettings = new Map<string, Pick<ReturnType<RetrievalService['settings']>, 'terms' | 'policies'>>();
 
+  private currentBindings(start: Start) {
+    const key = attemptKey(start);
+    const bindings = this.attemptBindings.get(key);
+    // Read the current service policy without acquiring a handle or seeding recalls.
+    const current = this.plans.get(key)?.(structuredClone(start));
+    if (bindings && current && isDeepStrictEqual(bindings, current.bindings)) return bindings;
+  }
+
   decisionFacts(run: Run) {
     const snapshot = this.currentAttempt(run);
     if (!snapshot) return;
-    const settings = this.proofSettings.get(attemptKey(snapshot.start));
-    if (settings) return structuredClone({ ...settings, snapshot,
-      requirements: this.applicable(snapshot.start), assessments: this.assessments(snapshot.start) });
+    const key = attemptKey(snapshot.start);
+    const settings = this.proofSettings.get(key);
+    const bindings = this.currentBindings(snapshot.start);
+    if (settings && bindings) {
+      return structuredClone({ ...settings, bindings, snapshot,
+        requirements: this.applicable(snapshot.start), assessments: this.assessments(snapshot.start) });
+    }
   }
 
   recordProof(handle: Handle, proof: Proof): Assessment {
@@ -355,6 +421,11 @@ export class RetrievalService extends MemoryService implements Retrieval {
       const snapshot = this.submissionContext(handle);
       const req = this.applicable(snapshot.start).find(r => r.id === proof.requirement);
       if (req && terms.retrieval && policies.every(p => p.retrieval)) {
+        const key = attemptKey(snapshot.start);
+        if (this.plans.has(key)) {
+          const { plan } = this.retrieval(handle);
+          if (!isDeepStrictEqual(plan.bindings, this.attemptBindings.get(key))) return { satisfied: false };
+        }
         const assessment = this.evaluate(snapshot, req, structuredClone(proof));
         if (assessment.satisfied) {
           const epoch = this.epoch(snapshot.start, req);
@@ -395,6 +466,7 @@ export class RetrievalService extends MemoryService implements Retrieval {
       const snapshot = this.currentAttempt(run);
       if (!snapshot) return [];
       const { start } = snapshot;
+      if (this.attemptBindings.has(attemptKey(start)) && !this.currentBindings(start)) return [];
       const current = new Map<string, Positive>();
       for (const { assessment, epoch } of this.examinations.values()) {
         if (assessment.actor !== start.actor || assessment.attempt !== start.attempt ||
@@ -586,30 +658,39 @@ export class RetrievalService extends MemoryService implements Retrieval {
   }
 
   private canTransfer(input: Transfer) {
-    return input.dependencies.every(pin => this.permitted(input.access, pin, 'read'));
+    const { access } = input;
+    return input.dependencies.every(pin => this.permitted(access, pin, 'read')) &&
+      input.disclosures.every(ref => {
+        const { issued: { record }, level, digest, location, range } = this.disclosures.get(ref)!;
+        const view = retrieve(this, access, record.entry);
+        if (!view) return false;
+        const item = project(view, level, { ...record, access });
+        return item.kind === 'delivery' && item.digest === digest &&
+          isDeepStrictEqual(item.location, location) && isDeepStrictEqual(item.range, range);
+      });
   }
 
   private transfer(handle: Handle, access: Access, policies: readonly ExecutionPolicy[]): Transfer | undefined {
     let restrictions: Restrictions = { dependencies: [], sensitivity: 'public',
       locations: policies[0]!.locations.filter(l => policies.every(p => p.locations.includes(l))) };
+    const disclosures = new Set<string>();
     for (const input of this.authorInputs(handle).values()) {
       if (input.kind === 'reuse') {
         if (!this.reuse.has(input.grant)) return;
-      } else if (input.kind === 'note' || input.kind === 'transfer') {
-        if (input.kind === 'transfer' && !this.canTransfer(input)) return;
-        restrictions = inherit(restrictions, input);
+      } else if (input.kind === 'brief') {
+        restrictions = inherit(restrictions, { ...restrictions, dependencies: [input.pin] });
+      } else if (input.kind === 'material') {
+        restrictions = inherit(restrictions, { ...input, dependencies: [input.pin] });
       } else {
-        const dependencies = [input.pin];
-        if (input.kind === 'disclosure') {
-          const { issued: { record }, location } = this.disclosures.get(input.ref)!;
-          dependencies.push(record.entry, record.hit.entry, ...record.hit.origins,
-            ...(record.synopsis?.dependencies ?? []), ...(record.requiredResponses ?? []));
-          if (location) dependencies.push(location);
+        if (input.kind === 'transfer') {
+          if (!this.canTransfer(input)) return;
+          for (const ref of input.disclosures) disclosures.add(ref);
         }
-        restrictions = inherit(restrictions, { ...input, dependencies });
+        if (input.kind === 'disclosure') disclosures.add(input.ref);
+        restrictions = inherit(restrictions, input);
       }
     }
-    const result = { ...restrictions, kind: 'transfer' as const, access };
+    const result = { ...restrictions, kind: 'transfer' as const, access, disclosures: [...disclosures] };
     if (result.locations.length && this.canTransfer(result) &&
         (result.sensitivity === 'public' || policies.every(p => p.sensitivity === 'restricted'))) return result;
   }
@@ -725,7 +806,45 @@ export class RetrievalService extends MemoryService implements Retrieval {
     else this.reuse.delete(key);
   }
 
+  contract(handle: Handle, outstanding: readonly string[], operations: Packet['operations'],
+    active: Packet['active'], limit: number): Contract {
+    const start = this.attentionStart(handle);
+    const { context, programme, actor, appointment: recipient, commission } = start;
+    const access = { context, programme, actor, recipient, purpose: 'attention' };
+    const proofs: Contract['proofs'][number][] = [];
+    if (operations.includes('proof')) for (const req of this.applicable(start)) {
+      if (proofs.length >= limit) break;
+      const { id, revision, level, material, purpose, operation, assurance, passage } = req;
+      if (assurance === 'independent' || !outstanding.includes(id) ||
+          !this.permitted(access, req.duty, 'read') || !this.permitted(access, material, 'read')) continue;
+      proofs.push({ requirement: id, revision, level, material, purpose, operation, assurance,
+        ...(req.assurance === 'comparison' && { requestId: req.requestId }),
+        ...(passage && this.confirmed(this.submissionContext(handle), req).some(d =>
+          pinKey(d.pin) === pinKey(material) && d.level === level && d.content.includes(passage) &&
+          (d.ref.kind !== 'Disclosure' || active.some(a => resourceKey(a.ref) === resourceKey(d.ref)))) && { passage }) });
+    }
+    const recoverable: Contract['recoverable'][number][] = [];
+    if (operations.includes('note')) for (const { note } of this.notes.values()) {
+      if (recoverable.length >= limit) break;
+      if (note.context !== context || note.owner !== recipient || note.commission !== commission || note.discarded) continue;
+      const address = { id: note.id, investigation: note.investigation, expected: note.version, commission };
+      if (this.checkedNote(handle, { kind: 'recover', ...address }, true).kind === 'note') recoverable.push(address);
+    }
+    let research;
+    const mandate = this.mandate;
+    if (operations.includes('research') && mandate && !this.receiptsFor(handle).length && !this.blocked(start, 'research')) {
+      const { scope, deliverable, terms: { deadline, cap: maximum } } = mandate;
+      const terms = { scope, deliverable, deadline, maximum };
+      if (this.authorisedResearch(start, { ...terms, question: deliverable, requestId: 'preview' })) research = terms;
+    }
+    return structuredClone({ proofs, recoverable, ...(research && { research }) });
+  }
+
   note(handle: Handle, request: NoteOp): Note | Gap {
+    return this.checkedNote(handle, request, false);
+  }
+
+  private checkedNote(handle: Handle, request: NoteOp, preview: boolean): Note | Gap {
     const gap = { kind: 'gap' } as const;
     try {
       request = structuredClone(request);
@@ -760,6 +879,19 @@ export class RetrievalService extends MemoryService implements Retrieval {
           if (!this.reuse.has(input.grant)) return gap;
           continue;
         }
+        if (input.kind === 'brief') {
+          if (!this.permitted(access, input.pin, 'read')) return gap;
+          restrictions = inherit(restrictions, { ...restrictions, dependencies: [input.pin] });
+          continue;
+        }
+        if (input.kind === 'offer') {
+          const current = this.review(handle, input.record.hit);
+          if (!current || !isDeepStrictEqual(input.record, current.record) ||
+              !input.dependencies.every(pin => this.permitted(current.checked.access, pin, 'read'))) return gap;
+          restrictions = inherit(restrictions, input);
+          restrictions = inherit(restrictions, { ...current.checked, dependencies: [] });
+          continue;
+        }
         if (input.kind === 'note' || input.kind === 'transfer') {
           if (input.kind === 'transfer' && !this.canTransfer(input)) return gap;
           restrictions = inherit(restrictions, input);
@@ -779,14 +911,14 @@ export class RetrievalService extends MemoryService implements Retrieval {
         } else {
           const { issued, level, digest, location, range } = this.disclosures.get(input.ref)!;
           const current = this.review(handle, issued.record.hit);
-          if (!current || current.record.purpose !== issued.record.purpose ||
+          if (!current || !input.dependencies.every(pin => this.permitted(current.checked.access, pin, 'read')) ||
+              current.record.purpose !== issued.record.purpose ||
               pinKey(current.record.entry) !== pinKey(issued.record.entry) ||
               pinKey(current.record.target) !== pinKey(pin)) return gap;
           const projected = project(current.view, level, current.checked);
           if (projected.kind !== 'delivery' || projected.digest !== digest ||
               !isDeepStrictEqual(projected.location, location) || !isDeepStrictEqual(projected.range, range)) return gap;
-          const dependencies = [pin, ...(location ? [location] : [])];
-          restrictions = inherit(restrictions, { ...projected, dependencies });
+          restrictions = inherit(restrictions, { ...projected, dependencies: input.dependencies });
         }
       }
       if (!restrictions.locations.length ||
@@ -795,7 +927,7 @@ export class RetrievalService extends MemoryService implements Retrieval {
       const note = revise(start, request, prior, restrictions);
       if (!note) return gap;
       if (note.version !== prior?.version) this.notes.set(key, { note, inputs });
-      if (!note.discarded) {
+      if (!preview && !note.discarded) {
         const seen = this.inputs(handle);
         for (const [k, input] of inputs) seen.set(k, input);
         seen.set(key, { kind: 'note', ...restrictions });
@@ -808,17 +940,19 @@ export class RetrievalService extends MemoryService implements Retrieval {
 }
 
 type Restrictions = Pick<Note, 'sensitivity' | 'locations' | 'dependencies'>;
-type Transfer = Restrictions & { kind: 'transfer'; access: Access };
+type Transfer = Restrictions & { kind: 'transfer'; access: Access; disclosures: readonly string[] };
 type ResearchRow = {
   accepted: Accepted; start: Start; author: Handle; input: Transfer; ready?: boolean; worker?: Handle;
 };
 
 type Input =
   | Transfer
+  | { kind: 'brief'; pin: Pin }
+  | (Restrictions & { kind: 'offer'; record: Recall })
   | Pick<Note, 'kind' | 'sensitivity' | 'locations' | 'dependencies'>
   | { kind: 'reuse'; grant: string }
   | (Pick<Delivery, 'pin' | 'sensitivity' | 'locations'> & (
-    | { kind: 'disclosure'; ref: string }
+    | { kind: 'disclosure'; ref: string; dependencies: readonly Pin[] }
     | { kind: 'material'; purpose?: string }
   ));
 

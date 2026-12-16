@@ -158,3 +158,12 @@ test('Only a delivered, digest-bound finding is recoverable without a notificati
       expected: 0, text: 'Derived from the comparison.' }).kind, 'gap');
   }
 });
+
+test('Research failures cannot mutate subsequent gaps', () => {
+  const unavailable = () => { throw Error('Unavailable'); };
+  const store = { issueResearch: unavailable, readResearch: unavailable };
+  const handle = {} as Parameters<typeof handover>[1];
+  const failure = handover(store, handle, 'missing');
+  Reflect.set(failure, 'kind', 'handover');
+  assert.deepEqual(handover(store, handle, 'missing'), { kind: 'gap' });
+});

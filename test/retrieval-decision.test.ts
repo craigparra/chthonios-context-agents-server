@@ -9,6 +9,7 @@ import { commission, handover } from '../src/retrieval/research.ts';
 import { decisions } from './retrieval-decisions.ts';
 import { orders } from './retrieval-fixture.ts';
 import { reviewOrders, type ReviewFixture } from './retrieval-orders.ts';
+import { configure } from './retrieval-session.ts';
 import { ScopeStore } from './retrieval-scopes.ts';
 
 async function historicalComparison(fixture: ReviewFixture, scopes: ScopeStore) {
@@ -21,7 +22,9 @@ async function historicalComparison(fixture: ReviewFixture, scopes: ScopeStore) 
   const receipt = commission(service, first.handle, question);
   assert.equal(receipt.kind, 'receipt');
   service.finish(first.handle, { status: 'failed', failure: 'stopped', reporter: 'agent-server' });
-  const child = await admit(service, childRun(receipt));
+  const research = childRun(receipt);
+  configure(service, research, history, [], { basis: scopes.snapshot('visible') });
+  const child = await admit(service, research);
   assert.equal(child.kind, 'created');
   const { projection } = await contextOps(service, new AbortController().signal).assemble(child.handle);
   service.acknowledgeDelivery(child.handle);
@@ -36,7 +39,7 @@ async function historicalComparison(fixture: ReviewFixture, scopes: ScopeStore) 
     outputs: [{ reference: JSON.stringify(['orders', 'Orders', 'research', 'finding']), digest }] });
 }
 
-async function finding(afterComparison?: 'recreate' | 'definition' | 'status') {
+async function finding(afterComparison?: 'recreate' | 'definition' | 'status' | 'linked') {
   const fixture = await reviewOrders();
   const { service, run, plan, secretariat, toSecretariat } = fixture;
   const scopes = new ScopeStore();
@@ -52,6 +55,7 @@ async function finding(afterComparison?: 'recreate' | 'definition' | 'status') {
     material: plan, assurance: 'inspection', operation: 'recommend' };
   service.seedRequirement(requirement);
   service.seedRequirement({ ...requirement, id: 'alias', assurance: 'consideration' });
+  configure(service, run('second'), plan, [], { basis: requirement.basis });
   const admission = await admit(service, run('second'));
   assert.equal(admission.kind, 'created');
   const { handle } = admission;
@@ -81,7 +85,7 @@ async function finding(afterComparison?: 'recreate' | 'definition' | 'status') {
     outputs: [{ reference: JSON.stringify(['orders', 'Orders', 'second', 'finding']), digest }] });
   const proposal: Proposal = { proposal: plan, criterion: 'check-ledger', recommendation: 'approve',
     proofs: service.assessments(snapshot.start).map(a => a.proofRevision) };
-  return { service, store, scopes, access, snapshot, proposal, requirement };
+  return { service, store, scopes, access, snapshot, proposal, requirement, history: fixture.history };
 }
 
 async function prepared() {
@@ -333,4 +337,44 @@ test('A revoked caller cannot read or overwrite a concurrent commit', async () =
   assert.deepEqual(store.audit().attempts.map(a => a.outcome.kind), ['approved']);
   service.allowPin(access, op.expected.proposal, 'decide', true);
   assert.deepEqual(commit(), store.audit().decisions[0]);
+});
+
+test('Even a fresh comparison and plan judgement cannot omit a linked refutation', async () => {
+  const { store, snapshot, access, proposal } = await finding('linked');
+  assert.equal(proposal.proofs.length, 3);
+  for (const recommendation of ['approve', 'amendment'] as const) {
+    assert.equal(determine(store, access, snapshot, { ...proposal, recommendation }).kind, 'gap');
+  }
+  assert.deepEqual(store.audit().determinations, []);
+});
+
+test('A replaced retrieval binding defeats determination after settlement', async () => {
+  const { service, store, snapshot, access, proposal } = await finding();
+  configure(service, snapshot.start, proposal.proposal, [], { revision: 'superseded' });
+  assert.equal(determine(store, access, snapshot, proposal).kind, 'gap');
+  assert.deepEqual(store.audit().determinations, []);
+});
+
+test('A replaced retrieval binding during protected reconciliation defeats commit', async () => {
+  const { service, store, snapshot, proposal, approve, commit, scopes } = await prepared();
+  approve();
+  const page = scopes.page.bind(scopes);
+  scopes.page = (view, cursor) => {
+    if (view === 'full' && !cursor) configure(service, snapshot.start, proposal.proposal, [], { revision: 'new' });
+    return page(view, cursor);
+  };
+  assert.equal(commit().kind, 'denied');
+  assert.deepEqual(store.audit().decisions, []);
+});
+
+test('Superseding the researcher policy invalidates delegated proof before approval', async () => {
+  const { service, store, snapshot, access, proposal, history } = await finding('status');
+  const d = determine(store, access, snapshot, proposal);
+  assert.equal(d.kind, 'determination');
+  store.review(d, 'independent', 'satisfied');
+  store.review(d, 'protected', 'satisfied');
+  const run = service.childRun(service.researchReceipts()[0]!);
+  configure(service, run, history, [], { revision: 'changed' });
+  assert.equal(decide(store, access, { id: 'review', determination: d, expected: d.basis }).kind, 'denied');
+  assert.deepEqual(store.audit().decisions, []);
 });

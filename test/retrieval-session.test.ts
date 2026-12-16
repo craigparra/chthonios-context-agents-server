@@ -9,7 +9,10 @@ import { submitMemory } from '../src/memory/submission.ts';
 import { verify } from '../src/memory/verification.ts';
 import { session } from '../src/retrieval/session.ts';
 import { started } from './execution-fixture.ts';
+import { orders } from './retrieval-fixture.ts';
+import { recollection } from './retrieval-memory.ts';
 import { reviewOrders } from './retrieval-orders.ts';
+import { ScopeStore } from './retrieval-scopes.ts';
 import { RetrievalService } from './retrieval-service.ts';
 import { configure } from './retrieval-session.ts';
 
@@ -199,10 +202,12 @@ test('Capacity is rechecked before research and generation', async () => {
 });
 
 test('Only a confirmed handover is citable, never its underlying citations', async () => {
-  const { service, run, childRun, plan, history, question, toSecretariat } = await reviewOrders();
+  const { service, run, childRun, plan, history, question, toSecretariat, toLibrarian } = await reviewOrders();
   const signal = new AbortController().signal;
+  const childLead = await recollection(service, orders().pins.mapping7, 'Ledger', 'Audit', 'Private child lead');
+  service.authoriseRead({ ...toLibrarian, purpose: 'review' }, childLead.receipt);
   async function start(request: ReturnType<typeof run>, trigger: typeof plan) {
-    configure(service, request, trigger);
+    configure(service, request, trigger, request.actor === toLibrarian.actor ? [childLead] : []);
     const admission = await admit(service, request);
     assert.equal(admission.kind, 'created');
     const { handle } = admission;
@@ -218,12 +223,19 @@ test('Only a confirmed handover is citable, never its underlying citations', asy
   assert.ok(receipt);
   service.finish(first.handle, { status: 'failed', reporter: 'agent-server', failure: 'exit' });
   const child = await start(childRun(receipt), history);
-  const result = { answer: 'History retained the alias.', evidence: [child.reference] };
+  assert.equal(child.initial.offers[0]?.reason, childLead.reason);
+  const result = { answer: childLead.reason, evidence: [child.reference] };
   const reference = JSON.stringify(['orders', 'Orders', 'research', 'finding']);
   const digest = createHash('sha256').update(JSON.stringify(result)).digest('hex');
   service.finish(child.handle, { status: 'succeeded', reporter: 'agent-server', result, outputs: [{ reference, digest }] });
   const second = await start(run('second'), plan);
   assert.deepEqual(second.initial.receipts, [receipt]);
+  assert.equal(second.broker.apply({ kind: 'handover', receipt: receipt.id }).gap, true);
+  service.allowPin(toSecretariat, childLead.entry, 'read', true);
+  const dependency = orders().pins.correction;
+  service.allowPin(toSecretariat, dependency, 'read', false);
+  assert.equal(second.broker.apply({ kind: 'handover', receipt: receipt.id }).gap, true);
+  service.allowPin(toSecretariat, dependency, 'read', true);
   const packet = second.broker.apply({ kind: 'handover', receipt: receipt.id });
   const { finding } = packet.reports[0]!;
   assert.equal(second.broker.canCite(finding), false);
@@ -326,4 +338,143 @@ test('Incomplete mandatory work stays visible and prevents discovery and delegat
   complete = false;
   assert.deepEqual(broker.current().shortfall, initial.shortfall);
   assert.throws(() => broker.apply({ kind: 'research', question }));
+});
+
+for (const dependency of ['brief', 'offer', 'synopsis lead', 'claim', 'claim-status'] as const) {
+  test('Research and notes retain the ' + dependency + ' even after replacement or release', async () => {
+    const { service, run, plan, question, toSecretariat, toLibrarian, childRun } = await reviewOrders();
+    const request = run('first');
+    const reader = { ...toSecretariat, purpose: 'review' };
+    const row = await recollection(service, orders().pins.mapping7, 'Ledger mapping', 'Private interpretation', 'Private lead');
+    for (const access of [reader, toLibrarian]) service.authoriseRead(access, row.receipt);
+    const view = service.view(reader, row.entry)!;
+    const restricted = dependency === 'brief' ? orders().pins.correction : dependency === 'offer' ? row.entry :
+      [...view.outputs, ...view.statuses].find(o => o.role === (dependency === 'synopsis lead' ? 'claim' : dependency))!.pin;
+    service.allowPin(toLibrarian, restricted, 'read', false);
+    const basis = new ScopeStore().snapshot('visible');
+    const synopsis = dependency === 'synopsis lead' ? { basis, dependencies: row.dependencies } : undefined;
+    configure(service, request, plan, [{ ...row, synopsis }]);
+    const admission = await admit(service, request);
+    assert.equal(admission.kind, 'created');
+    const { handle } = admission;
+    const broker = session(service, handle, new AbortController().signal);
+    const initial = broker.begin();
+    assert.ok(initial.brief.required.some(p => p.kind === 'Correction'));
+    assert.equal(initial.offers[0]?.reason, row.reason);
+    service.acknowledgeDelivery(handle);
+    if (dependency === 'claim' || dependency === 'claim-status') {
+      const opened = broker.apply({ kind: 'open', offer: initial.offers[0]!.id, level: 'inspection' });
+      const item = opened.active[0]!;
+      assert.ok(item.content.includes('Private interpretation'));
+      service.acknowledgeDelivery(handle);
+      broker.apply({ kind: 'release', ref: item.ref });
+    }
+    assert.deepEqual(broker.apply({ kind: 'search', query: 'none' }).offers, []);
+    const text = dependency === 'brief' ? restricted.name : dependency === 'offer' || dependency === 'synopsis lead' ? row.reason : 'Private interpretation';
+    const op = { kind: 'save', id: 'alias', investigation: 'orders', text, expected: 0 } as const;
+    const research = { kind: 'research', question: { ...question, question: text } } as const;
+    assert.equal(broker.apply(research).gap, true);
+    assert.deepEqual(service.researchReceipts(), []);
+    const saved = service.note(handle, op);
+    assert.equal(saved.kind, 'note');
+    assert.ok(saved.dependencies.some(p => p.identity === restricted.identity));
+    service.allowPin(toLibrarian, restricted, 'read', true);
+    const receipt = broker.apply(research).receipts[0]!;
+    assert.ok(receipt);
+    service.allowPin(toLibrarian, restricted, 'read', false);
+    service.allowPin(dependency === 'brief' ? { ...reader, purpose: 'note' } : reader, restricted, 'read', false);
+    assert.equal(service.note(handle, { ...op, kind: 'recover', expected: 1 }).kind, 'gap');
+    service.finish(handle, { status: 'failed', reporter: 'agent-server', failure: 'exit' });
+    assert.throws(() => childRun(receipt));
+  });
+}
+
+test('Supervised graph search bounds work and returns a usable prefix after prefiltering', async () => {
+  const { service, run, plan, toSecretariat } = await reviewOrders();
+  const request = run('first');
+  const reader = { ...toSecretariat, purpose: 'review' };
+  const row = await recollection(service, orders().pins.mapping7, 'Ledger mapping', 'Audit', 'Authorised lead');
+  service.authoriseRead(reader, row.receipt);
+  const hidden = { ...row, entry: { ...row.entry, identity: 'other' }, reason: 'Hidden' };
+  const rows = [...Array(500).fill(hidden), ...Array(80).fill(row)];
+  configure(service, request, plan, rows);
+  const admission = await admit(service, request);
+  assert.equal(admission.kind, 'created');
+  const { handle } = admission;
+  let reads = 0;
+  const permitted = service.permitted.bind(service);
+  service.permitted = (access, pin, operation) => {
+    if (pin.identity === 'other') reads++;
+    return permitted(access, pin, operation);
+  };
+  const broker = session(service, handle, new AbortController().signal);
+  const packet = broker.begin();
+  assert.deepEqual(packet.offers.map(o => o.reason), ['Authorised lead']);
+  assert.equal(packet.routes.find(r => r.route === 'graph')?.state, 'partial');
+  assert.equal(reads, 0);
+  service.acknowledgeDelivery(handle);
+  service.allowPin(reader, row.entry, 'read', false);
+  const empty = broker.apply({ kind: 'search', query: 'Ledger' });
+  assert.deepEqual(empty.offers, []);
+  assert.equal(empty.routes.find(r => r.route === 'graph')?.state, 'exhausted');
+});
+
+test('Only current authorised proof details, research terms and private note addresses enter the packet', async () => {
+  const { service, question, toSecretariat, run, plan } = await reviewOrders();
+  const request = run('first');
+  configure(service, request, plan);
+  const admission = await admit(service, request);
+  assert.equal(admission.kind, 'created');
+  const { handle } = admission;
+  const { basis } = service.retrieval(handle).plan;
+  const duty = orders().pins.duty;
+  const rule = { id: 'plan', revision: 'v15', material: plan, duty, basis, responsible: request.appointment,
+    purpose: 'initial', assurance: 'consideration', level: 'source', operation: 'recommend' } as const;
+  service.seedRequirement(rule);
+  service.seedRequirement({ ...rule, id: 'hidden', material: { ...plan, name: 'protected-plan' },
+    passage: 'Secret text', assurance: 'independent', operation: 'approve' });
+  const broker = session(service, handle, new AbortController().signal);
+  const initial = broker.begin();
+  const { question: text, requestId, ...terms } = question;
+  assert.deepEqual(initial.research, terms);
+  assert.deepEqual(initial.proofs, [{ requirement: 'plan', revision: 'v15', material: plan, purpose: 'initial',
+    assurance: 'consideration', level: 'source', operation: 'recommend' }]);
+  assert.doesNotMatch(JSON.stringify(initial), /Secret text|protected-plan|stamps|collection/);
+  service.acknowledgeDelivery(handle);
+  const op = { kind: 'save', id: 'draft', investigation: 'review', expected: 0, text: 'private' } as const;
+  const saved = broker.apply({ kind: 'note', op });
+  service.acknowledgeDelivery(handle);
+  const released = broker.apply({ kind: 'release', ref: saved.notes[0]!.ref });
+  assert.deepEqual(released.recoverable, [{ id: 'draft', investigation: 'review', commission: request.commission, expected: 1 }]);
+  assert.ok(!JSON.stringify(released).includes('private'));
+  service.allowPin({ ...toSecretariat, purpose: 'attention' }, plan, 'read', false);
+  assert.deepEqual(broker.current().proofs, []);
+  service.allowPin({ ...toSecretariat, purpose: 'note' }, plan, 'read', false);
+  assert.deepEqual(broker.current().recoverable, []);
+});
+
+test('Required quotes are visible only while the matching disclosure is active', async () => {
+  const { service, run, plan, toSecretariat } = await reviewOrders();
+  const request = run('first');
+  const reader = { ...toSecretariat, purpose: 'review' };
+  const passage = 'the hidden historical passage';
+  const row = await recollection(service, orders().pins.mapping7, passage, 'Audit', 'Authorised lead');
+  service.authoriseRead(reader, row.receipt);
+  configure(service, request, plan, [row]);
+  const admission = await admit(service, request);
+  assert.equal(admission.kind, 'created');
+  const { handle } = admission;
+  const { basis } = service.retrieval(handle).plan;
+  service.seedRequirement({ id: 'read', revision: 'q2', material: row.target, duty: orders().pins.duty, basis,
+    responsible: request.appointment, purpose: 'review', assurance: 'inspection', level: 'source',
+    operation: 'recommend', passage });
+  const broker = session(service, handle, new AbortController().signal);
+  const initial = broker.begin();
+  assert.ok(!JSON.stringify(initial).includes(passage));
+  service.acknowledgeDelivery(handle);
+  const opened = broker.apply({ kind: 'open', offer: initial.offers[0]!.id, level: 'source' });
+  service.acknowledgeDelivery(handle);
+  assert.equal(broker.current().proofs[0]?.passage, passage);
+  const released = broker.apply({ kind: 'release', ref: opened.active[0]!.ref });
+  assert.ok(!JSON.stringify(released).includes(passage));
 });

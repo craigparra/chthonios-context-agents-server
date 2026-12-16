@@ -53,13 +53,17 @@ function initial(context: Projection) {
   return [plan!.ref, finding!.ref] as const;
 }
 
-function proof(requirement: string, revision: string, reference: ResourceRef,
+function proof(packet: Packet, requirement: string, reference: ResourceRef,
   passage?: string, observation?: string, significance?: string, disposition?: Proof['disposition']): Proof {
-  return { requirement, revision, reference, citations: [reference], passage, observation, significance, disposition,
-    level: requirement === 'duty' ? 'awareness' : 'source' };
+  const rule = packet.proofs.find(p => p.requirement === requirement);
+  assert.ok(rule, requirement);
+  const { revision, level } = rule;
+  if (rule.assurance === 'consideration') assert.ok(disposition);
+  return { requirement, revision, reference, citations: [reference], passage: rule.passage ?? passage,
+    observation, significance, disposition, level };
 }
 
-function seekHelp({ question }: ReviewFixture): Turn[] {
+function seekHelp(): Turn[] {
   let old: ResourceRef;
   return [
     (packet, context) => {
@@ -88,11 +92,14 @@ function seekHelp({ question }: ReviewFixture): Turn[] {
     (packet, _, prompt) => {
       assert.ok(!prompt.includes(oldField));
       assert.equal(packet.notes[0]?.text, note);
-      return recall({ kind: 'research', question });
+      const requestId = packet.proofs.find(p => p.assurance === 'comparison')?.requestId;
+      assert.ok(requestId && packet.research);
+      return recall({ kind: 'research', question: { ...packet.research, requestId,
+        question: 'Did the earlier Ledger migration retain compatibility through the alias?' } });
     },
     packet => {
       assert.equal(packet.receipts.length, 1);
-      return recall({ kind: 'proof', items: [proof('duty', '1', packet.account)] });
+      return recall({ kind: 'proof', items: [proof(packet, 'duty', packet.account)] });
     },
     (packet, context) => {
       assert.deepEqual(packet.assessments, [{ satisfied: true }]);
@@ -102,14 +109,17 @@ function seekHelp({ question }: ReviewFixture): Turn[] {
   ];
 }
 
-function investigate({ question }: ReviewFixture): Turn[] {
+function investigate(): Turn[] {
   return [
     (packet, context, prompt) => {
-      assert.ok(!prompt.includes(note) && context.task.includes(question.question));
+      assert.ok(!prompt.includes(note) && context.task.includes('Did the earlier Ledger migration'));
       assert.ok(packet.offers.some(o => o.reason.includes('Billing')));
       const history = context.materials[0]!;
+      assert.equal(history.ref.kind, 'History');
+      assert.equal(history.ref.name, 'migration');
+      assert.equal(history.ref.revision, '1');
       assert.match(history.text, /Ledger migration retained orderNumber/);
-      return recall({ kind: 'proof', items: [proof('compare', '1', history.ref, 'orderNumber',
+      return recall({ kind: 'proof', items: [proof(packet, 'compare', history.ref, 'orderNumber',
         'Ledger retained the alias.', 'Precedent for compatibility. Billing is unrelated.')] });
     },
     (packet, context) => {
@@ -119,7 +129,7 @@ function investigate({ question }: ReviewFixture): Turn[] {
   ];
 }
 
-function recommend(revision: string, revised: boolean): Turn[] {
+function recommend(revised: boolean): Turn[] {
   return [
     (packet, context) => {
       initial(context);
@@ -128,7 +138,9 @@ function recommend(revision: string, revised: boolean): Turn[] {
       assert.equal(packet.outstanding.includes('consumer'), revised);
       // The old note depends on a superseded basis after reconsideration.
       if (revised) return recall({ kind: 'handover', receipt: packet.receipts[0]!.id });
-      return recall({ kind: 'note', op: { ...address, kind: 'recover', expected: 1 } });
+      const [recover] = packet.recoverable;
+      assert.ok(recover);
+      return recall({ kind: 'note', op: { ...recover, kind: 'recover' } });
     },
     ...(revised ? [] : [(packet: Packet) => {
       assert.equal(packet.notes[0]?.text, note);
@@ -144,15 +156,15 @@ function recommend(revision: string, revised: boolean): Turn[] {
     (packet, context) => {
       const [plan, finding] = initial(context);
       const items = [
-        proof('duty', revision, packet.account),
-        proof('compare', '1', packet.reports[0]!.finding),
-        proof('plan', revision, plan, 'preserve', 'Plan keeps alias', 'Covers legacy reads'),
-        proof('finding', revision, finding, 'mapping 7', 'Ledger used alias', 'Check prior mapping'),
-        proof('alias', revision, source(packet, oldField), oldField, 'Aliased read', 'Requires compatibility',
+        proof(packet, 'duty', packet.account),
+        proof(packet, 'compare', packet.reports[0]!.finding),
+        proof(packet, 'plan', plan, 'preserve', 'Plan keeps alias', 'Covers legacy reads'),
+        proof(packet, 'finding', finding, 'mapping 7', 'Ledger used alias', 'Check prior mapping'),
+        proof(packet, 'alias', source(packet, oldField), oldField, 'Aliased read', 'Requires compatibility',
           { effect: 'covered', reason: 'Plan retains orderNumber as in the earlier migration.' }),
-        proof('current', revision, source(packet, newField), newField, 'Alias remains', 'Preserve legacy field'),
+        proof(packet, 'current', source(packet, newField), newField, 'Alias remains', 'Preserve legacy field'),
       ];
-      if (revised) items.push(proof('consumer', revision, source(packet, counterexample), counterexample,
+      if (revised) items.push(proof(packet, 'consumer', source(packet, counterexample), counterexample,
         'Bulk export missed', 'Alias alone is insufficient',
         { effect: 'amend', reason: 'Cover bulk export explicitly because it bypasses the alias.' }));
       return recall({ kind: 'proof', items });
@@ -252,13 +264,18 @@ export async function ledger(fixture: ReviewFixture, change: 'refutation' | 'bil
   service.authoriseRead({ ...toLibrarian, purpose: 'review' }, unrelated.receipt);
   for (const recipient of [reader, toLibrarian, toSecretariat]) service.authoriseRead(recipient, old.receipt);
   service.authoriseRead(reader, latest.receipt);
+  for (const access of [toLibrarian, toSecretariat]) {
+    service.allowPin(access, latest.entry, 'read', true);
+  }
+  service.allowPin(toSecretariat, unrelated.entry, 'read', true);
+  service.allowPin(toSecretariat, billing, 'read', true);
   scopes.mutate('status');
   const rows = [{ ...old, synopsis: { basis: dated, dependencies: old.dependencies } }, latest];
 
   const common = { duty: pins.duty, responsible: secretariat.id, operation: 'recommend', level: 'source',
-    purpose: 'initial', basis: scopes.snapshot('visible'), revision: '1' } as const;
+    purpose: 'initial', basis: scopes.snapshot('visible') } as const;
   service.seedRequirement({ ...common, id: 'compare', assurance: 'comparison', material: history,
-    requestId: question.requestId });
+    requestId: question.requestId, revision: 'r9' });
   function configureReview(request: Run, revision: string, extra?: typeof old) {
     const basis = scopes.snapshot('visible');
     const base = { ...common, revision, basis, assurance: 'inspection' } as const;
@@ -276,8 +293,8 @@ export async function ledger(fixture: ReviewFixture, change: 'refutation' | 'bil
   }
 
   const first = run('first');
-  configureReview(first, '1');
-  const interimReview = await perform(fixture, first, seekHelp(fixture));
+  configureReview(first, 'r12');
+  const interimReview = await perform(fixture, first, seekHelp());
   assert.equal(interimReview.finding, interim);
   assert.ok(interimReview.promptBytes[3]! > interimReview.promptBytes[4]!);
   assert.equal(interimReview.balance.held, 52);
@@ -286,7 +303,7 @@ export async function ledger(fixture: ReviewFixture, change: 'refutation' | 'bil
   const research = childRun(receipts[0]!);
   configure(service, research, history, [unrelated], { basis: common.basis, reserve, withoutAcceptanceMemory: true,
     operations: ['search', 'open', 'release', 'proof'] });
-  const investigation = await perform(fixture, research, investigate(fixture));
+  const investigation = await perform(fixture, research, investigate());
   assert.equal(investigation.finding, comparison);
   assert.equal(investigation.balance.held, 40);
   assert.equal(policy.balance(context, research.commission)?.held, 0);
@@ -296,7 +313,7 @@ export async function ledger(fixture: ReviewFixture, change: 'refutation' | 'bil
 
   async function evaluate(request: Run, revision: string, extra?: typeof old) {
     configureReview(request, revision, extra);
-    const review = await perform(fixture, request, recommend(revision, !!extra));
+    const review = await perform(fixture, request, recommend(!!extra));
     attempts.push(review);
     assert.equal(review.report?.request, question.requestId);
     assert.equal(review.report?.performer, librarian.id);
@@ -318,7 +335,7 @@ export async function ledger(fixture: ReviewFixture, change: 'refutation' | 'bil
     return { id: 'decision-' + request.attempt, determination, expected: determination.basis };
   }
 
-  const original = await evaluate(run('second'), '1');
+  const original = await evaluate(run('second'), 'r12');
   assert.equal(attempts.at(-1)!.balance.held, 20);
   store.review(original.determination, 'independent', 'satisfied');
   store.review(original.determination, 'protected', 'satisfied');
@@ -339,7 +356,8 @@ export async function ledger(fixture: ReviewFixture, change: 'refutation' | 'bil
     assert.equal(check.kind, 'complete');
     assert.ok(extra && check.members.some(m => pinKey(m) === pinKey(extra.target)));
     service.authoriseRead(reader, extra.receipt);
-    const fresh = await evaluate(run('third'), '2', extra);
+    service.allowPin({ ...reader, purpose: 'attention' }, extra.target, 'read', true);
+    const fresh = await evaluate(run('third'), 'r37', extra);
     assert.notEqual(fresh.determination.id, original.determination.id);
     assert.notDeepEqual(fresh.expected, original.expected);
     assert.equal(decide(store, access, fresh).kind, 'amendment');

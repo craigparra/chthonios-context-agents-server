@@ -123,7 +123,7 @@ function covered(facts: Facts, basis: Basis, members: readonly Pin[], p: Proposa
     r.operation === 'recommend' && (r.assurance === 'inspection' || r.assurance === 'consideration'));
   const considered = personal.filter(r => r.assurance === 'consideration');
   return considered.length > 0 && personal.some(r => pinKey(r.material) === pinKey(basis.proposal)) &&
-    exceptions.every(pin => !members.some(m => pinKey(m) === pinKey(pin)) ||
+    exceptions.every(pin => members.some(m => pinKey(m) === pinKey(pin)) &&
       considered.some(r => pinKey(r.material) === pinKey(pin)));
 }
 

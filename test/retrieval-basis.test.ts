@@ -115,3 +115,16 @@ test('Every binding and consecutive page must match the expected basis', () => {
   basis.stamps[0]!.scope.name = 'changed';
   assert.deepEqual(store.page('visible'), new ScopeStore().page('visible'));
 });
+
+test('A page from before rebuild cannot complete a recovered collection', () => {
+  for (const view of ['visible', 'full'] as const) {
+    const store = new ScopeStore();
+    const first = store.page(view);
+    assert.ok(first.next);
+    store.mutate('rebuild');
+    store.mutate('ready');
+    const after = store.snapshot(view);
+    assert.equal(reconcile([first, ...pages(store, view, first.next)], after).kind, 'restart');
+    assert.equal(reconcile(pages(store, view), after).kind, 'complete');
+  }
+});

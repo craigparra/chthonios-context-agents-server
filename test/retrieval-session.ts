@@ -1,9 +1,11 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Run } from '../src/execution/admission.ts';
 import { pinKey, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import type { Hit, Source } from '../src/retrieval/discovery.ts';
 import { levels, type Review } from '../src/retrieval/disclosure.ts';
 import type { Plan } from '../src/retrieval/session.ts';
+import { paged } from './retrieval-index.ts';
 import { orders } from './retrieval-fixture.ts';
 import { ScopeStore } from './retrieval-scopes.ts';
 import type { RetrievalService } from './retrieval-service.ts';
@@ -25,19 +27,24 @@ export function configure(
     entry, origins: [target], reason, routes: ['graph'], perspective: 'migration',
     signals: { proximity: 1, significance: 1, recency: 0, similarity: 0 },
   }));
-  const graph: Source = {
-    route: 'graph',
-    authorised: query => query.access.actor === reader.actor && query.access.recipient === reader.recipient &&
-      query.access.context === reader.context && query.access.programme === reader.programme && query.purpose === purpose,
-    page(query) {
-      const eligible = typeof query.seed === 'string'
-        ? query.seed.toLowerCase() === 'ledger' : pinKey(query.seed) === pinKey(trigger);
-      const page = eligible && graph.authorised(query) ? hits.filter(hit =>
-        [hit.entry, ...hit.origins].every(p => service.permitted(reader, p, 'read'))) : [];
-      return { route: 'graph', hits: page, state: 'exhausted', examined: page.length };
-    },
-  };
-  const prepared = new WeakSet();
+  const entries = new Map(rows.map((row, i) => [pinKey(row.entry), { ...row, hit: hits[i]! }]));
+  const watched = new Set(hits.flatMap(hit => [hit.entry, ...hit.origins].map(pinKey)));
+  const root = pinKey(trigger);
+  function build(): Source {
+    const visible = hits.filter(hit => [hit.entry, ...hit.origins].every(p => service.permitted(reader, p, 'read')))
+      .map(hit => hit.entry);
+    const adjacency = new Map([[root, visible], ['ledger', visible]]);
+    const source = paged('graph', adjacency, query => source === graph && query.authority === 'r1' &&
+      isDeepStrictEqual(query.access, reader) && query.purpose === purpose && query.profile.commission === run.commission &&
+      query.profile.context === run.context && query.profile.programme === reader.programme &&
+      query.profile.goalRevision === facts.goalRevision && isDeepStrictEqual(query.basis, basis),
+    key => key === root, id => entries.get(id)!.hit);
+    return source;
+  }
+  let graph = build();
+  service.indexReads(run, (access, pin) => {
+    if (isDeepStrictEqual(access, reader) && watched.has(pinKey(pin))) graph = build();
+  });
   service.seedRetrieval(run, (start, handle) => {
     const current = bindings.map(b => ({
       ...b, pin: { ...b.pin, revision: options.revision ?? b.pin.revision },
@@ -45,13 +52,13 @@ export function configure(
       ownerRevision: b.level === 'commission' ? start.termsRevision :
         b.level === 'class' ? start.policyRevisions[0]! : start.policyRevisions.at(-1)!,
     }));
-    if (!prepared.has(handle)) {
-      for (const [i, { entry, target, synopsis }] of rows.entries()) {
-        service.seedRecall(handle, { entry, target, purpose, hit: hits[i]!, levels, basis, bindings: current,
-          ...(synopsis && { synopsis }), locations: ['AU'], sensitivity: 'public' });
-      }
-      prepared.add(handle);
-    }
+    if (handle) service.indexRecalls(handle, candidate => {
+      const row = entries.get(pinKey(candidate.entry));
+      if (!row) return;
+      const { entry, target, synopsis, hit } = row;
+      return { entry, target, purpose, hit, levels, basis, bindings: current,
+        ...(synopsis && { synopsis }), locations: ['AU'], sensitivity: 'public' };
+    });
     return {
       bindings: current, facts: { ...(options.withoutAcceptanceMemory ? committed : facts),
         trigger, links, commission: start.commission },

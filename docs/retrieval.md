@@ -24,18 +24,26 @@ One test runs both branches. Each branch starts a fresh in-memory service. The s
 
 The Secretariat’s duty remains open in both branches. Neither a finding nor a decision supplies a duty disposition. The [rehearsal helper](../test/retrieval-rehearsal.ts) checks the instance’s duty record separately after settlement.
 
+## What the worker can request
+
+The packet lists authorised proof requirements with the material, revision, level and kind of examination. The comparison keeps revision `r9` while the personal checks change from `r12` to `r37` after the Ledger write. The worker copies these values, the research terms and the private note address from its current prompt. The service checks the request again before acting. A required quote from a disclosure is visible only while that delivery is confirmed and still in the window.
+
+A research question or handover can repeat anything its author saw. The service therefore keeps the permissions needed for earlier packets, including mandatory facts, unopened offers and released inspections. It checks the recipient's access to the combined dependencies and verifies the same disclosure under that recipient's permissions. The successful rehearsal gives each participant explicit access for the relevant purpose. Private note recovery also requires the current author's instance, permission and version.
+
+The supervised search uses an index filtered for the appointment when the fixture is configured or relevant permissions change. Each search allows four pages, 24 examined candidates, eight links per node, depth three and 4,096 bytes of returned hits. A partial route keeps its usable prefix.
+
 ## Observed bounds
 
 These measurements come from the scripted fixture on Node.js 24.14.0. Peak prompt bytes include the system instructions, context and retained history as sent to the provider. Output bytes measure the largest scripted decision. All byte counts use UTF-8.
 
 | Attempt | Offers | Actions | Turns | Peak prompt bytes | Peak output bytes | Charged / reserved units | Shared units held after exit |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Secretariat 1 | 2 | 19 | 7 | 22,858 | 527 | 14 / 20 | 52 |
-| Librarian | 1 | 8 | 2 | 27,457 | 539 | 4 / 12 | 40 |
-| Secretariat 2 | 2 | 17 | 6 | 28,269 | 3,099 | 12 / 20 | 20 |
-| Secretariat 3, Ledger branch only | 3 | 17 | 6 | 29,523 | 3,743 | 12 / 20 | 0 |
+| Secretariat 1 | 2 | 19 | 7 | 25,644 | 528 | 14 / 20 | 52 |
+| Librarian | 1 | 8 | 2 | 27,804 | 540 | 4 / 12 | 40 |
+| Secretariat 2 | 2 | 17 | 6 | 28,721 | 3,110 | 12 / 20 | 20 |
+| Secretariat 3, Ledger branch only | 3 | 17 | 6 | 29,882 | 3,756 | 12 / 20 | 0 |
 
-The first release reduces the next prompt from 22,858 to 7,108 bytes. Each attempt allows 32,768 context bytes, 65,536 bytes per protocol message, 4,096 output bytes and 48 actions. The Secretariat has ten turns per start and the Librarian six. Model calls cost two units each. Retrieval actions consume slots even when free. The fixture clock advances one millisecond per provider turn against deadlines of 10,000 ms for review and 9,000 ms for research. These timings describe the test clock only.
+The first release reduces the next prompt from 25,644 to 9,894 bytes. Each attempt allows 32,768 context bytes, 65,536 bytes per protocol message, 4,096 output bytes and 48 actions. The Secretariat has ten turns per start and the Librarian six. Model calls cost two units each. Retrieval actions consume slots even when free. The fixture clock advances one millisecond per provider turn against deadlines of 10,000 ms for review and 9,000 ms for research. These timings describe the test clock only.
 
 The shared grant starts at 80 units. After the first settlement the service protects 40 for two more review starts and 12 for research. The Ledger branch spends 42 and leaves 38 available. Billing spends 30 and leaves 50 available after cancellation releases 20. Both end with zero held.
 

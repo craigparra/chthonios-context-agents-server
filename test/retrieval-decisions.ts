@@ -26,15 +26,14 @@ export function decisions(service: RetrievalService, scopes: ScopeStore): Contro
   const reviews: Review[] = [];
   const attempts = new Map<string, Attempt>();
   const commits = new Map<string, Extract<Attempt['outcome'], { id: string }>>();
-  const { facts, pins, bindings } = orders();
+  const { facts, pins } = orders();
   const criterion = facts.acceptance[0]!.id;
   const store: Controlled = {
     facts(access, run, action) {
       if (!service.permitted(access, pins.plan, action)) return;
       const current = service.decisionFacts(run);
       if (!current) return;
-      return structuredClone({ ...current, criterion, duty: pins.duty, exceptions: [scopes.refutation],
-        bindings: bindings.map(b => b.level === 'class' ? { ...b, owner: 'secretariat-review-r1' } : b) });
+      return structuredClone({ ...current, criterion, duty: pins.duty, exceptions: scopes.visibleRefutations() });
     },
     snapshot: view => scopes.snapshot(view),
     page: (view, cursor) => scopes.page(view, cursor),

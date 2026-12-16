@@ -39,6 +39,9 @@ const recall = [
   'research(question) with question {requestId,question,scope,deliverable,deadline,maximum},',
   'proof(items) with 1-8 distinct requirements. Each item has requirement,revision,reference,level,citations',
   'and optional passage,observation,significance,disposition {effect,reason}.',
+  'Use recall.proofs for revisions and levels. Awareness cites account. Comparison cites its handover.',
+  'Inspection needs a quoted passage, observation and significance. Consideration also needs disposition.',
+  'Use recall.research and the comparison requestId to ask your question. Recover notes from recall.recoverable.',
   'Cite only delivered inputs, disclosures or handover findings. Reports do not deliver their underlying sources.',
 ].join(' ');
 

@@ -93,14 +93,17 @@ export async function reviewOrders({ ledgerReview = false } = {}) {
   });
   const toLibrarian = { context, programme, actor: librarian.principal, recipient: librarian.id, purpose: 'question' };
   const toSecretariat = { context, programme, actor: secretariat.principal, recipient: secretariat.id, purpose: 'handover' };
-  for (const pin of [...initial, reviewer.persona]) service.allowPin(toLibrarian, pin, 'read', true);
-  for (const pin of [...initial, reviewer.persona, history, researcher.persona]) {
-    service.allowPin(toSecretariat, pin, 'read', true);
+  // Each visible duty, constraint, linked record and comparison has an
+  // exact purpose-specific grant, independent of ordinary worker reads.
+  const packetFacts = [plan, pins.finding, pins.duty, pins.mapping7, pins.mapping8, pins.correction, history];
+  for (const access of [toLibrarian, toSecretariat, { ...toSecretariat, purpose: 'note' },
+    { ...toSecretariat, purpose: 'attention' }]) {
+    for (const pin of packetFacts) service.allowPin(access, pin, 'read', true);
   }
-  for (const [access, pin] of [[toLibrarian, history], [toSecretariat, plan]] as const) {
-    service.allowPin({ ...access, purpose: 'note' }, pin, 'read', true);
-  }
-  if (ledgerReview) service.allowPin({ ...toSecretariat, purpose: 'note' }, finding, 'read', true);
+  for (const pin of [pins.duty, history]) service.allowPin({ ...toLibrarian, purpose: 'attention' }, pin, 'read', true);
+  service.allowPin(toLibrarian, reviewer.persona, 'read', true);
+  for (const pin of [reviewer.persona, researcher.persona]) service.allowPin(toSecretariat, pin, 'read', true);
+  service.allowPin({ ...toLibrarian, purpose: 'note' }, history, 'read', true);
   const childRun = (receipt: ResearchReceipt): Run => service.childRun(receipt);
   return { service, secretariat, librarian, run, childRun, question, plan, history, toLibrarian, toSecretariat };
 }

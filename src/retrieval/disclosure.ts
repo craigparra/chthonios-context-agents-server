@@ -23,7 +23,28 @@ export type Review = Restrictions & Readonly<{
   requiredResponses?: readonly Pin[];
 }>;
 
-const gap = { kind: 'gap' } as const;
+const gap = Object.freeze({ kind: 'gap' } as const);
+
+// Kept by the service, never embedded in the worker's delivery or journal.
+// Re-project under the recipient's authority too: the reader can suppress
+// a branch or a determination on the basis of additional private inputs.
+export function offerDependencies({ entry, target, hit, synopsis, requiredResponses }: Omit<Review, 'access'>) {
+  return [entry, hit.entry, target, ...hit.origins, ...(synopsis?.dependencies ?? []), ...(requiredResponses ?? [])];
+}
+
+export function dependencies(view: View, level: Level, checked: Review, delivery: Delivery): Pin[] {
+  const pins = offerDependencies(checked);
+  if (delivery.location) pins.push(delivery.location);
+  if (level === 'inspection' || level === 'synopsis') {
+    for (const output of [...view.outputs, ...view.statuses]) {
+      pins.push(output.pin);
+      if (output.role === 'activity') pins.push(...output.resource.spec.offered, ...output.resource.spec.prov.used);
+    }
+    for (const r of view.responses) pins.push(r.pin, r.graph, r.target, r.source);
+    if (level === 'inspection') for (const d of view.determinations) pins.push(d.policy);
+  }
+  return structuredClone([...new Map(pins.map(pin => [pinKey(pin), pin])).values()]);
+}
 
 export function project(view: View, level: Level, checked: Review): Delivery | Gap {
   const { access, hit, target, basis, synopsis, sensitivity, locations } = checked;

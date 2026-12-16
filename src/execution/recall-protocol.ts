@@ -40,6 +40,14 @@ export const command: z.ZodType<Command> = z.discriminatedUnion('kind', [
 
 export const packet: z.ZodType<Packet> = z.strictObject({
   changes: z.array(z.strictObject({ requirement: text, revision: text })).optional(),
+  proofs: z.array(z.strictObject({
+    requirement: text, revision: text, purpose: text, material: pin, level,
+    operation: z.enum(['finding', 'research', 'recommend', 'approve']),
+    assurance: z.enum(['awareness', 'inspection', 'consideration', 'comparison']),
+    passage: text.optional(), requestId: text.optional(),
+  })),
+  research: question.omit({ requestId: true, question: true }).optional(),
+  recoverable: z.array(z.strictObject({ ...address, commission: text })),
   account: ref, outstanding: z.array(text), notifications: z.array(text),
   response: z.enum(['inform', 'notify', 'reconsider']),
   brief: z.strictObject({

@@ -36,6 +36,10 @@ export class ScopeStore {
     return pin(this.#pins.finding, 'Statement', 'uncovered-consumer');
   }
 
+  visibleRefutations(): Pin[] {
+    return structuredClone([...this.#views.visible.refutations.members.values()]);
+  }
+
   snapshot(view: View): Basis {
     const { start, bindings, pins } = this.#orders;
     return structuredClone({

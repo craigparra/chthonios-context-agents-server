@@ -31,7 +31,7 @@ export interface ResearchStore {
   readResearch(handle: Handle, requestId: string): Handover | undefined;
 }
 
-const gap = { kind: 'gap' } as const;
+const gap = Object.freeze({ kind: 'gap' } as const);
 
 export function researchKey(start: Start, id: string) {
   return JSON.stringify([start.context, start.appointment, start.commission, id]);
