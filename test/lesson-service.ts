@@ -99,8 +99,10 @@ export class LessonService extends RetrievalService {
   }
 
   protected override permitsRun(run: Run) {
-    const job = this.assignments.get(key(run));
-    return !!job && isDeepStrictEqual(job.run, run) && super.permitsRun(run);
+    const assigned = this.assignments.get(key(run))?.run;
+    return !!assigned && assigned.context === run.context && assigned.attempt === run.attempt &&
+      assigned.actor === run.actor && assigned.appointment === run.appointment &&
+      assigned.commission === run.commission && super.permitsRun(run);
   }
 
   assign(input: Assignment) {

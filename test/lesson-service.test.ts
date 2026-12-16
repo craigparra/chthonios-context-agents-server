@@ -5,7 +5,7 @@ import { contextOps } from '../src/execution/context.ts';
 import { lessonAppointments } from './lesson-appointments.ts';
 import { session } from '../src/retrieval/session.ts';
 import type { Run } from '../src/execution/admission.ts';
-import type { LessonService } from './lesson-service.ts';
+import { ref, type LessonService } from './lesson-service.ts';
 
 test('no active analysts between Orders and Billing', async () => {
   const w = await lessonAppointments();
@@ -181,4 +181,25 @@ test('hidden hit before mandatory guidance, missing capacity and revocation afte
   w.store.setImpactAccess(impact.access, w.challenge, undefined);
   assert.throws(() => service.validateInputs(trace.handle));
   trace.stop();
+});
+
+test('an assigned analyst can recover the confirmed assessment after settlement', async () => {
+  const { w, handle, service, access, agent } = await offered();
+  service.acknowledgeDelivery(handle);
+  const material = w.data.mapping7;
+  const reference = ref(material);
+  const { plan, snapshot: { start } } = service.retrieval(handle);
+  service.seedRequirement({ id: 'check-reader', revision: '1', duty: plan.facts.acceptance[0]!.duty,
+    material, responsible: agent.id, basis: plan.basis, purpose: access.purpose,
+    level: 'source', assurance: 'inspection', operation: 'finding' });
+  const assessment = service.recordProof(handle, { requirement: 'check-reader', revision: '1', reference,
+    level: 'source', passage: 'Ledger reads orderNumber.', observation: 'Ledger reads this field.',
+    significance: 'This mapping establishes the dependency.', citations: [reference] });
+  assert.equal(assessment.satisfied, true);
+  assert.deepEqual(service.assessments(start), [assessment]);
+  const settled = service.finish(handle, { status: 'succeeded', reporter: 'worker',
+    result: { answer: 'Ledger depends on orderNumber.', evidence: [reference] } });
+  assert.equal(settled.status, 'succeeded');
+  assert.deepEqual(service.decisionFacts(start)?.assessments, [assessment]);
+  assert.deepEqual(service.assessments({ ...start, appointment: 'another' }), []);
 });
