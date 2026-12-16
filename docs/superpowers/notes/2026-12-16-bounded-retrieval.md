@@ -45,6 +45,14 @@ Use provenance to distinguish repeated accounts of one observation from independ
 
 A synopsis is a [governed interpretation](2026-12-16-memory-model.md) with its own attribution, provenance and curation status. Where reuse warrants the cost, prepare it during formation or later curation. Preserve which source revisions it describes. Record the level and revision actually [delivered](../../execution.md). Receiving a synopsis establishes no inspection of the underlying evidence.
 
+## When a synopsis ages
+
+**Agreed.** Preserve the original synopsis as a dated interpretation. Track the evidence revisions and [knowledge scopes](#keeping-a-decision-current) it depends on. A changed scope signals a need to check what changed. It does not establish that the interpretation was wrong.
+
+For current retrieval, qualify the synopsis with authorised corrections, challenges and material changes. Prevent reliance on an outdated account where current assurance is required. For historical review, preserve what the original author could establish at the time. Apply the reader’s current access rights in either case.
+
+Use significance, demand and curatorial policy to decide when to commission a fresh synopsis. A frequently recalled Ledger determination may warrant prompt revision. A rarely consulted historical account can wait until needed. Keep regeneration separate from the immediate check on whether the synopsis can support a decision.
+
 ## Recall allowances
 
 **Agreed.** Retrieval policy protects capacity for mandatory attention, reconciliation and completing the determination. It caps automatic recall so unsolicited material cannot fill the working context. The agent can allocate the remaining discretionary capacity between its own investigation and commissioned research within its mandate. Account for context space, expenditure, time and actions separately.
