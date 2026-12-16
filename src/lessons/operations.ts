@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { validText } from '../execution/terms.ts';
 import type { Access, Pin } from '../memory/policy.ts';
 import { sameBasis, type Basis } from '../retrieval/basis.ts';
+import type { Adoption, AdoptionHead, AdoptionScope, DecisionAuthority } from './adoption.ts';
 import type { ContributionWork, LessonAdmission } from './contributions.ts';
 
 export type Operation<T> = Readonly<{
@@ -43,6 +44,10 @@ export interface Transaction {
   // inspection. Only a successful append removes a pending row.
   rotatePendingContributions?(policy: Pin, limit: number): readonly ContributionWork[];
   currentLesson?(target: Pin): Entry | undefined;
+  adoptionScope?(adoption: Adoption): AdoptionScope | undefined;
+  adoptionHead?(adoption: Adoption): AdoptionHead | undefined;
+  decisionAuthority?(authority: Pin): DecisionAuthority | undefined;
+  releaseCovers?(adoption: Adoption, at: number): boolean;
   // The first entry is the effect named by the receipt. Publish the batch,
   // indexes and operation together, or return without changing any of them.
   append(key: string, op: Operation<unknown>, entries: readonly Entry[]): Result;
@@ -56,7 +61,7 @@ export interface Store {
 
 export function commit<T>(
   store: Store, access: Access, op: Operation<T>,
-  prepare: (tx: Transaction, operation: Operation<T>) => readonly Entry[] | undefined,
+  prepare: (tx: Transaction, operation: Operation<T>) => readonly Entry[] | Readonly<{ kind: 'denied' | 'stale' }> | undefined,
   permit?: (tx: Transaction, access: Access, operation: Operation<T>) => boolean,
 ): Result {
   const operation = structuredClone(op);
@@ -86,6 +91,7 @@ export function commit<T>(
     const latest = tx.snapshot(target);
     if (!latest) return { kind: 'pending' };
     if (!sameBasis(basis, latest)) return { kind: 'stale' };
+    if (entries && 'kind' in entries) return entries;
     if (!entries?.length) return { kind: 'pending' };
     return tx.append(key, operation, entries);
   });

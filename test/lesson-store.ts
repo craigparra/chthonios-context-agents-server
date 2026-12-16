@@ -2,16 +2,24 @@ import { randomUUID } from 'node:crypto';
 import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import type { Committed, Entry, Operation, Result, Store, Transaction } from '../src/lessons/operations.ts';
+import { adoptionScopeKey, continuity, type Adoption, type AdoptionScope, type DecisionAuthority } from '../src/lessons/adoption.ts';
 import { contributionBinding, type ContributionWork, type LessonAdmission } from '../src/lessons/contributions.ts';
 
 function grantKey({ context, programme, actor, recipient, purpose }: Access, owner: string, target: Pin) {
   return JSON.stringify([context, programme, actor, recipient, purpose, owner, pinKey(target)]);
 }
 
+type ReleaseFact = Pick<Adoption, 'graph' | 'lesson' | 'purpose' | 'conditions' | 'period'>;
+
 export class LessonStore implements Store {
   #bases = new Map<string, Basis>();
   #entries = new Map<string, Entry>();
   #adoptions = new Map<string, Pin>();
+  #adoptionHeads = new Map<string, Adoption>();
+  #adoptionScopes = new Map<string, AdoptionScope>();
+  #decisionAuthorities = new Map<string, DecisionAuthority>();
+  #releaseFacts = new Map<string, ReleaseFact>();
+  #suspended = new Set<string>();
   #operations = new Map<string, Committed>();
   #grants = new Set<string>();
   #effectGrants = new Set<string>();
@@ -71,6 +79,23 @@ export class LessonStore implements Store {
     return this.#operations.size;
   }
 
+  setAdoptionScope(adoption: Adoption, scope: AdoptionScope): void {
+    this.#adoptionScopes.set(adoptionScopeKey(adoption), structuredClone(scope));
+  }
+
+  setDecisionAuthority(pin: Pin, authority: DecisionAuthority): void {
+    this.#decisionAuthorities.set(pinKey(pin), structuredClone(authority));
+  }
+
+  setReleaseFact(pin: Pin, release: ReleaseFact | undefined): void {
+    if (release) this.#releaseFacts.set(pinKey(pin), structuredClone(release));
+    else this.#releaseFacts.delete(pinKey(pin));
+  }
+
+  suspendAdoption(pin: Pin): void {
+    this.#suspended.add(pinKey(pin));
+  }
+
   activeAdoptions(): readonly Pin[] {
     return structuredClone([...this.#adoptions.values()]);
   }
@@ -93,6 +118,19 @@ export class LessonStore implements Store {
         lessonAdmission: (access, target) => structuredClone(this.#admissions.get(grantKey(access, '', target))),
         currentLesson: pin => structuredClone(this.#heads.get(pinKey({ ...pin, revision: 'head' }))),
         rotatePendingContributions: (policy, limit) => this.#rotatePending(policy, limit),
+        adoptionScope: row => structuredClone(this.#adoptionScopes.get(adoptionScopeKey(row))),
+        adoptionHead: row => {
+          const adoption = this.#adoptionHeads.get(adoptionScopeKey(row));
+          if (adoption) return { adoption: structuredClone(adoption), suspended: this.#suspended.has(pinKey(adoption.pin)) };
+        },
+        decisionAuthority: pin => structuredClone(this.#decisionAuthorities.get(pinKey(pin))),
+        releaseCovers: (row, at) => {
+          const release = this.#releaseFacts.get(pinKey(row.release));
+          return release !== undefined && pinKey(release.graph) === pinKey(row.graph) &&
+            pinKey(release.lesson) === pinKey(row.lesson) && release.purpose === row.purpose &&
+            release.conditions.purpose === row.purpose && release.period.from <= at && at < release.period.until &&
+            continuity(row, release.conditions) === 'eligible';
+        },
         append: (key, operation, entries) => this.#append(key, operation, entries),
       });
     } finally {
@@ -128,6 +166,13 @@ export class LessonStore implements Store {
     const [first] = batch.values();
     if (!first) return { kind: 'pending' };
 
+    const adoption = first.tag === 'adoption' ? first.payload as Adoption : undefined;
+    if (adoption?.conditions) {
+      const previous = this.#adoptionHeads.get(adoptionScopeKey(adoption));
+      const expected = adoption.prior && pinKey(adoption.prior);
+      if (expected !== (previous && pinKey(previous.pin))) return { kind: 'stale' };
+    }
+
     const receipt = { id: randomUUID(), effect: first.pin };
     const saved = { operation: structuredClone(operation), receipt };
     const result = { kind: 'committed', receipt: structuredClone(receipt) } as const;
@@ -138,7 +183,13 @@ export class LessonStore implements Store {
 
     for (const [id, entry] of batch) {
       this.#entries.set(id, entry);
-      if (entry.tag === 'adoption') this.#adoptions.set(id, entry.pin);
+      if (entry.tag === 'adoption') {
+        const adoption = entry.payload as Adoption;
+        // Generic operation tests exercise the index with an opaque payload.
+        const scope = adoption.conditions ? adoptionScopeKey(adoption) : id;
+        if (adoption.conditions) this.#adoptionHeads.set(scope, adoption);
+        this.#adoptions.set(scope, entry.pin);
+      }
       if (entry.tag === 'lesson') this.#heads.set(pinKey({ ...entry.pin, revision: 'head' }), entry);
     }
     const pending = this.#pending.get(pinKey(first.authority));

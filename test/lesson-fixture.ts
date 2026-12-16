@@ -1,4 +1,6 @@
 import { pinKey, type Access, type Occurrence, type Pin } from '../src/memory/policy.ts';
+import { adoptionScopeKey, adopt, type Adoption, type Conditions, type Endorsement, type Review } from '../src/lessons/adoption.ts';
+
 import type { Assertion, Claim, Contribution, Lesson } from '../src/lessons/records.ts';
 import type { ContributionWork, LessonAdmission } from '../src/lessons/contributions.ts';
 import type { Operation } from '../src/lessons/operations.ts';
@@ -146,4 +148,116 @@ export function contributionScenario() {
     first, copy, second, untraced, submissions, store, curator, curate, l2,
     policy, policySubmission, notification, otherPolicyWork,
   };
+}
+
+type AdoptionCase = Readonly<{
+  payload: Adoption;
+  change?: Review['change'];
+  conclusion?: Review['conclusion'];
+  expires?: boolean;
+  noRelease?: boolean;
+  wrongSubject?: boolean;
+  selfEndorsed?: boolean;
+  staleAssessment?: boolean;
+}>;
+
+export function adoptionScenario() {
+  const { l1, l2, mapping7, first } = example();
+  const store = new LessonStore();
+  const pin = (kind: string, name: string, revision = '1'): Pin => ({
+    ...first.pin, kind, name, identity: 'ledger:' + name, revision,
+  });
+  const curator = pin('Graph', 'class-lessons');
+  const criterion = pin('Criterion', 'sound-alias-technique');
+  const succession = pin('Policy', 'lesson-succession');
+  const synthesis = pin('Mandate', 'curate-lessons');
+  const period = { from: 1, until: 100 };
+  const matching = pin('Skill', 'match-alias');
+  const conditionsFor = (className: string, purpose: string): Conditions => ({
+    class: pin('Class', className), mandate: pin('Mandate', className),
+    persona: pin('Persona', className), purpose, skills: [matching], budget: 100,
+    evidence: [pin('Criterion', 'reviewed-mappings')], dependencies: [pin('Resource', 'unique-aliases')],
+  });
+  function initial(className: string, purpose: string, level: Adoption['level']): Adoption {
+    return {
+      pin: pin('Adoption', className), graph: pin('Graph', className), conditions: conditionsFor(className, purpose),
+      purpose, level, lesson: l1.pin, period: { from: 10, until: 90 }, succession,
+      authority: pin('Mandate', className + '-adopt'), assessment: pin('Review', className),
+      endorsement: pin('Endorsement', className), release: pin('Release', className), mode: 'explicit',
+    };
+  }
+  const analyst = initial('dependency-analyst', 'dependency checks', 'mandatory');
+  const architect = initial('architect', 'identify investigation leads', 'recommended');
+
+  function seed<T>(tag: string, target: Pin, payload: T, authority: Pin, issuer: string) {
+    store.seed({ tag, pin: target, graph: curator, issuer, authority, effectiveAt: 1, recordedAt: 1, payload });
+  }
+  seed('lesson', l1.pin, l1, synthesis, l1.author);
+  seed('source', mapping7, {}, synthesis, 'service');
+
+  function prepare({ payload, change = 'initial', conclusion = 'satisfied', expires, noRelease,
+    selfEndorsed, staleAssessment, wrongSubject }: AdoptionCase) {
+    const { pin: target, authority, graph, conditions, period: { from: now } } = payload;
+    const actor = payload.mode === 'explicit' ? 'Class authority' : 'Curator';
+    const access: Access = { actor, context: graph.context, programme: 'billing', recipient: actor, purpose: payload.purpose };
+    const basis = {
+      context: graph.context, proposal: target, temporal: 'current' as const, policies: [succession],
+      stamps: [{ scope: graph, collection: now }],
+    };
+    const op: Operation<Adoption> = { id: target.identity + ':' + target.revision, owner: actor, target, basis, payload };
+    const scope = adoptionScopeKey(payload);
+    const specialist = pin('Mandate', conditions.class.name + '-evaluate-aliases');
+    const endorser = pin('Mandate', conditions.class.name + '-endorse-aliases');
+    store.setBasis(target, basis);
+    store.grant(access, op.owner, target);
+    store.grantEffect(access, op.owner, target);
+    store.setAdoptionScope(payload, {
+      graph, conditions, criterion, now, policy: succession, automatic: ['clarification', 'examples'],
+    });
+    store.setDecisionAuthority(authority, {
+      role: payload.mode, actor, scope, period: expires ? { ...period, until: now } : period,
+      levels: [payload.level],
+    });
+    const assessment: Review = {
+      pin: payload.assessment, actor: 'Mapping specialist', mandate: specialist, criterion, proposal: target,
+      subject: wrongSubject ? l2.pin : payload.lesson, evidence: [mapping7], period, reasons: ['Reviewed the mapping contract.'], conclusion, change,
+      basis: staleAssessment ? { ...basis, stamps: [{ scope: graph, collection: now - 1 }] } : basis,
+    };
+    store.setDecisionAuthority(specialist, { role: 'specialist', actor: assessment.actor, scope, period });
+    seed('review', assessment.pin, assessment, assessment.mandate, assessment.actor);
+
+    const endorsement: Endorsement = {
+      pin: payload.endorsement, actor: selfEndorsed ? l1.author : 'Methods officer', authority: endorser,
+      lesson: payload.lesson, purpose: payload.purpose, conditions, period,
+    };
+    store.setDecisionAuthority(endorser, { role: 'endorser', actor: endorsement.actor, scope, period });
+    seed('endorsement', endorsement.pin, endorsement, endorsement.authority, endorsement.actor);
+    store.setReleaseFact(payload.release, noRelease ? undefined : {
+      graph, lesson: payload.lesson, purpose: payload.purpose, conditions, period,
+    });
+    return { access, op };
+  }
+
+  function successor(name: string, options: Readonly<{
+    mode?: Adoption['mode']; change?: Review['change']; conclusion?: Review['conclusion']; skills?: readonly Pin[];
+  }> = {}): AdoptionCase {
+    const { mode = 'automatic', change = 'clarification', conclusion, skills = analyst.conditions.skills } = options;
+    const lesson: Lesson = change === 'new-procedure' ? l2 : {
+      ...l1, pin: { ...l1.pin, revision: name }, prior: l1.pin,
+      guidance: l1.guidance + ' Check the aliases in the reviewed mappings.',
+    };
+    seed('lesson', lesson.pin, lesson, synthesis, lesson.author);
+    return { change, conclusion, payload: {
+      ...analyst, pin: pin('Adoption', name), lesson: lesson.pin, prior: analyst.pin, mode,
+      period: { from: 20, until: 90 }, authority: pin('Mandate', name + '-adopt'),
+      assessment: pin('Review', name), endorsement: pin('Endorsement', name), release: pin('Release', name),
+      conditions: { ...analyst.conditions, skills },
+    } };
+  }
+
+  function decide(input: Adoption | AdoptionCase) {
+    const { access, op } = prepare('payload' in input ? input : { payload: input });
+    return adopt(store, access, op);
+  }
+  return { store, pin, decide, prepare, analyst, architect, successor };
 }
