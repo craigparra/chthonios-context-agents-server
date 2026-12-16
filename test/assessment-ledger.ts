@@ -62,6 +62,14 @@ export class AssessmentLedger {
     });
   }
 
+  assessed(request: string) {
+    const rules: Requirement[] = [];
+    for (const { activity, requirement } of this.decisions) {
+      if (activity.request === request && !rules.some(rule => sameRequirement(rule, requirement))) rules.push(requirement);
+    }
+    return structuredClone(rules);
+  }
+
   history(rule: Requirement, facts: Facts) {
     return structuredClone(this.decisions.filter(d => sameRequirement(d.requirement, rule) &&
       matches(d.subject, facts.subject) && matches(d.occurrence, facts.occurrence)));

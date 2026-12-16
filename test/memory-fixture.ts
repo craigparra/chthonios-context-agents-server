@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import type { Copy, Response } from '../src/memory/read.ts';
 import type { Receipt } from '../src/memory/acceptance.ts';
 import type { Basis } from '../src/memory/assessment.ts';
 import type { Profile } from '../src/memory/profile.ts';
@@ -107,4 +109,30 @@ export function friday(candidate?: Receipt): Basis {
   rule.reuse = !!candidate;
   if (candidate) rule.assessment = { candidate };
   return facts;
+}
+
+export function discussion(target: Pin): [Response, Response, Response] {
+  const statement = (name: string) => ({ ...pin('Statement', name), apiVersion: 'context.chthonios.org/v1' });
+  const graph = pin('Graph', 'Overseer');
+  const base = { target, graph, status: 'candidate' as const };
+  return [
+    { ...base, role: 'challenges', pin: statement('objection'), author: 'Overseer', at: 40,
+      source: { ...pin('Recollection', 'response'), apiVersion: 'memory.chthonios.org/v1' },
+      reason: 'The private assignment contradicts this interpretation.' },
+    { ...base, role: 'replaces', pin: statement('correction'), author: 'Secretariat', at: 41,
+      source: statement('replacement'), reason: 'The check remains open.' },
+    { ...base, role: 'refutes', pin: statement('refutation'), author: 'evaluator', at: 42,
+      source: pin('Evidence', 'counterexample'), reason: 'The assignment was rescinded.' },
+  ];
+}
+
+export function preserved(source: Pin, original: string, start = 0, end = Buffer.byteLength(original)): Copy {
+  const name = 'mapping-' + start + '-' + end;
+  const location = pin('Copy', name);
+  const text = Buffer.from(original).subarray(start, end).toString();
+  return {
+    location, text, provenance: { pin: pin('Preservation', name), location, source, start, end,
+      size: Buffer.byteLength(original), sourceDigest: createHash('sha256').update(original).digest('hex'),
+      digest: createHash('sha256').update(text).digest('hex') },
+  };
 }

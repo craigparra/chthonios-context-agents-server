@@ -102,7 +102,7 @@ export class ExecutionFixture implements ContextService {
   private authorised(entry: Entry) {
     const { start, status, invalidated } = entry.snapshot;
     if (status !== 'running' || invalidated) return false;
-    const resolved = this.resolve(entry.request, true);
+    const resolved = this.resolveAuthority(entry.request, true);
     return !!resolved && isDeepStrictEqual(start, {
       ...resolved, version: start.version, startedAt: start.startedAt,
     });
@@ -202,7 +202,7 @@ export class ExecutionFixture implements ContextService {
     ];
   }
 
-  private resolve(request: Run, ongoing = false, now = this.policy.now()): Authority | undefined {
+  private resolveAuthority(request: Run, ongoing = false, now = this.policy.now()): Authority | undefined {
     const { context, actor, appointment, commission, attempt } = request;
     const current = this.identity.agents.get(appointment);
     const terms = this.terms.get(work(request));
@@ -257,7 +257,7 @@ export class ExecutionFixture implements ContextService {
     if ([context, attempt, actor, appointment, commission].every(validText)) {
       const request = { context, attempt, actor, appointment, commission };
       if (activation && !isDeepStrictEqual(request, this.activations.get(activation)?.request)) return proposal;
-      const start = this.entries.has(key(request)) ? undefined : this.resolve(request);
+      const start = this.entries.has(key(request)) ? undefined : this.resolveAuthority(request);
       this.proposals.set(proposal, {
         request, activation, start, used: this.attemptsUsed(request), balances: start && this.balances(start),
       });
@@ -284,7 +284,7 @@ export class ExecutionFixture implements ContextService {
 
     const used = this.attemptsUsed(request);
     const startedAt = this.policy.now();
-    if (!start || !isDeepStrictEqual(start, this.resolve(request, false, startedAt)) ||
+    if (!start || !isDeepStrictEqual(start, this.resolveAuthority(request, false, startedAt)) ||
         !isDeepStrictEqual(prepared.balances, this.balances(start)) ||
         this.open.has(work(request)) || used !== prepared.used || used >= start.limits.attempts) return denied;
     const handle = Object.freeze({ owner: Symbol() });

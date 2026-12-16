@@ -7,7 +7,7 @@ import {
   accept, attachRequirements, denied, fundingGaps, inScope, policyIntent,
   type Activity, type Receipt,
 } from '../src/memory/acceptance.ts';
-import { pinKey, type Access, type Gap, type Intent, type Requirement } from '../src/memory/policy.ts';
+import { pinKey, type Access, type Gap, type Intent, type Pin, type Requirement } from '../src/memory/policy.ts';
 import {
   checkRetry, deliveredObservation, observationAllocation, submissionAccess, submissionKey,
   type ObservationFacts, type Remember, type Submission,
@@ -22,6 +22,7 @@ import {
 import {
   cancelUndispatched, checkAssignment, determinationFor, type AssessmentStore, type Basis, type Determination,
 } from '../src/memory/assessment.ts';
+import { projectRead, type Copy, type ReadStore, type Response } from '../src/memory/read.ts';
 import { AssessmentLedger } from './assessment-ledger.ts';
 import type { Output } from '../src/memory/profile.ts';
 import { pin, profile } from './memory-fixture.ts';
@@ -34,11 +35,11 @@ function observationGrant({ context, attempt, appointment, actor, commission }: 
 const permissions = ['accept', 'inspect', 'source', 'retain'] as const;
 type Permission = typeof permissions[number] | 'execute' | 'repair' | 'verify' | 'settle' | 'terminate'
   | 'resolve' | 'assess' | 'replace';
-function permission({ actor, context, programme, purpose, recipient }: Access, key: string, action: Permission) {
+function permission({ actor, context, programme, purpose, recipient }: Access, key: string, action: string) {
   return JSON.stringify([actor, context, programme, purpose, recipient, key, action]);
 }
 
-export class MemoryService extends ExecutionFixture implements AssessmentStore, Submission {
+export class MemoryService extends ExecutionFixture implements AssessmentStore, Submission, ReadStore {
   private ledger = new AssessmentLedger();
   private grants = new Set<string>();
   private funding = new Set<string>();
@@ -95,7 +96,7 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
     this.observations.set(grant, structuredClone(facts));
   }
 
-  private permitted(access: Access, grant: string) {
+  private canSubmit(access: Access, grant: string) {
     return permissions.every(action => this.grants.has(permission(access, grant, action)));
   }
 
@@ -104,7 +105,7 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
     const { start } = this.submissionContext(handle);
     return allowsRemember(terms, policies) && terms.inputs.some(ref => {
       const grant = observationGrant(start, ref, start.generation);
-      return this.observations.has(grant) && this.permitted(submissionAccess(start), grant);
+      return this.observations.has(grant) && this.canSubmit(submissionAccess(start), grant);
     });
   }
 
@@ -125,7 +126,7 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
     const facts = this.observations.get(grant);
     const material = this.submissionMaterial(input.ref);
     const graph = facts?.requirements[0]?.scope.graph.name;
-    if (!allowsRemember(terms, policies) || !facts || !material || !graph || !this.permitted(access, grant)) denied();
+    if (!allowsRemember(terms, policies) || !facts || !material || !graph || !this.canSubmit(access, grant)) denied();
     const intent = deliveredObservation(snapshot, input, facts, terms, material, this.identity.graphs.get(graph));
     signal.throwIfAborted();
     return { intent, grant, access, facts };
@@ -269,6 +270,102 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
     return structuredClone(row);
   }
 
+  missing = new Set<string>();
+  private provenance = new Map<string, Copy['provenance']>();
+  private copies = new Map<string, Copy>();
+  private responses = new Map<string, Response[]>();
+
+  seedResponses(receipt: Receipt, rows: Response[]) {
+    this.responses.set(receipt.request, structuredClone(rows));
+  }
+
+  seedProvenance(record: Copy['provenance']) {
+    const key = pinKey(record.pin);
+    if (this.provenance.has(key)) denied();
+    this.provenance.set(key, structuredClone(record));
+  }
+
+  seedCopy(source: Pin, copy: Copy) {
+    this.copies.set(pinKey(source), structuredClone(copy));
+  }
+
+  allowPin(access: Access, pin: Pin, operation: string, allowed: boolean) {
+    const grant = permission(access, pinKey(pin), operation);
+    if (allowed) this.grants.add(grant);
+    else this.grants.delete(grant);
+  }
+
+  permitted(access: Access, pin: Pin, operation: string) {
+    return this.grants.has(permission(access, pinKey(pin), operation));
+  }
+
+  authoriseRead(access: Access, receipt: Receipt, provisional = false) {
+    const { intent, requirements } = this.activities.get(receipt.request) ?? denied();
+    this.grants.add(permission(access, receipt.request, 'progress'));
+    for (const pin of [intent.scope.graph, intent.subject, intent.occurrence.source,
+      intent.procedure.pin, ...intent.procedure.inputs, ...requirements.flatMap(r => [r.policy, r.criteria])]) {
+      this.allowPin(access, pin, 'read', true);
+    }
+    for (const { pin, role } of this.written.get(receipt.request) ?? []) {
+      this.allowPin(access, pin, 'read', true);
+      if (role === 'entry') {
+        this.allowPin(access, pin, 'manifest', true);
+        this.allowPin(access, pin, 'provisional', provisional);
+      }
+    }
+  }
+
+  private projection(access: Access, request: string) {
+    const activity = this.activities.get(request);
+    if (!activity || !this.grants.has(permission(access, request, 'progress'))) return;
+    const { intent: { subject }, outputRevisions } = activity;
+    const outputs = (this.written.get(request) ?? []).filter(o =>
+      o.pin.revision === (outputRevisions?.[o.ordinal] ?? '1'));
+    const content = subject.namespace && this.submissionMaterial({ ...subject, namespace: subject.namespace });
+    const material = content ? { pin: { ...content.ref, identity: content.identity }, text: content.text } : undefined;
+    const copy = this.copies.get(pinKey(subject));
+    const determinations: Determination[] = [];
+    const rules = this.ledger.assessed(request);
+    for (const rule of rules) {
+      try {
+        determinations.push(...this.history(access, rule).filter(d => d.activity.request === request));
+      } catch {
+        // A separate assessment or one of its dependencies is inaccessible.
+      }
+    }
+    try {
+      return projectRead({
+        activity, outputs, profile: this.profileFor(activity.intent), disputed: this.ledger.disputed(activity),
+        history: this.reviews.get(request) ?? { manifests: [], verdicts: [] }, determinations,
+        missing: this.missing, material, copy, provenance: copy && this.provenance.get(pinKey(copy.provenance.pin)),
+        responses: this.responses.get(request) ?? [],
+      }, access, (pin, operation = 'read') => this.permitted(access, pin, operation));
+    } catch {
+      return;
+    }
+  }
+
+  progress(access: Access, receipt: Receipt) {
+    return this.projection(access, receipt.request)?.progress;
+  }
+
+  private byEntry(access: Access, entry: Pin) {
+    if (!this.permitted(access, entry, 'read')) return;
+    for (const [request, records] of this.written) {
+      if (!records.some(o => o.role === 'entry' && pinKey(o.pin) === pinKey(entry))) continue;
+      const result = this.projection(access, request);
+      if (result?.entry && pinKey(result.entry.pin) === pinKey(entry)) return result;
+    }
+  }
+
+  resolve(access: Access, entry: Pin) {
+    return this.byEntry(access, entry)?.entry;
+  }
+
+  view(access: Access, entry: Pin) {
+    return this.byEntry(access, entry)?.view;
+  }
+
   private written = new Map<string, Output[]>();
   archived = new Set<string>();
   invocations: string[] = [];
@@ -297,7 +394,10 @@ export class MemoryService extends ExecutionFixture implements AssessmentStore, 
   }
 
   profile(access: Access, receipt: Receipt) {
-    const { intent } = this.readable(access, receipt);
+    return this.profileFor(this.readable(access, receipt).intent);
+  }
+
+  private profileFor(intent: Intent) {
     const grant = this.submissions.get(intent.key)?.grant;
     const facts = grant && this.observations.get(grant);
     const terms = profile(this.identity.graphs, facts ? [facts.subject] : []);
