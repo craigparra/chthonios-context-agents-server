@@ -13,11 +13,13 @@ const material = z.strictObject({
   ref, text, sensitivity: z.enum(['public', 'restricted']), locations: z.array(text),
   bytes: z.int().positive(), digest: text,
 });
+const receipt = z.strictObject({ request: text });
 const projection = z.strictObject({
+  remember: z.literal(true).optional(), receipts: z.array(receipt).optional(),
   task: text, result: z.literal('finding-with-evidence'), tools: z.array(text),
   offered: z.array(ref), skills: z.array(ref), trigger: ref.optional(),
   persona: material, materials: z.array(material),
-});
+}).refine(value => !value.receipts || value.remember === true);
 export type Initial = { projection: Projection; messageBytes: number; fixedModel?: string };
 const init = z.strictObject({
   kind: z.literal('init'),
@@ -29,6 +31,8 @@ const decision = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('describeSkill'), ref }),
   z.strictObject({ kind: z.literal('loadSkill'), ref }),
   z.strictObject({ kind: z.literal('read'), ref, tool: text }),
+  z.strictObject({ kind: z.literal('remember'), requestId: text.refine(id => Buffer.byteLength(id) <= 128),
+    ref, interpretation: text }),
   z.strictObject({ kind: z.literal('switch'), model: text, reason }),
   z.strictObject({ kind: z.literal('answer'), answer: text, evidence: z.array(ref).min(1) }),
   z.strictObject({ kind: z.literal('stop'), reason }),
@@ -39,6 +43,7 @@ const request = z.union([
   decision,
 ]);
 const response = z.union([
+  z.strictObject({ kind: z.literal('accepted'), receipt }),
   z.strictObject({ kind: z.literal('ok'), text }),
   z.strictObject({ kind: z.literal('ok'), model: text }),
   z.strictObject({ kind: z.enum(['reselect', 'end', 'cancel']) }),
@@ -71,6 +76,10 @@ export function parseFrame(raw: unknown, limit: number): Frame {
 // Derive the only request the child may issue next from the parent's own reply.
 export function nextRequest(initial: Initial, sent: Request, reply: Response): Request | undefined {
   if (reply.kind === 'end' || reply.kind === 'cancel') return;
+  if (sent.kind === 'remember') {
+    if (!initial.projection.remember || reply.kind !== 'accepted') invalid();
+    return { kind: 'turn' };
+  }
   if (reply.kind === 'reselect') {
     if (sent.kind !== 'turn' || initial.fixedModel) invalid();
     return { kind: 'switch', automatic: true };
@@ -82,6 +91,7 @@ export function nextRequest(initial: Initial, sent: Request, reply: Response): R
     if (!('text' in reply) || sent.kind === 'answer' || sent.kind === 'stop') invalid();
     if (sent.kind === 'turn') {
       const next = parseDecision(reply.text);
+      if (next.kind === 'remember' && !initial.projection.remember) invalid();
       if (next.kind === 'switch' && initial.fixedModel && next.model !== initial.fixedModel) invalid();
       return next;
     }

@@ -8,6 +8,8 @@ import { deliberateKey, pinKey, type Access, type Facts, type Intent } from './p
 
 export type Remember = { kind: 'remember'; requestId: string; ref: ResourceRef; interpretation: string };
 export interface Submission {
+  enabled(handle: Handle): boolean;
+  canInspect(handle: Handle, receipt: Receipt): boolean;
   submit(handle: Handle, input: Remember, signal: AbortSignal): Receipt;
 }
 

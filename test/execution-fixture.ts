@@ -8,6 +8,7 @@ type Options = {
   service?: ExecutionFixture;
   context?: string;
   terms?: Partial<Terms>;
+  remember?: true;
   restricted?: boolean;
   rootPolicy?: Partial<ExecutionPolicy>;
   omit?: 'terms' | 'class' | 'grant';
@@ -16,7 +17,7 @@ type Options = {
 export type Fixture = Awaited<ReturnType<typeof scenario>>;
 
 export async function scenario({
-  service = new ExecutionFixture(), context = 'orders', terms: overrides, omit, restricted, rootPolicy,
+  service = new ExecutionFixture(), context = 'orders', terms: overrides, omit, restricted, rootPolicy, remember,
 }: Options = {}) {
   const { identity, policy } = service;
   const platform = registry(identity, context, 'platform', policy);
@@ -36,6 +37,7 @@ export async function scenario({
     messageBytes: 65536, contextBytes: 32768, outputBytes: 4096, ...overrides,
   };
   const execution: ExecutionPolicy = {
+    ...(remember && { remember }),
     revision: 'policy-r1', models: ['standard', 'local'], providers: ['scripted', 'local'],
     locations: ['AU'], sensitivity: 'restricted', skills: [skill],
   };

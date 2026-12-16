@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import type { Receipt } from '../memory/acceptance.ts';
+import { submitMemory, type Submission } from '../memory/submission.ts';
 import { admit, type Activation, type Handle, type Run, type Snapshot, type Start } from './admission.ts';
 import { contextOps, type ContextService, type Reader } from './context.ts';
 import { guard, type DispatchEffect } from './guard.ts';
@@ -11,6 +13,7 @@ import { resourceKey } from './terms.ts';
 
 export type Dependencies = {
   service: ContextService & { remaining(handle: Handle): number };
+  memory?: Submission;
   model: ModelAdapter;
   now(): number;
   reader?: Reader;
@@ -52,7 +55,7 @@ function deadline(start: Start, clock: () => number) {
 }
 
 async function execute(
-  { service, model, reader = service, skills = reader, launcher }: Dependencies,
+  { service, memory, model, reader = service, skills = reader, launcher }: Dependencies,
   handle: Handle, start: Start, caller: AbortSignal, authority: AbortSignal,
   timeout: ReturnType<typeof deadline>, settle: (finish: Finish) => Snapshot['status'],
 ) {
@@ -61,10 +64,25 @@ async function execute(
   const signal = AbortSignal.any([authority, caller, timeout.signal, child.signal]);
   const stopChild = () => child.abort();
   const gate = guard(service, signal);
-  const check = () => { timeout.check(); gate.check(handle); };
+  const receipts: Receipt[] = [];
+  let remember = false;
+  let failure = 'context';
+  function check() {
+    timeout.check();
+    gate.check(handle);
+    // Check both before building a prompt and at the actual provider or IPC send.
+    if (remember && (!memory?.enabled(handle) || !receipts.every(receipt => memory.canInspect(handle, receipt)))) {
+      failure = 'remember';
+      throw Error('Memory operation denied');
+    }
+  }
   const atDispatch = (dispatch: DispatchEffect): DispatchEffect => effect => {
     check();
-    return dispatch(effect);
+    return dispatch(() => {
+      // Opening the action can itself change authority before the actual send.
+      if (remember) check();
+      return effect();
+    });
   };
   const ops = contextOps(service, signal, {
     get revision() { return reader.revision; },
@@ -72,15 +90,15 @@ async function execute(
       const adapter = query.purpose === 'loadSkill' || query.purpose === 'describeSkill' ? skills : reader;
       return adapter.read(query, abort, atDispatch(dispatch));
     },
-  });
+  }, memory);
   const history: string[] = [];
   let current: string | undefined;
-  let failure = 'context';
   let pending: Promise<Response> | undefined;
 
   function choose(kind: 'initial' | 'switch' | 'turn', requested?: string) {
     check();
     const context = ops.current(handle);
+    if (receipts.length) context.projection.receipts = structuredClone(receipts);
     context.current = current;
     context.bytes = promptBytes(context, history);
     const { policy } = context;
@@ -117,6 +135,10 @@ async function execute(
       try {
         if (Buffer.byteLength(value.text) <= outputBytes) {
           const decision = parseDecision(value.text);
+          if (decision.kind === 'remember' && !remember) {
+            failure = 'remember';
+            return { ...report, failure };
+          }
           if (decision.kind === 'answer') report.claimed = decision.evidence;
           return report;
         }
@@ -135,6 +157,13 @@ async function execute(
         // Only the next validated turn confirms receipt of init or a resource reply.
         service.acknowledgeDelivery(handle);
         return turn();
+      case 'remember': {
+        failure = 'remember';
+        if (!remember || !memory) throw Error('Memory operation denied');
+        const receipt = submitMemory(memory, handle, request, signal);
+        receipts.push(receipt);
+        return { kind: 'accepted', receipt };
+      }
       case 'switch': {
         failure = 'switch';
         const { selection } = choose('switch', 'model' in request ? request.model : undefined);
@@ -171,6 +200,7 @@ async function execute(
 
   try {
     const { projection, policy } = await ops.assemble(handle);
+    remember = projection.remember === true;
     choose('initial');
     const exit = await supervise({ projection, messageBytes, fixedModel: policy.trial?.model },
       (request, abort) => {

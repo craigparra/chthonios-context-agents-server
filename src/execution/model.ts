@@ -32,12 +32,16 @@ const system = [
 ].join(' ');
 
 function buildPrompt(context: Context, history: readonly string[] = []) {
+  const instructions = context.projection.remember ? [
+    system, 'You may also remember one delivered input. Limit requestId to 128 UTF-8 bytes.',
+    '{"kind":"remember","requestId":string,"ref":reference,"interpretation":string}',
+  ].join(' ') : system;
   const text = JSON.stringify({ context: context.projection, history });
   const messages = [
-    { role: 'system' as const, content: system },
+    { role: 'system' as const, content: instructions },
     { role: 'user' as const, content: [{ type: 'text' as const, text }] },
   ];
-  return { text, bytes: Buffer.byteLength(JSON.stringify(messages)) };
+  return { instructions, text, bytes: Buffer.byteLength(JSON.stringify(messages)) };
 }
 
 export function promptBytes(context: Context, history?: readonly string[]) {
@@ -55,7 +59,7 @@ function price(input: number, output: number) {
 function prepare({ context, history, selection, outputBytes }: Turn) {
   if (selection.kind !== 'selected') throw Error('No model selected');
   const { model, provider, reasoning, maximum, contextBytes } = selection;
-  const { text: prompt, bytes } = buildPrompt(context, history);
+  const { text: prompt, instructions, bytes } = buildPrompt(context, history);
   const tokens = Math.min(outputBlock, outputBytes);
   const quote = price(bytes, tokens);
   if (!Number.isSafeInteger(outputBytes) || outputBytes <= 0 ||
@@ -66,7 +70,7 @@ function prepare({ context, history, selection, outputBytes }: Turn) {
       (context.policy.trial?.model !== undefined && context.policy.trial.model !== model)) {
     throw Error('Unsupported model turn');
   }
-  return { prompt, bytes, tokens, quote, model, provider, reasoning, outputBytes } as const;
+  return { prompt, instructions, bytes, tokens, quote, model, provider, reasoning, outputBytes } as const;
 }
 
 function count(value?: number) {
@@ -130,7 +134,7 @@ export function modelAdapter(resolve: (id: string) => Provider): ModelAdapter {
           },
         };
         await generateText({
-          model: boundary, instructions: system, prompt, maxRetries: 0, maxOutputTokens: tokens, reasoning,
+          model: boundary, instructions: request.instructions, prompt, maxRetries: 0, maxOutputTokens: tokens, reasoning,
           abortSignal: signal, telemetry: { isEnabled: false, recordInputs: false, recordOutputs: false },
         });
         if (reply) return reply;

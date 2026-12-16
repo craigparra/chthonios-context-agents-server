@@ -11,7 +11,9 @@ const denied = { message: 'Memory operation denied' };
 
 async function fixture(actions = 16, restricted = false) {
   const service = new MemoryService();
-  const { handle, request, mapping7, skill, suspend } = await started({ service, terms: { actions }, restricted });
+  const { handle, request, mapping7, skill, suspend } = await started({
+    service, remember: true, terms: { actions, remember: true }, restricted,
+  });
   const controller = new AbortController();
   const ops = contextOps(service, controller.signal);
   const { projection } = await ops.assemble(handle);
@@ -217,7 +219,7 @@ test('a pending dispatch blocks reentry, and later recovery needs only current r
 test('an acknowledged initial input supports a protected observation without a second read', async () => {
   const service = new MemoryService();
   const { mapping7 } = await started();
-  const { handle, request } = await started({ service, terms: { initial: [mapping7] } });
+  const { handle, request } = await started({ service, remember: true, terms: { remember: true, initial: [mapping7] } });
   const controller = new AbortController();
   await contextOps(service, controller.signal).assemble(handle);
   service.acknowledgeDelivery(handle);
@@ -249,4 +251,23 @@ test('case changes recover only a trusted alias of the accepted source incarnati
   assert.throws(() => f.submit({ ref: alias }), denied);
   assert.deepEqual(f.service.acceptanceCounts(), { requests: 1, formationHolds: 1 });
   assert.equal(f.tickets().length, 1);
+});
+
+test('delivered material and a service grant cannot override absent terms or execution policy', async () => {
+  for (const options of [
+    { remember: true }, { terms: { remember: true } },
+    { remember: true, terms: { remember: true }, rootPolicy: { remember: undefined } },
+  ] as const) {
+    const service = new MemoryService();
+    const { handle, request, mapping7 } = await started({ service, ...options });
+    const signal = new AbortController().signal;
+    const ops = contextOps(service, signal);
+    await ops.assemble(handle);
+    await ops.readInput(handle, 'readMapping', mapping7);
+    service.acknowledgeDelivery(handle);
+    service.authoriseObservation(request, mapping7);
+    const input: Remember = { kind: 'remember', requestId: 'ledger-alias', ref: mapping7, interpretation };
+    assert.throws(() => submitMemory(service, handle, input, signal), denied);
+    assert.equal(service.acceptanceCounts().requests, 0);
+  }
 });

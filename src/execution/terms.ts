@@ -9,6 +9,7 @@ export function resourceKey(ref: ResourceRef) {
 }
 
 export type ExecutionPolicy = Readonly<{
+  remember?: true;
   revision: string;
   models: readonly string[];
   providers: readonly string[];
@@ -29,6 +30,7 @@ export type Limits = Readonly<{
 }>;
 
 export type Terms = Limits & Readonly<{
+  remember?: true;
   revision: string;
   readerRevision: string;
   task: string;
@@ -45,6 +47,10 @@ export function validText(value: unknown): value is string {
   return typeof value === 'string' && !!value.trim() && value.isWellFormed();
 }
 
+export function allowsRemember(terms: Terms, policies: readonly ExecutionPolicy[]) {
+  return terms.remember === true && policies.length >= 2 && policies.every(policy => policy.remember === true);
+}
+
 export function validTerms(
   context: string, issued: Commission, terms: Terms, policies: readonly ExecutionPolicy[], now: number,
 ) {
@@ -56,6 +62,7 @@ export function validTerms(
     .every(n => Number.isSafeInteger(n) && n > 0) &&
     Number.isSafeInteger(cap) && cap >= 0 && cap <= issued.budget &&
     deadline > now && deadline <= issued.term &&
+    (terms.remember === undefined || terms.remember === true) &&
     validText(terms.task) && validText(terms.revision) && validText(terms.readerRevision) &&
     terms.result === 'finding-with-evidence' && list(terms.models) && Array.isArray(terms.inputs) && Array.isArray(terms.initial) &&
     terms.inputs.every(ref => pinned(ref) && issued.inputs.includes(resourceKey(ref))) &&
@@ -68,6 +75,7 @@ export function validTerms(
       (terms.trial.model === undefined || validText(terms.trial.model)) &&
       (terms.trial.reasoning === undefined || validText(terms.trial.reasoning)))) &&
     policies.length >= 2 && policies.every(policy =>
+      (policy.remember === undefined || policy.remember === true) &&
       validText(policy.revision) && list(policy.models) && list(policy.providers) && list(policy.locations) &&
       ['public', 'restricted'].includes(policy.sensitivity) &&
       Array.isArray(policy.skills) && policy.skills.every(pinned));

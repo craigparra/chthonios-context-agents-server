@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
+import type { Receipt } from '../memory/acceptance.ts';
+import type { Submission } from '../memory/submission.ts';
 import type { ExecutionService, Handle } from './admission.ts';
 import { guard, type DispatchEffect } from './guard.ts';
 import type { Catalogue, ModelPolicy } from './selection.ts';
-import { resourceKey, validText, type ExecutionPolicy, type ResourceRef, type Terms } from './terms.ts';
+import { allowsRemember, resourceKey, validText, type ExecutionPolicy, type ResourceRef, type Terms } from './terms.ts';
 
 type Purpose = 'persona' | 'initial' | 'read' | 'describeSkill' | 'loadSkill';
 export type ReadQuery = { ref: ResourceRef; purpose: Purpose; limit: number; tool?: string };
@@ -23,6 +25,7 @@ export interface ContextService extends ExecutionService, Reader {
 }
 
 export type Projection = {
+  remember?: true; receipts?: readonly Receipt[];
   task: string; result: Terms['result']; tools: readonly string[]; offered: readonly ResourceRef[];
   skills: readonly ResourceRef[]; trigger?: ResourceRef; persona: Material; materials: readonly Material[];
 };
@@ -40,7 +43,7 @@ function includes(refs: readonly ResourceRef[], ref: ResourceRef) {
   return refs.some(r => resourceKey(r) === resourceKey(ref));
 }
 
-export function contextOps(service: ContextService, supervisor: AbortSignal, reader: Reader = service) {
+export function contextOps(service: ContextService, supervisor: AbortSignal, reader: Reader = service, memory?: Submission) {
   const { deferred, check } = guard(service, supervisor);
   const contexts = new WeakMap<Handle, Context>();
 
@@ -123,10 +126,12 @@ export function contextOps(service: ContextService, supervisor: AbortSignal, rea
       sensitivity: policies.every(p => p.sensitivity === 'restricted') ? 'restricted' : 'public',
     };
     const trigger = terms.trigger && pin(terms.trigger);
+    const remember = allowsRemember(terms, policies) && memory?.enabled(handle);
     const { context } = await resolve(handle, { purpose: 'persona', ref: pin(persona), limit: contextBytes },
       item => ({
         policy, delivered: [], bytes: 0, sensitivity: 'public', locations: policy.locations,
-        projection: { task, result, tools, offered, skills, persona: item, materials: [], ...(trigger && { trigger }) },
+        projection: { task, result, tools, offered, skills, persona: item, materials: [],
+          ...(trigger && { trigger }), ...(remember && { remember }) },
       }), offered);
     for (const ref of [...terms.initial, ...(trigger ? [trigger] : [])]) {
       if (!includes(context.delivered, ref)) await extend(handle, context, 'initial', ref);

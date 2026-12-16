@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Handle, Run } from '../src/execution/admission.ts';
-import { resourceKey, type ResourceRef } from '../src/execution/terms.ts';
+import { allowsRemember, resourceKey, type ResourceRef } from '../src/execution/terms.ts';
 import type { Ticket } from '../src/execution/journal.ts';
 import {
   accept, attachRequirements, denied, fundingGaps, inScope, policyIntent,
@@ -86,16 +86,37 @@ export class MemoryService extends ExecutionFixture implements AcceptanceStore, 
     this.observations.set(grant, structuredClone(facts));
   }
 
+  private permitted(access: Access, grant: string) {
+    return permissions.every(action => this.grants.has(permission(access, grant, action)));
+  }
+
+  enabled(handle: Handle) {
+    const { terms, policies } = this.settings(handle);
+    const { start } = this.submissionContext(handle);
+    return allowsRemember(terms, policies) && terms.inputs.some(ref => {
+      const grant = observationGrant(start, ref, start.generation);
+      return this.observations.has(grant) && this.permitted(submissionAccess(start), grant);
+    });
+  }
+
+  canInspect(handle: Handle, receipt: Receipt) {
+    this.check(handle);
+    const { start } = this.submissionContext(handle);
+    const row = this.visible(submissionAccess(start), receipt);
+    const submission = row && this.submissions.get(row.intent.key);
+    return !!submission && submission.ticket.context === start.context && submission.ticket.attempt === start.attempt &&
+      isDeepStrictEqual(receipt, submission.receipt);
+  }
+
   private observation(handle: Handle, input: Remember, signal: AbortSignal) {
-    const { terms } = this.settings(handle);
+    const { terms, policies } = this.settings(handle);
     const snapshot = this.submissionContext(handle);
     const access = submissionAccess(snapshot.start);
     const grant = observationGrant(snapshot.start, input.ref, snapshot.start.generation);
     const facts = this.observations.get(grant);
     const material = this.submissionMaterial(input.ref);
     const graph = facts?.requirements[0]?.scope.graph.name;
-    if (!facts || !material || !graph ||
-        !permissions.every(action => this.grants.has(permission(access, grant, action)))) denied();
+    if (!allowsRemember(terms, policies) || !facts || !material || !graph || !this.permitted(access, grant)) denied();
     const intent = deliveredObservation(snapshot, input, facts, terms, material, this.identity.graphs.get(graph));
     signal.throwIfAborted();
     return { intent, grant, access, facts };
