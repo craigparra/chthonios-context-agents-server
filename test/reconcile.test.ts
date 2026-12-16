@@ -6,7 +6,7 @@ import { advance } from '../src/memory/formation.ts';
 import { verify } from '../src/memory/verification.ts';
 import { admit } from '../src/execution/admission.ts';
 import { contextOps } from '../src/execution/context.ts';
-import { qualify, type Access } from '../src/memory/policy.ts';
+import { pinKey, qualify, type Access } from '../src/memory/policy.ts';
 import { reconcile, roles, type Window } from '../src/memory/reconcile.ts';
 import { started } from './execution-fixture.ts';
 import {
@@ -537,4 +537,44 @@ test('a retrospective manifest binds the retained subject record, never just its
     .find(input => input.pin.identity === basis.subject.identity)!.digest;
   assert.equal(digest(receipt), digest(prior));
   assert.equal(store.verification(access, receipt).verdicts[0]?.result, 'verified');
+});
+
+test('a later ambiguous subject preserves a verified review and its settlement but blocks fresh decisions', () => {
+  const store = setup();
+  store.policy.setTime(51);
+  registerMemory(store, [access], monday());
+  const basis = review();
+  const [intent] = registerMemory(store, [access], basis);
+  const [receipt] = route(store, access, 'friday');
+  assert.ok(receipt);
+  const { executor, verifier, assessor } = roles(intent!);
+  assert.equal(advance(store, executor, receipt), 'progress');
+  assert.equal(verify(store, verifier, receipt)?.result, 'verified');
+  assert.equal(store.policy.balance('orders', 'office')!.held, 2);
+  store.authoriseRead(access, receipt);
+  const entry = store.progress(access, receipt)?.completed;
+  assert.ok(entry);
+
+  const second = monday();
+  second.occurrence.id = 'second';
+  registerMemory(store, [access], second);
+  repeat(store);
+  assert.deepEqual(store.policy.balance('orders', 'office'), { ceiling: 10, held: 0, spent: 1, available: 9 });
+  assert.equal(store.verification(access, receipt).settlement?.charged, 1);
+  assert.deepEqual(store.history(assessor, basis.requirements[0]!).map(d => d.result), ['indeterminate']);
+  assert.equal(pass(store).at(-1)!.partial, true);
+  assert.equal(store.view(access, entry)?.provisional, false);
+
+  const another = review();
+  another.occurrence.id = 'another-review';
+  registerMemory(store, [access], another);
+  const [fresh] = route(store, access, another.occurrence.id);
+  assert.ok(fresh);
+  assert.equal(advance(store, executor, fresh), 'blocked');
+  assert.equal(store.invocations.length, 1);
+
+  store.missing.add(pinKey(basis.subject));
+  assert.deepEqual(store.view(access, entry)?.gaps, [basis.subject]);
+  store.allowPin(access, basis.subject, 'read', false);
+  assert.equal(store.view(access, entry), undefined);
 });

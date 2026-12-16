@@ -7,7 +7,7 @@ import {
   accept, attachRequirements, denied, fundingGaps, inScope, matches, policyIntent,
   type Activity, type Receipt,
 } from '../src/memory/acceptance.ts';
-import { pinKey, type Access, type Gap, type Intent, type Pin, type Requirement } from '../src/memory/policy.ts';
+import { pinKey, type Access, type Gap, type Intent, type Occurrence, type Pin, type Requirement } from '../src/memory/policy.ts';
 import {
   checkRetry, deliveredObservation, observationAllocation, submissionAccess, submissionKey,
   type ObservationFacts, type Remember, type Submission,
@@ -442,7 +442,7 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     }
     try {
       return projectRead({
-        activity, outputs, profile: this.profileFor(activity.intent), disputed: this.ledger.disputed(activity),
+        activity, outputs, profile: this.historicalProfile(activity), disputed: this.ledger.disputed(activity),
         history: this.reviews.get(request) ?? { manifests: [], verdicts: [] }, determinations,
         missing: this.missing, material, copy, provenance: copy && this.provenance.get(pinKey(copy.provenance.pin)),
         responses: this.responses.get(request) ?? [],
@@ -511,7 +511,15 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     return terms;
   }
 
-  private profileFor(intent: Intent) {
+  // Only historical reads and disposition can use the record checked at verdict.
+  // New work and assessments still require an unambiguous current source.
+  private verifiedSubjects = new Map<string, Occurrence>();
+
+  private historicalProfile({ intent, receipt }: Activity) {
+    return this.profileFor(intent, this.verifiedSubjects.get(receipt.request));
+  }
+
+  private profileFor(intent: Intent, verifiedSubject?: Occurrence) {
     const grant = this.submissions.get(intent.key)?.grant;
     const facts = grant && this.observations.get(grant);
     const target = facts ? facts.subject : this.journalPins.get(intent.occurrence.id);
@@ -519,7 +527,9 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     terms.graphs = terms.graphs.filter(g => pinKey(g.pin) === pinKey(intent.scope.graph));
     const used = [intent.occurrence.source, intent.subject, ...intent.procedure.inputs].map(pinKey);
     terms.targets = terms.targets.filter(p => used.includes(pinKey(p)));
-    if (!matches(intent.subject, intent.occurrence.source)) terms.subjectRecord = this.ledger.subjectRecord(intent);
+    if (!matches(intent.subject, intent.occurrence.source)) {
+      terms.subjectRecord = verifiedSubject ?? this.ledger.subjectRecord(intent);
+    }
     if (intent.procedure.kind !== 'investigate') terms.investigation = [];
     return terms;
   }
@@ -570,7 +580,7 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
       checkRetention(intent, facts, material);
     }
     return {
-      activity, profile: disposition ? this.profileFor(intent) : this.profile(access, receipt),
+      activity, profile: disposition ? this.historicalProfile(activity) : this.profile(access, receipt),
       outputs: this.outputs(access, receipt),
       now: this.policy.now(), results: this.results,
     };
@@ -671,7 +681,11 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     if (history.verdicts.at(-1)?.manifest !== verdict.manifest) {
       history.verdicts.push(structuredClone(expected));
       this.reviews.set(activity.receipt.request, history);
-      if (expected.result === 'verified') activity.state = 'verified';
+      if (expected.result === 'verified') {
+        const { subjectRecord } = review.profile;
+        if (subjectRecord) this.verifiedSubjects.set(activity.receipt.request, structuredClone(subjectRecord));
+        activity.state = 'verified';
+      }
       activity.version++;
       if (this.verificationFault === 'verdict') {
         this.verificationFault = undefined;
