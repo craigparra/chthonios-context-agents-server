@@ -295,7 +295,8 @@ export class ExecutionFixture implements ContextService {
       request, controller: new AbortController(),
       snapshot: { invalidated: false, actions: [], start: { ...start, startedAt }, status: 'running' },
     };
-    if (!this.policy.reserve(request.context, start.chain, request.attempt, start.reserved)) return denied;
+    if (!this.policy.reserve(request.context, start.chain, request.attempt, start.reserved,
+      'attempt', request.commission)) return denied;
     this.counts.set(work(request), used + 1);
     this.openAttempts.set(work(request), key(request));
     this.entries.set(key(request), entry);

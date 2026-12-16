@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Commission, Evidence, Permit, Policy, ProgrammeGrant, Query } from '../src/authority.ts';
+import { validAllocations, type Allocation, type FundingLedger } from '../src/retrieval/funding.ts';
 import type { Appointment, Limits, Revision, TerminalOutcome } from '../src/identity.ts';
 
 type Scope = Pick<Query, 'actor' | 'context' | 'target'>;
@@ -18,7 +19,9 @@ type Fact = {
   expiresAt?: number;
 };
 
-type HoldKind = 'attempt' | 'formation';
+type HoldKind = 'attempt' | 'formation' | 'earmark';
+type DirectHold = Exclude<HoldKind, 'earmark'>;
+type Earmark = { plan: Allocation; refs: readonly string[]; active: boolean };
 type Account = { spent: number; holds: Map<string, number> };
 type ProgrammeFact = Account & { grant: ProgrammeGrant; issuedAt: number; withdrawn: boolean };
 type CommissionFact = Account & {
@@ -97,7 +100,9 @@ function validWork(work: ProgrammeGrant | Commission) {
     typeof work.delegation === 'boolean';
 }
 
-export class TestPolicy implements Policy {
+export class TestPolicy implements Policy, FundingLedger {
+  private allocations = new Map<string, readonly Allocation[]>();
+  private earmarks = new Map<string, Earmark[]>();
   onChange?: (context: string) => void;
   private revision: (context: string, id: string) => Revision | undefined;
   private outcomes = new Map<string, Set<string>>();
@@ -197,7 +202,10 @@ export class TestPolicy implements Policy {
     const fact = this.account(context, ref);
     if (!fact) return undefined;
     const ceiling = ('commission' in fact ? fact.commission : fact.grant).budget;
-    const held = [...fact.holds.values()].reduce((a, b) => a + b, 0);
+    // A newly issued child's ceiling is committed in full, even before
+    // conversion creates its commission-level attempt hold.
+    const pending = this.earmarks.get(JSON.stringify([context, ref]))?.find(e => e.active && !e.refs.includes(ref));
+    const held = [...fact.holds.values()].reduce((a, b) => a + b, pending?.plan.ceiling ?? 0);
     return { ceiling, held, spent: fact.spent, available: ceiling - fact.spent - held };
   }
 
@@ -209,17 +217,134 @@ export class TestPolicy implements Policy {
     return ids.size;
   }
 
-  reserve(context: string, chain: readonly string[], id: string, amount: number, kind: HoldKind = 'attempt') {
+  // The issuing authority can offer an unissued commission in the same
+  // transaction. It never enters the registry if funding fails.
+  withCommission(context: string, proposed: Commission): FundingLedger {
+    const child = structuredClone(proposed);
+    return { earmark: plans => plans[0]?.context === context && this.commitFunding(plans, child) };
+  }
+
+  earmark(plans: readonly Allocation[]) {
+    return this.commitFunding(plans);
+  }
+
+  private commitFunding(plans: readonly Allocation[], child?: Commission) {
+    if (!validAllocations(plans)) return false;
+    plans = structuredClone(plans);
+    const { context } = plans[0]!;
+    const keys = plans.map(p => JSON.stringify([context, p.requestKey]));
+    const replay = keys.some(key => this.allocations.has(key));
+    if (replay && !keys.every(key => isDeepStrictEqual(this.allocations.get(key), plans))) return false;
+    if (child) {
+      const proposed = plans.filter(p => p.beneficiary === child.ref);
+      if (child.delegation || proposed.length !== 1 || proposed[0]?.purpose !== 'research' ||
+          proposed[0].ceiling !== child.budget) return false;
+      if (replay) {
+        if (!isDeepStrictEqual(this.commission(context, child.ref), child)) return false;
+      } else if (this.account(context, child.ref) || this.facts.has(JSON.stringify([context, child.ref]))) return false;
+    }
+
+    const staged = new Map<Account, { available: number; holds: Map<string, number> }>();
+    const additions: Earmark[] = [];
+    for (const plan of plans) {
+      const { beneficiary, chain, requestKey, ceiling, expiry } = plan;
+      const pending = !replay && child?.ref === beneficiary ? child : undefined;
+      const work = pending ?? this.commission(context, beneficiary);
+      if (!work || expiry <= this.now() || expiry > work.term ||
+          !isDeepStrictEqual(this.resolveChain(context, work.programme, beneficiary, pending), [beneficiary, ...chain])) {
+        return false;
+      }
+      if (replay) continue;
+
+      // A new child has an exact, dedicated ceiling. It has no account
+      // until commit, so its own hold will be added at claim.
+      const refs = pending ? chain : [beneficiary, ...chain];
+      for (const ref of refs) {
+        const account = this.account(context, ref)!;
+        let state = staged.get(account);
+        if (!state) {
+          const balance = this.balance(context, ref)!;
+          if (!Number.isSafeInteger(balance.ceiling)) return false;
+          state = { available: balance.available, holds: new Map(account.holds) };
+          staged.set(account, state);
+        }
+        const key = JSON.stringify(['earmark', requestKey]);
+        if (state.holds.has(key) || state.available < ceiling) return false;
+        state.available -= ceiling;
+        state.holds.set(key, ceiling);
+      }
+      additions.push({ plan, refs, active: true });
+    }
+    if (replay) return true;
+    for (const [account, state] of staged) account.holds = state.holds;
+    for (const key of keys) this.allocations.set(key, plans);
+    for (const item of additions) {
+      const key = JSON.stringify([context, item.plan.beneficiary]);
+      const list = this.earmarks.get(key) ?? [];
+      list.push(item);
+      this.earmarks.set(key, list);
+    }
+    if (child) this.seedCommission(context, child);
+    else this.advance(context);
+    return true;
+  }
+
+  releaseEarmarks(context: string, ref: string, decision: string) {
+    const fact = this.facts.get(JSON.stringify([context, decision]));
+    const work = this.commission(context, ref);
+    if (!work || !this.effective(fact) || fact.grant.action !== 'outcome' ||
+        fact.evidence.authority !== 'programme-outcome' || fact.grant.actor !== work.programme ||
+        fact.grant.target !== work.recipient) return false;
+    const { outcome } = fact.grant;
+    if (outcome.actor !== work.programme || outcome.target !== work.recipient || outcome.commission !== ref ||
+        outcome.programme !== work.programme || outcome.mandate !== work.mandate ||
+        !['cancelled', 'completed', 'failed'].includes(outcome.status)) return false;
+    const active = this.earmarks.get(JSON.stringify([context, ref]))?.filter(e => e.active);
+    if (!active || this.account(context, ref)?.withdrawn ||
+        active.some(e => e.refs.some(id => this.account(context, id)?.withdrawn) ||
+          !this.holds(context, e.refs, e.plan.requestKey, e.plan.ceiling, 'earmark'))) return false;
+    for (const item of active) this.consume(item);
+    if (active.length) this.advance(context);
+    return true;
+  }
+
+  private consume(item: Earmark) {
+    const { context, requestKey } = item.plan;
+    for (const ref of item.refs) this.account(context, ref)!.holds.delete(JSON.stringify(['earmark', requestKey]));
+    item.active = false;
+  }
+
+  // No earmark means ordinary admission. An expired or mismatched promise
+  // cannot be substituted with free funds or another commission's credit.
+  private credit(context: string, ref: string, amount: number) {
+    const list = this.earmarks.get(JSON.stringify([context, ref]));
+    if (!list) return undefined;
+    return list.find(e => e.active && e.plan.ceiling === amount && this.now() < e.plan.expiry &&
+      this.holds(context, e.refs, e.plan.requestKey, amount, 'earmark')) ?? false;
+  }
+
+  reserve(context: string, chain: readonly string[], id: string, amount: number, kind: DirectHold = 'attempt',
+    beneficiary?: string) {
     const key = JSON.stringify([kind, id]);
-    if (!Number.isSafeInteger(amount) || amount < 0 || !chain.length || new Set(chain).size !== chain.length) return false;
+    if ((kind !== 'attempt' && kind !== 'formation') || !Number.isSafeInteger(amount) || amount < 0 ||
+        !chain.length || new Set(chain).size !== chain.length) return false;
+    const credit = kind === 'attempt' ? this.credit(context, chain[0]!, amount) : undefined;
+    if (credit === false) return false;
+    if (beneficiary !== undefined || credit) {
+      const work = beneficiary && this.commission(context, beneficiary);
+      if (!work || kind !== 'attempt' ||
+          !isDeepStrictEqual(chain, this.fundingChain(context, work.programme, beneficiary, amount))) return false;
+    }
     const accounts: Account[] = [];
     for (const ref of chain) {
       const fact = this.account(context, ref);
       const balance = this.balance(context, ref);
-      if (!fact || !balance || !Number.isSafeInteger(balance.ceiling) || balance.available < amount ||
+      if (!fact || !balance || !Number.isSafeInteger(balance.ceiling) ||
+          (!credit && balance.available < amount) ||
           fact.holds.has(key)) return false;
       accounts.push(fact);
     }
+    if (credit) this.consume(credit);
     for (const account of accounts) account.holds.set(key, amount);
     return true;
   }
@@ -236,9 +361,9 @@ export class TestPolicy implements Policy {
       chain.every(ref => !this.account(context, ref)?.withdrawn);
   }
 
-  settle(context: string, chain: readonly string[], id: string, held: number, charged: number, kind: HoldKind = 'attempt') {
+  settle(context: string, chain: readonly string[], id: string, held: number, charged: number, kind: DirectHold = 'attempt') {
     const key = JSON.stringify([kind, id]);
-    if (!Number.isSafeInteger(charged) || charged < 0 || charged > held ||
+    if ((kind !== 'attempt' && kind !== 'formation') || !Number.isSafeInteger(charged) || charged < 0 || charged > held ||
         new Set(chain).size !== chain.length || !this.holds(context, chain, id, held, kind)) {
       throw Error('Invalid settlement');
     }
@@ -300,7 +425,6 @@ export class TestPolicy implements Policy {
     ) return undefined;
 
     const needed = additional ?? commission.budget;
-    if (!Number.isSafeInteger(needed) || needed < 0 || needed > this.balance(context, ref)!.available) return undefined;
     const chain = this.fundingChain(context, commission.programme, ref, needed);
     return chain && { commission: structuredClone(commission), chain };
   }
@@ -308,15 +432,30 @@ export class TestPolicy implements Policy {
   // Resolve the whole chain from the selected account, including office allocations
   // that are themselves programme grants. A caller cannot nominate the ancestors.
   fundingChain(context: string, programme: string, ref: string, needed = 0) {
+    if (!Number.isSafeInteger(needed) || needed < 0) return undefined;
+    const chain = this.resolveChain(context, programme, ref);
+    // Ongoing authority checks ask for no additional funds. A new reservation
+    // always checks the exact amount, even when its declared cost is zero.
+    const credit = needed ? this.credit(context, ref, needed) : undefined;
+    if (!chain || credit === false ||
+        (!credit && chain.some(id => this.balance(context, id)!.available < needed))) return undefined;
+    return chain;
+  }
+
+  private resolveChain(context: string, programme: string, ref: string, proposed?: Commission) {
     const seen = new Set<string>();
-    let child: ProgrammeGrant | Commission | undefined;
+    let child: ProgrammeGrant | Commission | undefined = proposed;
     let next: string | undefined = ref;
+    if (proposed) {
+      if (!validWork(proposed) || this.time >= proposed.term) return undefined;
+      seen.add(ref);
+      next = proposed.grant;
+    }
     while (next) {
       if (seen.has(next)) return undefined;
       seen.add(next);
       const fact = this.account(context, next);
-      if (!fact || fact.withdrawn || this.time < fact.issuedAt ||
-          needed > this.balance(context, next)!.available) return undefined;
+      if (!fact || fact.withdrawn || this.time < fact.issuedAt) return undefined;
       const work = 'commission' in fact ? fact.commission : fact.grant;
       if (!validWork(work) || work.programme !== programme || this.time >= work.term) return undefined;
       if (child && (
