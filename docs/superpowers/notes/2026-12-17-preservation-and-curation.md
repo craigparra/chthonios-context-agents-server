@@ -89,6 +89,23 @@ The designated custodian verifies that each applicable preservation obligation w
 
 The Curator judges ambiguous or significant cases within its mandate. It can initiate targeted reviews, identify obsolete knowledge, recommend consolidation and propose policy amendments. The governing authority resolves conflicts beyond the Curator’s delegated authority.
 
-## Open question — when may retained evidence be deleted?
+## Policy-governed disposition
 
-The [memory policy](../../commitments-and-custody.md#what-memory-policy-governs) separates retention, verification and disposition. Suppose two determinations rely on the same retained revision for different periods. What happens when the first period ends, and what authorises deletion when the last one ends?
+**Agreed.** [Memory policy](../../commitments-and-custody.md#what-memory-policy-governs) governs retention and destruction independently. Expiry of the last retention obligation makes evidence eligible for disposition. Destruction requires its own authority.
+
+Suppose two determinations share a retained copy of Ledger revision 7. One requires preservation for three years and the other for seven. The three-year obligation can end while the custodian continues to protect the shared copy. At seven years, check all applicable requirements again before acting.
+
+| Condition | Disposition |
+| --- | --- |
+| Outstanding preservation obligation | Retain the evidence. |
+| All preservation obligations expired | Evaluate the permitted dispositions. |
+| Continuing historical significance | Refer to the Curator for assessment. Policy may provide for a permanent institutional archive. |
+| Mandatory destruction requirement | Execute under the applicable authority. |
+| Conflicting requirements | Escalate to the governing authority for resolution. |
+| Authorised destruction completed | Keep only the evidence of disposition that policy permits. |
+
+Where permitted, a reviewer can establish that evidence existed, why it was preserved and under whose authority it was destroyed. A gap in a citation alone cannot establish that destruction occurred.
+
+## Open question — how far does destruction extend?
+
+The [Ledger rehearsal](../../class-memory.md) includes a report derived from mapping revision 7 and a lesson supported by more than one source. If a destruction requirement applies to revision 7, how should the platform treat extracts, reports and lessons that depend on it?
