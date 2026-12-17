@@ -1,6 +1,6 @@
 # Phase 3.3e — Preservation and curation
 
-17 December 2026 · Approved design · [Working decisions](../notes/2026-12-17-preservation-and-curation.md) · [Roadmap](../../architecture.md#memory-and-continuity) · [Custody](../../commitments-and-custody.md) · [Ledger rehearsal](../../class-memory.md)
+17 December 2026 · Approved design · [Implementation plan](../plans/2026-12-17-preservation-and-curation.md) · [Working decisions](../notes/2026-12-17-preservation-and-curation.md) · [Roadmap](../../architecture.md#memory-and-continuity) · [Custody](../../commitments-and-custody.md) · [Ledger rehearsal](../../class-memory.md)
 
 An Orders analyst determines that an export reads a Ledger field. The analyst relies on mapping revision 7. Months later the analyst has retired, revision 8 is current and the Secretariat needs to check the original finding. An authorised reviewer must be able to follow the original citation, verify exactly what was available for that purpose, or identify a gap. The reviewer must also be able to tell who undertook to keep the evidence available and what happened if that undertaking failed.
 
