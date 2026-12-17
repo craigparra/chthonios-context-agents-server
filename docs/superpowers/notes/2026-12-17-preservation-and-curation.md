@@ -53,6 +53,19 @@ For example, a dependency review might require the supporting Statements, cited 
 
 If a traversal or spending limit prevents completion, record the shortfall and the outstanding requirement. Exhausting the allowance cannot establish completeness.
 
-## Open question — which point in time does the manifest describe?
+## Distinct temporal perspectives
 
-The [ResourceScope contract](../../../../chthonios/docs/iac/resource-scope-contract.md) requires the service to recheck the observed scopes and current access on each page. A fresh traversal can find evidence that arrived after the decision. How should a reviewer distinguish the evidence used then from material discovered during preservation?
+**Agreed.** A reviewer must be able to distinguish four perspectives on a determination. Each can have its own versioned manifest. Record whose work it describes, the time it concerns and when it was recorded. Manifests can share retained evidence within an authorised access boundary.
+
+| Perspective | What a reviewer can establish |
+| --- | --- |
+| Evidence considered | What the analyst actually examined in reaching the determination. |
+| Knowledge available | What the analyst could have discovered under its authority at the time. |
+| Subsequent knowledge | What later investigations established and when. |
+| Current assessment | Whether the determination remains defensible in light of what is known at the time of reassessment. |
+
+Suppose an analyst makes a determination on Monday, another analyst discovers a material counterexample on Tuesday and the custodian completes preservation on Wednesday. Record Tuesday’s discovery as subsequent knowledge. The counterexample may also have been available on Monday. Establish that separately before including it in Monday’s available knowledge. Neither its availability nor its discovery on Tuesday establishes that the original analyst considered it.
+
+## Open question — how much evidence of past availability should we retain?
+
+The [ResourceScope contract](../../../../chthonios/docs/iac/resource-scope-contract.md) rechecks current access on every page. Permissions can change without advancing the collection revision. Observation handles expire, and only a terminal page with the required coverage authority can establish complete or incomplete coverage. What must survive so a reviewer can establish what Monday’s analyst could have discovered?
