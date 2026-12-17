@@ -176,3 +176,22 @@ test('authority for assessment and acceptance belongs to the named parties', asy
   service.allowPin({ ...grant, actor: undertaking.custodian }, undertaking.authority, 'accept', false);
   assert.deepEqual(determine(store, grant, op), { kind: 'pending' });
 });
+
+test('retry needs current determination authority but no longer needs the source or original basis', async () => {
+  const { store, service, grant, op, source, request } = await ordersCase();
+  const committed = determine(store, grant, op);
+  assert.equal(committed.kind, 'committed');
+  const before = store.inventory();
+  service.missing.add(pinKey(source));
+  store.setBasis(op.target, { ...op.basis, stamps: op.basis.stamps.map(s => ({ ...s, collection: 15 })) });
+  assert.deepEqual(determine(store, grant, op), committed);
+  service.allowPin(grant, op.payload.mandate, 'determine', false);
+  assert.deepEqual(determine(store, grant, op), { kind: 'denied' });
+  service.allowPin(grant, op.payload.mandate, 'determine', true);
+  service.policy.setWithdrawn(request.commission, true);
+  assert.deepEqual(determine(store, grant, op), { kind: 'denied' });
+  assert.deepEqual(determine(store, grant, { ...op, payload: { ...op.payload, examined: [] } }), { kind: 'denied' });
+  assert.equal(service.custody().attachments.length, 1);
+  assert.equal(store.effects(), 1);
+  assert.deepEqual(store.inventory(), before);
+});

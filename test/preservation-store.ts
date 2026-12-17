@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { Custody, Retained } from '../src/preservation/commitment.ts';
+import type { Custody, Formation, Retained } from '../src/preservation/commitment.ts';
 import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import {
@@ -10,6 +10,10 @@ function grantKey({ context, programme, actor, recipient, purpose }: Access, own
   return JSON.stringify([context, programme, actor, recipient, purpose, owner, pinKey(pin)]);
 }
 
+type CustodyService = Custody & {
+  authorised(access: Access, formation: Formation): boolean;
+};
+
 export class PreservationStore implements Store {
   readonly #clock: () => number;
   #grants = new Set<string>();
@@ -19,7 +23,7 @@ export class PreservationStore implements Store {
   #facts: { [K in keyof Facts]: Map<string, Facts[K]> } = {
     records: new Map(), reservations: new Map(), work: new Map(), index: new Map(), inventory: new Map(),
   };
-  readonly #custody?: Custody;
+  readonly #custody?: CustodyService;
   #reserved = new Map<string, number>();
   #copies = new Map<string, string[]>();
   #version = 0;
@@ -27,7 +31,7 @@ export class PreservationStore implements Store {
   #beforePublish?: () => void;
   #fail = false;
 
-  constructor(clock: () => number = () => 0, custody?: Custody) {
+  constructor(clock: () => number = () => 0, custody?: CustodyService) {
     this.#custody = custody;
     this.#clock = clock;
   }
@@ -112,9 +116,16 @@ export class PreservationStore implements Store {
         },
         now: this.#clock,
         protectedVersion: () => this.#version,
-        authorised: (access, owner, target, effect) =>
-          this.#grants.has(grantKey(access, owner, target)) &&
-          (!effect || this.#effectGrants.has(grantKey(access, owner, effect))),
+        authorised: (access, owner, target, effect) => {
+          if (!this.#grants.has(grantKey(access, owner, target))) return false;
+          if (!effect) return true;
+          if (!this.#effectGrants.has(grantKey(access, owner, effect))) return false;
+          // Recovery checks the committed effect, even on conflicting reuse
+          // through a different operation. It never reconstructs the evidence.
+          const saved = this.#facts.records.get(pinKey(effect));
+          if (saved?.tag === 'decision') return custody?.authorised(access, structuredClone(saved.formation)) === true;
+          return true;
+        },
         prior: key => structuredClone(this.#operations.get(key)),
         snapshot: target => structuredClone(this.#bases.get(pinKey(target))),
         read: (section, pin) => structuredClone(this.#facts[section].get(pinKey(pin))),

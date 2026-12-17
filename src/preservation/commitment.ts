@@ -24,7 +24,8 @@ export type Terms = Readonly<{
   assessment: Evidence['assessment']; assessor: Omit<Evidence['assessor'], 'granted'>;
 }>;
 
-type Formation = Readonly<{
+export type Formation = Readonly<{
+  commission: string; generation: number;
   appointment: string; actor: string; graph: Pin; mandate: Pin; entry: Pin; source: Pin;
 }>;
 

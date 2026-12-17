@@ -6,7 +6,7 @@ import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import { inspect, retrieve } from '../src/memory/read.ts';
 import { submitMemory } from '../src/memory/submission.ts';
 import { verify } from '../src/memory/verification.ts';
-import type { Custody, Determination, Retained, Terms } from '../src/preservation/commitment.ts';
+import type { Custody, Determination, Formation, Retained, Terms } from '../src/preservation/commitment.ts';
 import { select, type Frame } from '../src/preservation/manifest.ts';
 import type { Operation } from '../src/preservation/operations.ts';
 import { started } from './execution-fixture.ts';
@@ -36,6 +36,7 @@ export class PreservationService extends MemoryService {
   capacity = 10;
   guarantee = false;
   readonly store = new PreservationStore(() => this.policy.now(), {
+    authorised: (access, formation) => this.#analyst(access, formation),
     resolve: (access, target) => this.#resolve(access, target),
     material: (access, source, boundary) => this.#material(access, source, boundary),
   });
@@ -58,6 +59,16 @@ export class PreservationService extends MemoryService {
     return structuredClone(this.#terms.get(pinKey(target))!);
   }
 
+  #analyst(access: Access, formation: Formation): boolean {
+    const { actor, appointment, graph, mandate, commission, generation } = formation;
+    const current = this.identity.agents.get(appointment);
+    if (access.actor !== actor || current?.state !== 'active' || current.principal !== actor ||
+        current.graph !== graph.name || current.commission !== commission || current.generation !== generation ||
+        !this.permitted(access, mandate, 'determine')) return false;
+    const work = this.policy.currentCommission(access.context, commission, current, 0)?.commission;
+    return work?.mandate === mandate.name && work.recipient === appointment && work.programme === access.programme;
+  }
+
   #resolve(access: Access, target: Pin): ReturnType<Custody['resolve']> {
     const facts = this.custodyTerms(target);
     if (!facts || !this.#observation ||
@@ -67,16 +78,15 @@ export class PreservationService extends MemoryService {
     const { owner: appointment, graph, principal: actor, mandate } = intent.scope;
     const { subject: source } = intent;
     const current = this.identity.agents.get(appointment);
-    const commission = current?.commission && this.policy.currentCommission(access.context, current.commission, current, 0)?.commission;
     const entry = inspect(this, access, receipt)?.completed;
-    if (!entry || current?.state !== 'active' || current.principal !== actor || current.graph !== graph.name ||
-        !commission || commission.mandate !== mandate.name || commission.recipient !== appointment ||
-        commission.term <= this.policy.now() || commission.programme !== access.programme ||
+    if (!entry || !current?.commission ||
         !retrieve(this, access, entry)?.sources.some(item => pinKey(item.pin) === pinKey(source))) return;
+    const formation = { entry, actor, appointment, graph, source, mandate,
+      commission: current.commission, generation: current.generation };
     return {
-      ...facts, formation: { entry, actor, appointment, graph, source, mandate },
+      ...facts, formation,
       capacity: this.capacity, reserved: this.store.reserved(facts.undertaking.pin),
-      analystGranted: this.permitted(access, mandate, 'determine'),
+      analystGranted: this.#analyst(access, formation),
       assessorGranted: this.permitted({ ...access, actor: facts.assessor.issuer }, facts.assessor.authority, 'assess'),
       custodianGranted: this.permitted({ ...access, actor: facts.undertaking.custodian }, facts.undertaking.authority, 'accept'),
     };
