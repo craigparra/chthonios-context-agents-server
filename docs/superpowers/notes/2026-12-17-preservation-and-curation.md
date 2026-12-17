@@ -120,3 +120,9 @@ Where permitted, a reviewer can establish that evidence existed, why it was pres
 | Historical determination | Preserve permitted history and record the evidence gap where authorised. |
 
 In the [Ledger rehearsal](../../class-memory.md#follow-the-records), the report repeats mapping revision 7. If that revision must be destroyed, assess the report for disclosure. Repeating the mapping adds no independent support for the class lesson. The second analyst’s separate mapping remains a candidate source. A reviewer must still assess whether it supports the lesson’s full scope and whether policy permits retaining the lesson.
+
+## Synchronous assurance with asynchronous fulfilment
+
+**Agreed.** Before a consequential determination commits, establish coverage for every required item. If existing retention cannot guarantee availability, secure and verify the necessary authorised copy or extract first. At commitment, record the determination, obligation, evidence and accepted custody together.
+
+The custodian can then archive, consolidate and periodically check integrity, availability and continuing sufficiency. Engage the Curator for judgements about sufficiency and exceptions. A missed notification must leave the obligation discoverable through reconciliation. Failures require remediation or escalation. Retention and destruction remain subject to their own disposition decisions.
