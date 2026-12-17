@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
-import type { Pin } from '../src/memory/policy.ts';
+import { pinKey, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import type { Frame, Member } from '../src/preservation/manifest.ts';
+import type { Evidence, Requirement } from '../src/preservation/protection.ts';
+import { preserved } from './memory-fixture.ts';
 
 export const ledgerText = 'Ledger reads order number → orderNumber.';
 
@@ -51,5 +53,38 @@ export function monday(mapping = ordersPin('Mapping', 'ledger', '7')): Frame {
       { ...page(members.slice(0, 3)), next: 'more' },
       { ...page(members.slice(3)), cursor: 'more', coverageGrant: true, status: 'complete' },
     ],
+  };
+}
+
+export function preservationRequirement(manifest: Requirement['manifest']): Requirement {
+  return {
+    pin: ordersPin('Requirement', 'ledger'), manifest, purpose: manifest.purpose,
+    boundary: 'Orders Secretariat', period: { from: 12, until: 12 + 7 * 365 },
+    policy: manifest.policy, criteria: manifest.criterion, custodian: 'Orders custodian',
+  };
+}
+
+function retainedSnapshot(boundary: string, source: Pin, text: string) {
+  const key = createHash('sha256').update(JSON.stringify([boundary, pinKey(source)])).digest('hex');
+  const location = ordersPin('Copy', key);
+  const { provenance } = preserved(source, text);
+  return { location, text, provenance: { ...provenance, pin: ordersPin('Preservation', key), location } };
+}
+
+export function preservationEvidence(requirement: Requirement, pin: Pin, text: string,
+    candidate = retainedSnapshot(requirement.boundary, pin, text)): Evidence {
+  const issuer = 'Curator';
+  const authority = ordersPin('Mandate', 'curation');
+  const { boundary, period } = requirement;
+  return {
+    member: { pin, digest: createHash('sha256').update(text).digest('hex') },
+    source: { pin, text, granted: true }, retention: { pin, boundary, revisions: 100 },
+    copy: structuredClone(candidate), provenance: structuredClone(candidate.provenance),
+    destination: { pin: candidate.location, boundary, period, granted: true },
+    assessor: { issuer, authority: structuredClone(authority), granted: true },
+    assessment: {
+      pin: ordersPin('Assessment', 'sufficiency'), issuer, authority, at: period.from,
+      requirement: structuredClone(requirement), sufficient: true, reasons: ['Meets the stated criterion.'],
+    },
   };
 }
