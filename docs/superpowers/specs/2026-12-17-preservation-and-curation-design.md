@@ -1,6 +1,6 @@
 # Phase 3.3e — Preservation and curation
 
-17 December 2026 · Draft for approval · [Working decisions](../notes/2026-12-17-preservation-and-curation.md) · [Roadmap](../../architecture.md#memory-and-continuity) · [Custody](../../commitments-and-custody.md) · [Ledger rehearsal](../../class-memory.md)
+17 December 2026 · Approved design · [Working decisions](../notes/2026-12-17-preservation-and-curation.md) · [Roadmap](../../architecture.md#memory-and-continuity) · [Custody](../../commitments-and-custody.md) · [Ledger rehearsal](../../class-memory.md)
 
 An Orders analyst determines that an export reads a Ledger field. The analyst relies on mapping revision 7. Months later the analyst has retired, revision 8 is current and the Secretariat needs to check the original finding. An authorised reviewer must be able to follow the original citation, verify exactly what was available for that purpose, or identify a gap. The reviewer must also be able to tell who undertook to keep the evidence available and what happened if that undertaking failed.
 
@@ -14,7 +14,7 @@ An Orders analyst determines that an export reads a Ledger field. The analyst re
 
 ## Scope of the rehearsal
 
-The [working decisions](../notes/2026-12-17-preservation-and-curation.md) describe the agreed policy. The following implementation choices are proposals for this phase.
+The [working decisions](../notes/2026-12-17-preservation-and-curation.md) describe the agreed policy. The following implementation choices apply to the offline rehearsal.
 
 Exercise one complete preservation lifecycle offline in the agent server. Use one controlled service with a replaceable client, clock, competing mutations and grants. Start with the existing [deliberate recollection and exact citation](../../../test/memory-read.test.ts#L300). Add an Orders determination about that recollection as the conditional write under test. Use real preservation logic to produce the copy, provenance, coverage and outstanding duties that the service supplies to the [memory reader](../../../src/memory/read.ts). Run [discovery](../../../src/retrieval/discovery.ts#L109) against a service index that excludes archived material before it constructs a page. Compare candidate counts and continuations with and without a hidden archive. Keep the original formation verdict distinct from each subsequent preservation assessment.
 
