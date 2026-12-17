@@ -59,7 +59,7 @@ function index(order: Order, pages: readonly ImpactPage[], revision: string) {
 function trace(rows: Map<string, Row>, source: Pin) {
   const visiting = new Set<string>();
   const affected = new Map<string, boolean>();
-  const contributions: Contribution[] = [];
+  const remaining: Contribution[] = [];
   const unresolved = new Map<string, Pin>();
   const root = pinKey(source);
   function visit(pin: Pin): boolean {
@@ -80,10 +80,16 @@ function trace(rows: Map<string, Row>, source: Pin) {
       for (const origin of c.assertion.origins) {
         for (const input of [...origin.sources, ...(origin.via ?? [])]) if (visit(input)) included = true;
       }
-      contributions.push(c);
+      // The order removes the whole observation, including any independent origins it carries.
+      if (!included) remaining.push(c);
     } else if (row.tag !== 'source') {
       if (!row.inputs.length) unresolved.set(key, pin);
-      for (const input of row.inputs) if (visit(input)) included = true;
+      for (const input of row.inputs) {
+        if ((row.tag === 'claim' || row.tag === 'lesson') && rows.get(pinKey(input))?.tag !== 'contribution') {
+          unresolved.set(key, pin);
+        }
+        if (visit(input)) included = true;
+      }
     }
     visiting.delete(key);
     affected.set(key, included);
@@ -91,9 +97,6 @@ function trace(rows: Map<string, Row>, source: Pin) {
   }
   const items = [...rows.values()].filter(row => visit(row.pin));
   if (unresolved.size) return { unresolved: [...unresolved.values()] };
-  const remaining = contributions.map(c => ({ ...c, assertion: { ...c.assertion,
-    origins: c.assertion.origins.filter(o => !o.sources.some(visit) && !o.via?.some(visit)),
-  } }));
   return { items, remaining };
 }
 
@@ -119,7 +122,7 @@ function decide(row: Row, order: Order, remaining: readonly Contribution[], revi
       const support = review('support');
       const inputs = new Set(row.inputs.map(pinKey));
       const linked = remaining.filter(c => inputs.has(pinKey(c.pin)));
-      if (linked.length !== inputs.size || (support === 'retain' && !origins(linked).independent.length)) return;
+      if (support === 'retain' && !origins(linked).independent.length) return;
       if (row.tag === 'claim') return support === 'unsupported' || support === 'retain' ? support : undefined;
       const disclosure = review('disclosure');
       if ((disclosure === 'remove' || disclosure === 'retain') && (support === 'remove' || support === 'retain')) {

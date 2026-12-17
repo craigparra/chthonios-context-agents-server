@@ -59,6 +59,28 @@ test('one source supports only a narrower lesson', async () => {
   assert.equal(assess(reviews.map(r => pinKey(r.item) === pinKey(soleClaim) ? { ...r, action: 'retain' } : r)).ready, false);
 });
 
+test('a second origin on an observation scheduled for removal cannot support retention', async () => {
+  const { source } = await ordersCase();
+  const { order, pages: [initial, derived], reviews, authorised, narrowerLesson } = dependencies(source);
+  const [first, , second] = derived.rows.filter(row => row.tag === 'contribution');
+  assert.ok(first && second);
+  const { assertion } = first.contribution;
+  const origins = [...assertion.origins, ...second.contribution.assertion.origins];
+  const rows = derived.rows.filter(row => row !== second).map(row => {
+    if (row === first) return { ...first, contribution: { ...first.contribution, assertion: { ...assertion, origins } } };
+    if (row.tag === 'lesson' || row.tag === 'claim') {
+      return { ...row, inputs: row.inputs.filter(pin => pinKey(pin) !== pinKey(second.pin)) };
+    }
+    return row;
+  });
+  const impact = assessImpact(order, [initial, { ...derived, rows }], reviews, authorised);
+  assert.equal(impact.ready, false);
+  assert.deepEqual(impact.independent, []);
+  assert.equal(impact.actions.find(a => pinKey(a.item) === pinKey(first.pin))?.action, 'remove');
+  assert.ok(impact.unresolved.some(pin => pin.kind === 'Claim'));
+  assert.ok(impact.unresolved.some(pin => pinKey(pin) === pinKey(narrowerLesson)));
+});
+
 test('only a complete, compatible, bounded dependency index can establish scope', async () => {
   const { source } = await ordersCase();
   const { order, pages, reviews, authorised } = dependencies(source);
