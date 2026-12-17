@@ -423,15 +423,19 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
     }
   }
 
+  protected retainedCandidates(_access: Access, source: Pin): readonly { copy: Copy; provenance?: Copy['provenance'] }[] {
+    const copy = this.copies.get(pinKey(source));
+    return copy ? [{ copy, provenance: this.provenance.get(pinKey(copy.provenance.pin)) }] : [];
+  }
+
   private projection(access: Access, request: string) {
     const activity = this.activities.get(request);
     if (!activity || !this.grants.has(permission(access, request, 'progress'))) return;
     const { intent: { subject }, outputRevisions } = activity;
     const outputs = (this.written.get(request) ?? []).filter(o =>
       o.pin.revision === (outputRevisions?.[o.ordinal] ?? '1'));
-    const content = subject.namespace && this.submissionMaterial({ ...subject, namespace: subject.namespace });
+    const content = subject.namespace && this.exactMaterial({ ...subject, namespace: subject.namespace });
     const material = content ? { pin: { ...content.ref, identity: content.identity }, text: content.text } : undefined;
-    const copy = this.copies.get(pinKey(subject));
     const determinations: Determination[] = [];
     for (const scope of this.ledger.assessed(request)) {
       try {
@@ -441,12 +445,20 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
       }
     }
     try {
-      return projectRead({
+      const project = (copy?: Copy, provenance?: Copy['provenance']) => projectRead({
         activity, outputs, profile: this.historicalProfile(activity), disputed: this.ledger.disputed(activity),
         history: this.reviews.get(request) ?? { manifests: [], verdicts: [] }, determinations,
-        missing: this.missing, material, copy, provenance: copy && this.provenance.get(pinKey(copy.provenance.pin)),
+        missing: this.missing, material, copy, provenance,
         responses: this.responses.get(request) ?? [],
       }, access, (pin, operation = 'read') => this.permitted(access, pin, operation));
+      const original = project();
+      if (original?.view && !original.view.sources.length) {
+        for (const { copy, provenance } of this.retainedCandidates(access, subject)) {
+          const recovered = project(copy, provenance);
+          if (recovered?.view?.sources.length) return recovered;
+        }
+      }
+      return original;
     } catch {
       return;
     }

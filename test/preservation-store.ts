@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { Custody, Retained } from '../src/preservation/commitment.ts';
 import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import {
@@ -17,12 +19,16 @@ export class PreservationStore implements Store {
   #facts: { [K in keyof Facts]: Map<string, Facts[K]> } = {
     records: new Map(), reservations: new Map(), work: new Map(), index: new Map(), inventory: new Map(),
   };
+  readonly #custody?: Custody;
+  #reserved = new Map<string, number>();
+  #copies = new Map<string, string[]>();
   #version = 0;
   #inTransaction = false;
   #beforePublish?: () => void;
   #fail = false;
 
-  constructor(clock: () => number = () => 0) {
+  constructor(clock: () => number = () => 0, custody?: Custody) {
+    this.#custody = custody;
     this.#clock = clock;
   }
 
@@ -71,11 +77,39 @@ export class PreservationStore implements Store {
     });
   }
 
+  reserved(undertaking: Pin): number {
+    return this.#reserved.get(pinKey(undertaking)) ?? 0;
+  }
+
+  retained(source: Pin) {
+    const candidates: { copy: Retained; provenance: Retained['provenance'] }[] = [];
+    for (const location of this.#copies.get(pinKey(source)) ?? []) {
+      const copy = this.#facts.inventory.get(location);
+      if (copy?.tag !== 'retained') continue;
+      const row = this.#facts.records.get(pinKey(copy.provenance.pin));
+      if (row?.tag === 'provenance') candidates.push({ copy, provenance: row.provenance });
+    }
+    return structuredClone(candidates);
+  }
+
   atomic<T>(run: (tx: Transaction) => T): T {
     if (this.#inTransaction) throw Error('Nested preservation transaction');
     this.#inTransaction = true;
     try {
+      // Formation, grants and original material live in the containing
+      // service. Re-read every dependency under the same publication barrier.
+      const checks: (() => boolean)[] = [];
+      function observe<V>(read: () => V): V {
+        const value = structuredClone(read());
+        checks.push(() => isDeepStrictEqual(value, read()));
+        return structuredClone(value);
+      }
+      const custody = this.#custody;
       return run({
+        custody: custody && {
+          resolve: (...args) => observe(() => custody.resolve(...args)),
+          material: (...args) => observe(() => custody.material(...args)),
+        },
         now: this.#clock,
         protectedVersion: () => this.#version,
         authorised: (access, owner, target, effect) =>
@@ -84,7 +118,15 @@ export class PreservationStore implements Store {
         prior: key => structuredClone(this.#operations.get(key)),
         snapshot: target => structuredClone(this.#bases.get(pinKey(target))),
         read: (section, pin) => structuredClone(this.#facts[section].get(pinKey(pin))),
-        publish: (key, saved, change, confirm) => this.#publish(key, saved, change, confirm),
+        publish: (key, saved, change, confirm) => this.#publish(key, saved, change, () => {
+          const rejection = confirm();
+          if (rejection) return rejection;
+          try {
+            if (!checks.every(check => check())) return 'pending';
+          } catch {
+            return 'pending';
+          }
+        }),
       });
     } finally {
       this.#inTransaction = false;
@@ -111,6 +153,20 @@ export class PreservationStore implements Store {
     if (!stage(records, batch.records) || !stage(reservations, batch.reservations) ||
         !stage(work, batch.work) || !stage(index, batch.index) || !stage(inventory, batch.inventory)) {
       return { kind: 'pending' };
+    }
+    for (const { undertaking } of batch.reservations ?? []) {
+      if (!undertaking) continue;
+      const id = pinKey(undertaking);
+      const count = this.reserved(undertaking);
+      writes.push(() => this.#reserved.set(id, count + 1));
+    }
+    for (const row of batch.inventory ?? []) {
+      if (row.tag !== 'retained') continue;
+      const source = pinKey(row.source);
+      const locations = this.#copies.get(source) ?? [];
+      if (locations.length >= 16) return { kind: 'pending' };
+      const next = [...locations, pinKey(row.pin)];
+      writes.push(() => this.#copies.set(source, next));
     }
     const committed = structuredClone(saved);
     const receipt = structuredClone(saved.receipt);

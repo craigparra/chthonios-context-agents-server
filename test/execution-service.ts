@@ -156,6 +156,11 @@ export class ExecutionFixture implements ContextService {
     if (material) return { ...structuredClone(material.content), identity: material.identity };
   }
 
+  protected exactMaterial(ref: ResourceRef & { identity: string }) {
+    const material = this.submissionMaterial(ref);
+    if (material?.identity === ref.identity) return material;
+  }
+
   protected submissionContext(handle: Handle): Snapshot {
     return structuredClone(this.owner(handle).snapshot);
   }

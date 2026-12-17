@@ -4,16 +4,17 @@ import { validText } from '../execution/terms.ts';
 import type { Operation, Receipt, Result } from '../lessons/operations.ts';
 import type { Access, Pin } from '../memory/policy.ts';
 import { sameBasis, type Basis } from '../retrieval/basis.ts';
+import type { CommitmentRecord, Custody, Retained } from './commitment.ts';
 
 export type { Operation, Receipt, Result };
 
 // Extend each collection with its own domain variants. Only inventory holds material.
 export type Facts = {
-  records: Readonly<{ pin: Pin; tag: 'effect' }>;
-  reservations: Readonly<{ pin: Pin; decision: Pin }>;
-  work: Readonly<{ pin: Pin; attachment: Pin }>;
-  index: Readonly<{ pin: Pin; subject: Pin }>;
-  inventory: Readonly<{ pin: Pin; source: Pin; text: string }>;
+  records: Readonly<{ pin: Pin; tag: 'effect' }> | CommitmentRecord;
+  reservations: Readonly<{ pin: Pin; decision: Pin; undertaking?: Pin }>;
+  work: Readonly<{ pin: Pin; attachment: Pin; action?: 'archive'; due?: number; cycle?: number; version?: number }>;
+  index: Readonly<{ pin: Pin; subject: Pin; attachment?: Pin }>;
+  inventory: Readonly<{ pin: Pin; source: Pin; text: string; tag?: undefined }> | Retained;
 };
 
 export type Change = Readonly<{
@@ -25,6 +26,7 @@ export type Committed = Readonly<{ target: Pin; digest: string; receipt: Receipt
 type Rejection = 'pending' | 'stale' | 'denied';
 
 export interface Transaction {
+  readonly custody?: Custody;
   now(): number;
   protectedVersion(): number;
   authorised(access: Access, owner: string, target: Pin, effect?: Pin): boolean;
@@ -90,13 +92,15 @@ function bounded(input: unknown, remaining: number, bytes: number, hash?: Hash) 
 
 // Count all sections together, including metadata and any inventory text.
 export function boundedChange(change: Change): boolean {
+  if (!bounded(change, 65536, 4 * 1024 * 1024)) return false;
   const sections = [change.records, change.reservations, change.work, change.index, change.inventory];
   const rows = sections.reduce((sum, section) => sum + (section?.length ?? 0), 0);
-  return rows <= 256 && bounded(change, 65536, 4 * 1024 * 1024);
+  return rows <= 256;
 }
 
 export function apply<T>(
-  store: Store, access: Access, op: Operation<T>, decide: (tx: Transaction) => Change | Rejection,
+  store: Store, access: Access, op: Operation<T>,
+  decide: (tx: Transaction, caller: Access, operation: Operation<T>) => Change | Rejection,
 ): Result {
   const hash = createHash('sha256');
   if (!bounded(access, 16384, 1024 * 1024) || !bounded(op, 16384, 1024 * 1024, hash)) return { kind: 'denied' };
@@ -126,7 +130,7 @@ export function apply<T>(
     };
     const initial = check();
     if (initial) return { kind: initial };
-    const change = decide(tx);
+    const change = decide(tx, caller, operation);
     const prepared = check(typeof change === 'string' ? undefined : change.effect);
     if (prepared) return { kind: prepared };
     if (typeof change === 'string') return { kind: change };
