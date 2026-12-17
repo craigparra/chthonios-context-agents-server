@@ -8,6 +8,7 @@ import { protect, type Evidence, type Requirement } from './protection.ts';
 
 export type Work = Readonly<{
   pin: Pin; attachment: Pin; action: 'archive' | 'check'; due: number; cycle: number; version: number;
+  adverse?: Readonly<{ pin: Pin; at: number }>;
 }>;
 
 type Judgement = Omit<Evidence['assessment'], 'requirement'>;
@@ -28,9 +29,11 @@ export interface Maintenance {
   linked(attachment: Pin, source: Pin): boolean;
 }
 
-function judgement(requirement: Requirement, duty: Attachment, facts: ReturnType<Maintenance['checkpoint']>, now: number) {
+function judgement(requirement: Requirement, duty: Attachment, facts: ReturnType<Maintenance['checkpoint']>,
+    now: number, adverse: Work['adverse']) {
   const { reassessSince, assessment, assessor } = facts;
   if (!isDeepStrictEqual(facts.requirement, duty.requirement)) return;
+  if (adverse && (assessment.at <= adverse.at || pinKey(assessment.pin) === pinKey(adverse.pin))) return;
   const original = { ...duty.assessment, requirement };
   if (reassessSince === undefined && isDeepStrictEqual(assessment, original)) {
     const { issuer, authority } = duty.assessment;
@@ -96,7 +99,7 @@ function assess(tx: Transaction, access: Access, work: Work, snapshot: Basis): C
   if (operational !== true || !Number.isSafeInteger(interval) || interval <= 0) return;
   const requirement = requirementFor(tx, duty);
   if (!requirement || now < requirement.period.from || now >= requirement.period.until) return;
-  const review = judgement(requirement, duty, facts, now);
+  const review = judgement(requirement, duty, facts, now, work.adverse);
   const verified = !!review && covered(tx, access, duty, requirement, review);
   const check: Check = {
     tag: 'check', pin: work.pin, work, issuer: access.actor, authority: duty.authority, at: now,
@@ -110,9 +113,13 @@ function assess(tx: Transaction, access: Access, work: Work, snapshot: Basis): C
   // Verified placement leaves every shared location and reservation intact.
   // A failed archive must retry placement before switching to periodic checks.
   const version = work.version + 1;
+  // Keep the latest adverse judgement with this attachment's work, even
+  // after recovery. Restoring older terms must never reinstate that approval.
+  const adverse = review?.renewal?.sufficient === false ? review.renewal : undefined;
   const next: Work = {
     ...work, pin: { ...work.pin, revision: String(version) }, action: verified ? 'check' : work.action,
     cycle: work.cycle + 1, version, due: verified ? now + interval : now,
+    ...(adverse && { adverse: { pin: adverse.pin, at: adverse.at } }),
   };
   return { effect: check.pin, records: [check], work: next.due < requirement.period.until ? [next] : [] };
 }

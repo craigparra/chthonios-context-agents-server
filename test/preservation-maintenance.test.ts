@@ -207,6 +207,25 @@ test('a later adverse Curator assessment cannot be displaced by the original ass
   assert.equal(maintain(store, custodian, hint).kind, 'committed');
   assert.equal(service.custody().checks[0]?.result, 'failed');
   assert.equal(service.custody().checks[0]?.renewal?.sufficient, false);
+
+  const recheck = (assessment: typeof current.assessment) => {
+    service.setTerms(op.target, { ...current, assessment });
+    assert.equal(sweep(store, custodian, 1).results[0]?.kind, 'committed');
+    return service.custody().checks.at(-1)!;
+  };
+  service.policy.setTime(20);
+  const rollback = recheck(current.assessment);
+  assert.equal(rollback.result, 'failed');
+  assert.equal(rollback.remediation.open, true);
+  const renewed = { ...current.assessment, at: 20, pin: ordersPin('Assessment', 'renewed') };
+  assert.equal(recheck({ ...renewed, at: 19 }).remediation.open, true);
+  assert.equal(recheck({ ...renewed, pin: ordersPin('Assessment', 'adverse') }).remediation.open, true);
+  const recovered = recheck(renewed);
+  assert.equal(recovered.result, 'verified');
+  assert.equal(recovered.remediation.open, false);
+  assert.deepEqual(recovered.basis.assessment, renewed.pin);
+  service.policy.setTime(service.custody().work[0]!.due);
+  assert.equal(recheck(current.assessment).result, 'failed');
 });
 
 test('a grant lost during the scan releases neither continuation nor receipts', async () => {
