@@ -99,7 +99,7 @@ We chose to exercise the service through the supervised worker. The [approved 3.
 
 Retain the source reference, revision, provenance and circumstances. Distinguish what the participant encountered from its interpretation and assessment of significance. Preserve a verified extract or snapshot where the impact warrants it and retention is authorised. A later correction can challenge the interpretation while preserving the evidence used at the time.
 
-Preservation can happen when the recollection is made or later, before pruning. Material evidence previously held by reference may be retained separately and linked from the recollection. Whether an agent performs pruning remains open.
+Preservation can happen when the recollection is made or later, before pruning. Material evidence previously held by reference may be retained separately and linked from the recollection. The [pruning decision](2026-12-17-preservation-and-curation.md#policy-driven-pruning) delegates ambiguous or significant cases to the Curator and leaves routine execution to a deterministic process.
 
 ### Shared preservation
 

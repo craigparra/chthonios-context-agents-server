@@ -81,6 +81,14 @@ The [ResourceScope contract](../../../../chthonios/docs/iac/resource-scope-contr
 
 Shared snapshots and incremental changes are one possible implementation. Preserve material content according to the [purpose of the review](#evidence-sufficient-for-the-purpose). A record of scope membership alone cannot recover the contents of Ledger revision 7.
 
-## Open question — who decides when to prune?
+## Policy-driven pruning
 
-The [memory policy](../../commitments-and-custody.md#what-memory-policy-governs) separates retention, verification and disposition. Once the custodian has verified preservation, who may authorise removal from operational memory, and which cases require the Curator’s judgement?
+**Agreed.** The governing authority sets retention and disposition policy. A deterministic process identifies eligible material and executes authorised removal from operational memory. Routine cases can proceed without a model call.
+
+The designated custodian verifies that each applicable preservation obligation will remain satisfied after removal. An unresolved obligation or inconclusive check blocks pruning of the affected item. Under [shared preservation](2026-12-16-memory-model.md#shared-preservation), retiring the Orders analyst must leave Ledger revision 7 available to other authorised holders who still depend on it.
+
+The Curator judges ambiguous or significant cases within its mandate. It can initiate targeted reviews, identify obsolete knowledge, recommend consolidation and propose policy amendments. The governing authority resolves conflicts beyond the Curator’s delegated authority.
+
+## Open question — when may retained evidence be deleted?
+
+The [memory policy](../../commitments-and-custody.md#what-memory-policy-governs) separates retention, verification and disposition. Suppose two determinations rely on the same retained revision for different periods. What happens when the first period ends, and what authorises deletion when the last one ends?
