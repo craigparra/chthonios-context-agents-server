@@ -285,3 +285,63 @@ for (const quote of [ledgerText, 'order number →']) {
     assert.equal(JSON.stringify(inventory()).includes(quote), false);
   });
 }
+
+test('the exact provenance of each copy and extract needs clearance for removal', async () => {
+  const { service, store, custodian, schedule, inventory } = await shared();
+  service.policy.setTime(expiry);
+  const request = schedule();
+  const run = () => dispose(store, custodian, request);
+  const before = inventory();
+  const extract = before.affectedExtracts[0]!;
+  for (const pin of [service.custody().retained[0]!.provenance.pin, extract.provenance.pin]) {
+    store.beforePublish(() => service.holds.add(pinKey(pin)));
+    assert.equal(run().kind, 'pending');
+    assert.equal(run().kind, 'pending');
+    service.holds.clear();
+    store.beforePublish(() => service.allowPin(custodian, pin, 'remove', false));
+    assert.equal(run().kind, 'pending');
+    assert.equal(run().kind, 'denied');
+    service.allowPin(custodian, pin, 'remove', true);
+    assert.deepEqual(inventory(), before);
+  }
+  assert.equal(run().kind, 'committed');
+});
+
+for (const [when, quote] of [['original', ledgerText], ['renewal', 'order number →']] as const) {
+  test('destruction blocks a quotation retained in the ' + when + ' assessment', async () => {
+    const { service, store, grant, op, source, custodian } = await ordersCase();
+    const terms = service.custodyTerms(op.target);
+    const assessment = { ...terms.assessment, reasons: ['I relied on “' + quote + '”'] };
+    if (when === 'original') service.setTerms(op.target, { ...terms, assessment });
+    assert.equal(determine(store, grant, op).kind, 'committed');
+    if (when === 'renewal') {
+      service.policy.setTime(25);
+      service.setTerms(op.target, { ...terms, assessment: {
+        ...assessment, at: 25, pin: { ...assessment.pin, revision: '2' },
+      } });
+      assert.equal(maintain(store, custodian, service.custody().work[0]!).kind, 'committed');
+    }
+    // Restoring clean terms must not hide an earlier recorded quotation.
+    service.setTerms(op.target, terms);
+    service.policy.setTime(expiry);
+    const request = service.scheduleDisposition(source, op.basis, 'destroy');
+    const before = service.inventory();
+    assert.ok(JSON.stringify(before.records).includes(quote));
+    assert.equal(dispose(store, custodian, request).kind, 'pending');
+    assert.deepEqual(service.inventory(), before);
+  });
+}
+
+test('a new quotation in live terms blocks destruction at publication and on retry', async () => {
+  const { service, store, custodian, op, schedule } = await shared();
+  service.policy.setTime(expiry);
+  const request = schedule();
+  const terms = service.custodyTerms(op.target);
+  store.beforePublish(() => service.setTerms(op.target, { ...terms, assessment: {
+    ...terms.assessment, reasons: ['The extract says “reads”'],
+  } }));
+  assert.equal(dispose(store, custodian, request).kind, 'pending');
+  assert.equal(dispose(store, custodian, request).kind, 'pending');
+  service.setTerms(op.target, terms);
+  assert.equal(dispose(store, custodian, request).kind, 'committed');
+});

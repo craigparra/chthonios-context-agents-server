@@ -7,14 +7,16 @@ import { settleFormation } from '../src/memory/verification.ts';
 import { dispositionHistory, sources } from '../src/preservation/archive.ts';
 import { determine, requirementFor } from '../src/preservation/commitment.ts';
 import { dispose } from '../src/preservation/disposition.ts';
-import { sweep } from '../src/preservation/maintenance.ts';
-import { select } from '../src/preservation/manifest.ts';
+import { readReconsideration, sweep } from '../src/preservation/maintenance.ts';
+import { select, type Manifest } from '../src/preservation/manifest.ts';
 import { eligible, prune } from '../src/preservation/pruning.ts';
 import { discover } from '../src/retrieval/discovery.ts';
 import { ledgerText, monday, ordersPin } from './preservation-fixture.ts';
 import { ordersCase, type OrdersCase } from './preservation-service.ts';
 
-type Account = Readonly<{ actor: string; at: number; examined: readonly string[] }>;
+type Account = Readonly<{
+  actor: string; authority: string; at: number; collection: number; examined: readonly string[];
+}>;
 type Summary = Readonly<{
   appointment: Appointment['state']; beforeClearance: Appointment['state'];
   custodian: string; transfer: string;
@@ -142,7 +144,7 @@ function later(f: OrdersCase, perspective: 'subsequent' | 'reassessed', actor: s
     assert.ok(item?.source.granted);
     assert.equal(createHash('sha256').update(item.source.text).digest('hex'), digest);
   }
-  return { actor: manifest.actor, at: manifest.recordedAt, examined: manifest.examined.map(p => p.name) };
+  return manifest;
 }
 
 function reconsider(f: OrdersCase) {
@@ -150,14 +152,20 @@ function reconsider(f: OrdersCase) {
   const terms = service.custodyTerms(op.target);
   const { assessment } = terms;
   service.policy.setTime(20);
-  const tuesday = later(f, 'subsequent', 'Investigator', ordersPin('Mandate', 'investigate'), [counter]);
-  service.reassessSince.set(pinKey(op.target), tuesday.at);
+  const subsequent = later(f, 'subsequent', 'Investigator', ordersPin('Mandate', 'investigate'), [counter]);
+  service.reassessSince.set(pinKey(op.target), subsequent.recordedAt);
   service.policy.setTime(30);
-  const current = later(f, 'reassessed', assessment.issuer, assessment.authority, [counter, qualification]);
-  const renewal = { ...assessment, pin: ordersPin('Assessment', 'reconsidered'), at: current.at,
+  const reassessed = later(f, 'reassessed', assessment.issuer, assessment.authority, [counter, qualification]);
+  const renewal = { ...assessment, pin: ordersPin('Assessment', 'reconsidered'), at: reassessed.recordedAt,
+    reconsideration: { subsequent, reassessed },
     reasons: ['The finding stands for the named export only.', 'The retained mapping still verifies that dependency.'] };
   service.setTerms(op.target, { ...terms, assessment: renewal });
-  return { tuesday, current, renewal };
+  return renewal;
+}
+
+function account(manifest: Manifest): Account {
+  return { actor: manifest.actor, authority: manifest.authority.name, at: manifest.recordedAt,
+    collection: manifest.coverage.stamps[0]!.collection, examined: manifest.examined.map(pin => pin.name) };
 }
 
 function history({ store, source }: OrdersCase, access: Access) {
@@ -175,7 +183,7 @@ export async function rehearse(branch: 'archive' | 'gap' | 'destroy' | 'late'): 
   const { decision, duty, coverage } = recover(f);
   finish(f);
   const retirement = await retire(f, decision.attachment);
-  const { tuesday, current, renewal } = reconsider(f);
+  const renewal = reconsider(f);
   const { routine } = service.indexLedger(f);
   const request = service.schedulePruning(source, op.basis);
   const [payload] = eligible(store, custodian, 1).items;
@@ -198,6 +206,7 @@ export async function rehearse(branch: 'archive' | 'gap' | 'destroy' | 'late'): 
     assert.equal(dispose(store, custodian, order).kind, 'committed');
     assert.equal(store.retained(source).length, 0);
     assert.ok(!JSON.stringify(service.inventory()).includes(ledgerText));
+    assert.deepEqual(history(f, inspector), []);
     service.allowPin(inspector, order.target, 'disposition', true);
   }
 
@@ -208,9 +217,24 @@ export async function rehearse(branch: 'archive' | 'gap' | 'destroy' | 'late'): 
   const final = service.custody();
   const { checks, decisions, work: outstanding } = final;
   const latest = checks.at(-1)!;
-  assert.deepEqual(latest.renewal?.pin, renewal.pin);
-  assert.equal(latest.renewal.issuer, current.actor);
-  assert.equal(latest.renewal.at, current.at);
+  const read = () => readReconsideration(store, structuredClone(reviewer), structuredClone(latest.pin));
+  assert.equal(read(), undefined);
+  for (const pin of [latest.pin, duty.pin, decision.pin, renewal.pin]) service.allowPin(reviewer, pin, 'read', true);
+  for (const manifest of Object.values(renewal.reconsideration)) {
+    const { proposal, policy, criterion, authority, coverage } = manifest;
+    for (const pin of [proposal, policy, criterion, authority, ...coverage.stamps.map(s => s.scope),
+      ...coverage.members.map(m => m.pin)]) service.allowPin(reviewer, pin, 'read', true);
+  }
+  const saved = read();
+  assert.ok(saved?.reconsideration);
+  assert.deepEqual(saved.reconsideration, renewal.reconsideration);
+  assert.deepEqual(saved.pin, renewal.pin);
+  const tuesday = account(saved.reconsideration.subsequent);
+  const current = account(saved.reconsideration.reassessed);
+  assert.equal(saved.issuer, current.actor);
+  assert.equal(saved.at, current.at);
+  service.allowPin(reviewer, counter, 'read', false);
+  assert.equal(read(), undefined);
   assert.deepEqual(latest.work.attachment, duty.pin);
   assert.equal(latest.result, branch === 'gap' ? 'failed' : 'verified');
   assert.deepEqual(decisions, [decision]);
@@ -231,6 +255,6 @@ export async function rehearse(branch: 'archive' | 'gap' | 'destroy' | 'late'): 
     reviewerHistory: history(f, reviewer), inspectorHistory: history(f, inspector),
     monday: { available: scope.members.some(m => pinKey(m.pin) === pinKey(counter)),
       considered: considered.examined.some(pin => pinKey(pin) === pinKey(counter)) },
-    tuesday, wednesday: { ...current, judgement: latest.renewal.reasons[0]! },
+    tuesday, wednesday: { ...current, judgement: saved.reasons[0]! },
   });
 }

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import type { Copy } from '../src/memory/read.ts';
+import type { Terms } from '../src/preservation/commitment.ts';
 import type { Disposition, DispositionCase } from '../src/preservation/disposition.ts';
 import type { Impact, ImpactPage } from '../src/preservation/impact.ts';
-import type { Operation } from '../src/preservation/operations.ts';
+import { boundedRequest, type Operation } from '../src/preservation/operations.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import { preserved } from './memory-fixture.ts';
 import { dependencies } from './preservation-dependencies.ts';
@@ -15,6 +16,15 @@ type Row = ImpactPage['rows'][number];
 type Derived = Row & { text?: string; status?: 'supported' | 'unsupported' };
 type Holdings = NonNullable<ReturnType<PreservationStore['holdings']>>;
 
+// Only these non-quoting explanations have disclosure clearance under
+// this synthetic order. Even a short new quotation needs separate review.
+const cleared = new Set([
+  'Meets the stated criterion.',
+  'The finding stands for the named export only.',
+  'The retained mapping still verifies that dependency.',
+  'Operational use has ended. Keep the protected revision for the Secretariat.',
+]);
+
 // The service keeps the material separately from the impact pages so that
 // the test can exercise missing or misdirected links on a "complete" page.
 export class DispositionFile {
@@ -22,7 +32,7 @@ export class DispositionFile {
   readonly staging: { pin: Pin; text: string }[] = [];
   readonly derived: Derived[] = [];
   readonly delegated: (review: DispositionCase['reviews'][number]) => boolean;
-  facts: Omit<DispositionCase, 'rows' | 'complete' | 'held'>;
+  facts: Omit<DispositionCase, 'rows' | 'complete' | 'held' | 'historyClear'>;
 
   constructor(service: PreservationService, access: Access, source: Pin, current: Holdings,
       action: Disposition['action'], existing?: Copy) {
@@ -96,12 +106,33 @@ export class DispositionFile {
     const inputs = [this.source];
     return [
       { tag: 'source', pin: this.source },
-      ...current.locations.map(pin => ({ tag: 'copy' as const, pin, inputs })),
+      ...current.locations.map(({ pin }) => ({ tag: 'copy' as const, pin, inputs })),
       ...this.staging.map(({ pin }) => ({ tag: 'copy' as const, pin, inputs })),
       { tag: 'extract', pin: extract.location, inputs: [current.copy.pin] },
+      ...current.locations.map(({ pin, provenance }) => ({
+        tag: 'provenance' as const, pin: provenance, inputs: [pin],
+      })),
+      { tag: 'provenance', pin: extract.provenance.pin, inputs: [extract.location] },
       ...this.derived.map(({ text, status, ...row }) => row),
       ...current.decisions.map(pin => ({ tag: 'determination' as const, pin, inputs })),
     ];
+  }
+
+  historyClear(store: PreservationStore, terms: readonly Terms[],
+      rules: readonly { review?: { reason: string } }[], extract: Copy) {
+    const records = store.historyRecords();
+    if (!records || !boundedRequest({ terms, rules, approvals: this.facts.approvals })) return false;
+    const approved = (reasons: readonly string[]) => reasons.every(reason => cleared.has(reason));
+    if (!terms.every(t => approved(t.assessment.reasons)) ||
+        !rules.every(r => !r.review || cleared.has(r.review.reason))) return false;
+    for (const row of records) {
+      if (row.tag === 'attachment' && !approved(row.assessment.reasons)) return false;
+      if (row.tag === 'check' && row.renewal && !approved(row.renewal.reasons)) return false;
+      if (row.tag === 'pruned' && row.review && !cleared.has(row.review.reason)) return false;
+    }
+    // Check identifiers and other metadata as well as the explanations.
+    const metadata = JSON.stringify({ records, terms, rules, approvals: this.facts.approvals });
+    return !metadata.includes(this.staging[0]!.text) && !metadata.includes(extract.text);
   }
 
   surviving(actions: Impact['actions']) {

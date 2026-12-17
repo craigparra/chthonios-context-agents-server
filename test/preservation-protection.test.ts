@@ -160,3 +160,10 @@ test('the source byte limit applies even when a digest matches and no new copy i
   assert.equal(check(prefix + '→'), undefined);
   assert.equal(check('\ud800'), undefined);
 });
+
+test('an assessment needs a bounded list of actual reasons', () => {
+  const evidence = snapshot();
+  for (const reasons of [Array<string>(1), Array<string>(65).fill('reason')]) {
+    assert.equal(protect(seven, { ...evidence, assessment: { ...evidence.assessment, reasons } }), undefined);
+  }
+});

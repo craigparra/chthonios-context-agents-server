@@ -195,3 +195,25 @@ test('retry needs current determination authority but no longer needs the source
   assert.equal(store.effects(), 1);
   assert.deepEqual(store.inventory(), before);
 });
+
+test('reuse requires available and verifiable bytes and provenance at publication', async () => {
+  const { store, service, grant, op, issue } = await ordersCase();
+  assert.equal(determine(store, grant, op).kind, 'committed');
+  const second = issue('another');
+  const run = () => determine(store, second.grant, second.op);
+  const copy = service.custody().retained[0]!;
+  const before = store.inventory();
+  for (const pin of [copy.pin, copy.provenance.pin]) {
+    store.beforePublish(() => service.missing.add(pinKey(pin)));
+    assert.equal(run().kind, 'pending');
+    assert.equal(run().kind, 'pending');
+    service.missing.clear();
+    store.beforePublish(() => service.allowPin(second.grant, pin, 'verify', false));
+    assert.equal(run().kind, 'pending');
+    assert.equal(run().kind, 'pending');
+    service.allowPin(second.grant, pin, 'verify', true);
+    assert.deepEqual(store.inventory(), before);
+  }
+  assert.equal(run().kind, 'committed');
+  assert.equal(service.custody().retained.length, 1);
+});

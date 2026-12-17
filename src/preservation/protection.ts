@@ -30,12 +30,17 @@ export type Evidence = Readonly<{
   assessor: Assessor & Readonly<{ granted: boolean }>;
   assessment: Assessor & Readonly<{
     pin: Pin; requirement: Requirement; at: number; reasons: readonly string[]; sufficient: boolean;
+    reconsideration?: Readonly<{ subsequent: Manifest; reassessed: Manifest }>;
   }>;
 }>;
 
 export type Protection = Readonly<{
   kind: 'existing' | 'copy'; source: Pin; digest: string; boundary: string; until: number; copy?: Copy;
 }>;
+
+export function validReasons(reasons: readonly string[]) {
+  return Array.isArray(reasons) && reasons.length > 0 && reasons.length <= 64 && Array.from(reasons).every(validText);
+}
 
 function assessed(r: Requirement, { assessment: a, assessor, member }: Evidence) {
   const { manifest: m, period } = r;
@@ -44,7 +49,7 @@ function assessed(r: Requirement, { assessment: a, assessor, member }: Evidence)
     [r.boundary, r.purpose, r.custodian, a.issuer].every(validText) &&
     [r.pin, a.pin, a.authority, member.pin].every(pin => pin.context === m.proposal.context && pinKey(pin)) &&
     assessor.granted === true && assessor.issuer === a.issuer && pinKey(assessor.authority) === pinKey(a.authority) &&
-    a.sufficient === true && a.reasons.length > 0 && a.reasons.every(validText) &&
+    a.sufficient === true && validReasons(a.reasons) &&
     isDeepStrictEqual(a.requirement, r) && r.purpose === m.purpose &&
     pinKey(r.policy) === pinKey(m.policy) && pinKey(r.criteria) === pinKey(m.criterion) &&
     m.evidence.some(item => pinKey(item.pin) === pinKey(member.pin) && item.digest === member.digest);

@@ -9,7 +9,7 @@ import type { Attachment, Custody, Formation, Retained } from '../src/preservati
 import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import {
-  boundedChange, type Change, type Committed, type Facts, type Result, type Store, type Transaction,
+  boundedChange, boundedRequest, type Change, type Committed, type Facts, type Result, type Store, type Transaction,
 } from '../src/preservation/operations.ts';
 
 function grantKey({ context, programme, actor, recipient, purpose }: Access, owner: string, pin: Pin) {
@@ -102,6 +102,12 @@ export class PreservationStore implements Store {
     });
   }
 
+  historyRecords() {
+    if (this.#facts.records.size > 256) return;
+    const records = [...this.#facts.records.values()];
+    if (boundedRequest(records)) return structuredClone(records);
+  }
+
   indexes() {
     return structuredClone({
       locations: [...this.#copies], links: [...this.#links], dependants: [...this.#dependants],
@@ -110,10 +116,10 @@ export class PreservationStore implements Store {
     });
   }
 
-  holdings(source: Pin) {
+  uses(source: Pin) {
     const key = pinKey(source);
     const index = this.#dependants.get(key);
-    if (!index || !index.attachments.length || this.#facts.inventory.size > 256 || this.#facts.work.size > 256) return;
+    if (!index || !index.attachments.length) return;
     const decisions: Pin[] = [];
     const obligations: Pin[] = [];
     for (const pin of index.attachments) {
@@ -124,7 +130,14 @@ export class PreservationStore implements Store {
       decisions.push(decision.pin);
       obligations.push(duty.pin, duty.requirement.pin);
     }
-    const locations: Pin[] = [];
+    return structuredClone({ uses: index.revision, decisions, obligations });
+  }
+
+  holdings(source: Pin) {
+    const key = pinKey(source);
+    const uses = this.uses(source);
+    if (!uses || this.#facts.inventory.size > 256 || this.#facts.work.size > 256) return;
+    const locations: { pin: Pin; provenance: Pin }[] = [];
     let copy: Retained | undefined;
     for (const item of this.#facts.inventory.values()) {
       if (pinKey(item.source) !== key) continue;
@@ -133,10 +146,10 @@ export class PreservationStore implements Store {
       if (provenance?.tag !== 'provenance' || !isDeepStrictEqual(provenance.provenance, item.provenance) ||
           pinKey(item.provenance.source) !== key || pinKey(item.provenance.location) !== pinKey(item.pin)) return;
       copy ??= item;
-      locations.push(item.pin);
+      locations.push({ pin: item.pin, provenance: item.provenance.pin });
     }
-    if (copy && isDeepStrictEqual(locations.map(pinKey), this.#copies.get(key))) {
-      return structuredClone({ uses: index.revision, locations, copy, decisions, obligations });
+    if (copy && isDeepStrictEqual(locations.map(item => pinKey(item.pin)), this.#copies.get(key))) {
+      return structuredClone({ ...uses, locations, copy });
     }
   }
 
@@ -309,11 +322,12 @@ export class PreservationStore implements Store {
     const remove = new Set(actions.filter(a => a.action === 'remove').map(a => pinKey(a.item)));
     const holdings = this.holdings(source);
     if (!holdings || !remove.has(key)) return false;
-    for (const pin of holdings.locations) {
+    for (const { pin } of holdings.locations) {
       const id = pinKey(pin);
       const copy = this.#facts.inventory.get(id);
       if (!remove.has(id) || copy?.tag !== 'retained') return false;
       const provenance = pinKey(copy.provenance.pin);
+      if (!remove.has(provenance)) return false;
       writes.push(() => { this.#facts.inventory.delete(id); this.#facts.records.delete(provenance); });
     }
     for (const duty of duties) {

@@ -50,14 +50,18 @@ export type Manifest = Account & Readonly<{
 
 type Selection = Readonly<{ manifest: Manifest; ready: boolean; gaps: readonly string[] }>;
 
+function boundedBasis({ stamps, policies }: Basis) {
+  return stamps.length <= 64 && policies.length <= 64;
+}
+
 function bounded(f: Frame): boolean {
   const { pages, members, edges } = f.limits;
-  if (![pages, members, edges, f.generation].every(n => Number.isSafeInteger(n) && n >= 0) ||
+  if (!boundedBasis(f.basis) || ![pages, members, edges, f.generation].every(n => Number.isSafeInteger(n) && n >= 0) ||
       f.pages.length > pages || [f.members, f.seeds, f.examined, f.additional].some(a => a.length > members)) return false;
   let count = 0;
   for (const page of f.pages) {
     count += page.members.length;
-    if (count > members || page.digests.length !== page.members.length) return false;
+    if (!boundedBasis(page.basis) || count > members || page.digests.length !== page.members.length) return false;
   }
   return true;
 }
@@ -158,8 +162,8 @@ export function select(f: Frame): Selection {
     criterion, policy, significance, basis, view, generation, limits } = f;
   const account = { version, perspective, actor, authority, effectiveAt, recordedAt,
     purpose, criterion, policy, significance, proposal: basis.proposal };
-  const base: Coverage = {
-    stamps: basis.stamps.map(({ scope, collection }) => ({ scope, collection, generation })),
+  let base: Coverage = {
+    stamps: [],
     effectiveAt, members: [], status: 'unknown',
     ...(significance === 'routine' ? {} : { criterion, limits }),
   };
@@ -169,6 +173,7 @@ export function select(f: Frame): Selection {
   });
   try {
     if (!bounded(f)) return pending('scope limit');
+    base = { ...base, stamps: basis.stamps.map(({ scope, collection }) => ({ scope, collection, generation })) };
     if (basis.temporal !== 'historical' || !sameBasis(basis, basis) || !Number.isSafeInteger(version) || version < 1 ||
         !Number.isFinite(effectiveAt) || !Number.isFinite(recordedAt) || recordedAt < effectiveAt ||
         view.actor !== actor || view.purpose !== purpose || view.context !== basis.context ||

@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { validText } from '../execution/terms.ts';
 import { pinKey, type Access, type Pin } from '../memory/policy.ts';
 import type { Copy } from '../memory/read.ts';
 import { sameBasis } from '../retrieval/basis.ts';
 import { select, type Coverage, type Frame, type Manifest } from './manifest.ts';
 import { apply, type Change, type Operation, type Result, type Store, type Transaction } from './operations.ts';
-import { protect, type Evidence, type Protection, type Requirement } from './protection.ts';
+import { protect, validReasons, type Evidence, type Protection, type Requirement } from './protection.ts';
 
 export type Determination = Readonly<{
   entry: Pin; proposal: Pin; mandate: Pin; criterion: Pin; policy: Pin; assessment: Pin;
@@ -89,6 +88,8 @@ function secure(tx: Transaction, caller: Access, requirement: Requirement, membe
   let provenance: Copy['provenance'];
   if (saved) {
     if (saved.tag !== 'retained' || saved.boundary !== boundary || pinKey(saved.source) !== pinKey(member.pin)) return;
+    const destination = tx.maintenance?.destination(caller, location, saved.provenance.pin, boundary);
+    if (!destination?.granted || !isDeepStrictEqual(destination, material.destination)) return;
     const record = tx.read('records', saved.provenance.pin);
     if (record?.tag !== 'provenance') return;
     provenance = record.provenance;
@@ -127,8 +128,8 @@ function prepare(tx: Transaction, caller: Access, op: Operation<Determination>):
       actor !== caller.actor || formation.actor !== actor || purpose !== caller.purpose ||
       pinKey(formation.mandate) !== pinKey(authority) || !examined.some(p => pinKey(p) === pinKey(formation.source)) ||
       facts.analystGranted !== true || facts.assessorGranted !== true || facts.custodianGranted !== true ||
-      frame.recordedAt > now || assessment.at > now || assessment.reasons.length > 64 ||
-      !Array.from(assessment.reasons).every(validText)) return;
+      frame.recordedAt > now || assessment.at > now || assessment.reconsideration !== undefined ||
+      !validReasons(assessment.reasons)) return;
   if (![u.pin, u.authority, formation.entry, formation.graph].every(pin => pin.context === caller.context && pinKey(pin)) ||
       ![u.acceptedAt, u.from, u.until].every(Number.isFinite) || u.acceptedAt > now || u.from > period.from ||
       u.until < period.until || period.from > now || now >= period.until || u.disputed !== false || u.conditions !== true ||

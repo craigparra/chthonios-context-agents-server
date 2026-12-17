@@ -176,3 +176,13 @@ test('aggregate row and UTF-8 byte limits reject the whole publication', () => {
   }
   assert.equal(apply(store, access, op, () => change).kind, 'committed');
 });
+
+test('a collection accessor cannot run while checking a change budget', () => {
+  const { access, op, store, change } = fixture();
+  let reads = 0;
+  const batch = Object.defineProperty({ ...change }, 'work', {
+    enumerable: false, get() { reads++; return []; },
+  });
+  assert.equal(apply(store, access, op, () => batch).kind, 'pending');
+  assert.equal(reads, 0);
+});

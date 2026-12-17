@@ -21,9 +21,13 @@ test('the Secretariat follows a retired analyst’s citation after a lost notifi
     assert.equal(history.remediation, false);
     assert.equal(history.tuesday.actor, 'Investigator');
     assert.equal(history.tuesday.at, 20);
+    assert.equal(history.tuesday.collection, 15);
+    assert.equal(history.tuesday.authority, 'investigate');
     assert.deepEqual(history.tuesday.examined, ['counterexample']);
     assert.equal(history.wednesday.actor, 'Curator');
     assert.equal(history.wednesday.at, 30);
+    assert.equal(history.wednesday.collection, 15);
+    assert.equal(history.wednesday.authority, 'curation');
     assert.deepEqual(history.wednesday.examined, ['counterexample', 'qualification']);
     assert.equal(history.wednesday.judgement, 'The finding stands for the named export only.');
     assert.equal(JSON.stringify(history).includes(ledgerText), false);

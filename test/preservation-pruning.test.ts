@@ -168,3 +168,49 @@ test('unknown index links remain inconclusive after adding a known dependent', a
   service.schedulePruning(source, op.basis);
   assert.deepEqual(eligible(store, custodian, 1), { items: [] });
 });
+
+test('attachment and requirement holds on any use block pruning, even after expiry', async () => {
+  const { service, store, custodian, request, candidate, short } = await shared();
+  service.policy.setTime(short.requirement.period.until);
+  const operation = { ...request, payload: service.approvePruning(candidate()) };
+  for (const duty of service.custody().attachments) {
+    for (const pin of [duty.pin, duty.requirement.pin]) {
+      store.beforePublish(() => service.holds.add(pinKey(pin)));
+      assert.equal(prune(store, custodian, operation).kind, 'pending');
+      assert.equal(prune(store, custodian, operation).kind, 'pending');
+      service.holds.clear();
+    }
+  }
+  assert.equal(prune(store, custodian, operation).kind, 'committed');
+});
+
+test('rescheduling cannot reinstate revoked pruning permissions', async () => {
+  const { service, store, custodian, source, op, request, candidate } = await shared();
+  const payload = candidate();
+  const attempt = () => {
+    service.schedulePruning(source, op.basis);
+    assert.notEqual(prune(store, custodian, { ...request, payload }).kind, 'committed');
+  };
+  service.allowPin(custodian, source, 'prune', false);
+  attempt();
+  service.allowPin(custodian, source, 'prune', true);
+  service.allowPin(custodian, payload.policy, 'read', false);
+  attempt();
+  service.allowPin(custodian, payload.policy, 'read', true);
+  store.revoke(custodian, custodian.actor, source);
+  attempt();
+});
+
+test('a shared copy cannot release another use that still needs its original', async () => {
+  const { service, store, grant, op, issue, source, custodian } = await ordersCase({ guarantee: true, years: 3 });
+  assert.equal(determine(store, grant, op).kind, 'committed');
+  service.guarantee = false;
+  const long = issue('dependency');
+  assert.equal(determine(store, long.grant, long.op).kind, 'committed');
+  const request = service.schedulePruning(source, op.basis);
+  const payload = eligible(store, custodian, 1).items[0]!;
+  const run = () => prune(store, custodian, { ...request, payload });
+  assert.equal(run().kind, 'pending');
+  service.policy.setTime(12 + 3 * 365);
+  assert.equal(run().kind, 'committed');
+});

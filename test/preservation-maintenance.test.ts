@@ -216,6 +216,7 @@ test('a later adverse Curator assessment cannot be displaced by the original ass
   service.policy.setTime(20);
   const rollback = recheck(current.assessment);
   assert.equal(rollback.result, 'failed');
+  assert.deepEqual(rollback.basis.assessment, ordersPin('Assessment', 'adverse'));
   assert.equal(rollback.remediation.open, true);
   const renewed = { ...current.assessment, at: 20, pin: ordersPin('Assessment', 'renewed') };
   assert.equal(recheck({ ...renewed, at: 19 }).remediation.open, true);

@@ -15,7 +15,7 @@ export type Order = Readonly<{
 type Row = Readonly<{ pin: Pin }> & (
   | Readonly<{ tag: 'source' }>
   | Readonly<{ tag: 'contribution'; contribution: Contribution }>
-  | Readonly<{ tag: 'copy' | 'extract' | 'report' | 'summary' | 'claim' | 'lesson' | 'determination';
+  | Readonly<{ tag: 'copy' | 'extract' | 'provenance' | 'report' | 'summary' | 'claim' | 'lesson' | 'determination';
       inputs: readonly Pin[] }>
 );
 export type ImpactPage = Readonly<{
@@ -107,7 +107,7 @@ function decide(row: Row, order: Order, remaining: readonly Contribution[], revi
     if (matches.length === 1) return matches[0]!.action;
   };
   switch (row.tag) {
-    case 'source': case 'copy': case 'extract': case 'contribution':
+    case 'source': case 'copy': case 'extract': case 'provenance': case 'contribution':
       return 'remove';
     case 'report':
       return review('disclosure') === 'remove' ? 'remove' : undefined;

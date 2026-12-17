@@ -21,7 +21,7 @@ export type DispositionCase = Readonly<{
   order: Order; approvals: readonly Approval[]; held: boolean; complete: boolean;
   pages: readonly ImpactPage[]; reviews: readonly Judgement[];
   // Read independently from the live inventory, including staging.
-  rows: ImpactPage['rows']; uses: string;
+  rows: ImpactPage['rows']; uses: string; historyClear: boolean;
 }>;
 
 export interface DispositionRegistry {
@@ -76,7 +76,8 @@ export function dispose(store: Store, access: Access, op: Operation<Disposition>
 
       // This policy permits reason codes only. Free text can repeat even a
       // short extract of the material the order requires us to remove.
-      if (reason !== (action === 'destroy' ? 'mandatory-withdrawal' : 'permanent-archive')) return 'pending';
+      if (reason !== (action === 'destroy' ? 'mandatory-withdrawal' : 'permanent-archive') ||
+          (action === 'destroy' && file.historyClear !== true)) return 'pending';
 
       const governor = { ...caller, actor: issuer };
       if (!archive.permitted(governor, authority, action) || !archive.permitted(governor, policy, action) ||

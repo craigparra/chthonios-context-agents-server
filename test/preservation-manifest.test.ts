@@ -145,3 +145,19 @@ test('a consistent current enumeration cannot certify historical coverage', () =
   assert.equal(result.manifest.coverage.status, 'unknown');
   assert.deepEqual(result.manifest.coverage.members, []);
 });
+
+test('oversized scope and policy lists are refused before copying or reconciling', () => {
+  const frame = monday();
+  for (const field of ['stamps', 'policies'] as const) {
+    const values = Array(1024).fill(frame.basis[field][0]);
+    let reads = 0;
+    Object.defineProperty(values, 0, { get() { reads++; return frame.basis[field][0]; } });
+    const basis = { ...frame.basis, [field]: values };
+    for (const input of [{ ...frame, basis }, { ...frame, pages: frame.pages.map(p => ({ ...p, basis })) }]) {
+      const selection = select(input);
+      assert.equal(selection.ready, false);
+      assert.equal(reads, 0);
+      assert.deepEqual(selection.manifest.coverage.stamps, []);
+    }
+  }
+});

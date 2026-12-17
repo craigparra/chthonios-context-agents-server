@@ -78,7 +78,9 @@ export class PreservationService extends MemoryService {
         const slots = this.materialSlots(ref);
         if (original && original.identity !== source.identity) return;
         const rows = file.rows(current, extract);
-        return { ...facts, rows, original, slots, extract, history: this.#history.get(key),
+        const historyClear = this.#terms.size <= 64 &&
+          file.historyClear(this.store, [...this.#terms.values()], [...this.#rules.values()], extract);
+        return { ...facts, rows, original, slots, extract, historyClear, history: this.#history.get(key),
           held: rows.some(row => this.holds.has(pinKey(row.pin))) ||
             current.obligations.some(pin => this.holds.has(pinKey(pin))),
           complete: !this.incomplete.has(key) && current.uses === facts.uses };
@@ -94,7 +96,9 @@ export class PreservationService extends MemoryService {
         this.permitted(access, source, 'prune') && this.permitted(access, source, 'read') &&
         this.permitted(access, policy, 'read') && this.#present(source))
         .map(rule => ({
-          ...rule, held: this.holds.has(pinKey(rule.source)), complete: !this.incomplete.has(pinKey(rule.source)),
+          ...rule, complete: !this.incomplete.has(pinKey(rule.source)),
+          held: this.holds.has(pinKey(rule.source)) ||
+            (this.store.uses(rule.source)?.obligations.some(pin => this.holds.has(pinKey(pin))) ?? true),
           delegated: rule.review?.issuer === curator.actor && isDeepStrictEqual(rule.review.authority, mandate) &&
             this.permitted(curator, mandate, 'prune'),
         }));
@@ -122,11 +126,7 @@ export class PreservationService extends MemoryService {
         assessor: { ...assessor, granted: this.permitted({ ...access, actor: assessor.issuer }, assessor.authority, 'assess') },
       };
     },
-    destination: (access, pin, provenance, boundary) => ({
-      pin, boundary, period: { from: 0, until: this.protectedUntil },
-      granted: !this.missing.has(pinKey(pin)) && !this.missing.has(pinKey(provenance)) &&
-        this.permitted(access, pin, 'verify') && this.permitted(access, provenance, 'verify'),
-    }),
+    destination: (...args) => this.#destination(...args),
     authorised: (access, formation) => this.#analyst(access, formation),
     resolve: (access, target) => this.#resolve(access, target),
     material: (access, source, boundary) => this.#material(access, source, boundary),
@@ -160,12 +160,14 @@ export class PreservationService extends MemoryService {
     if (this.#rules.size >= 64 && !this.#rules.has(key)) throw Error('Too many pruning rules');
     const { policy = ordersPin('Policy', 'pruning'), classification = 'routine', due = this.policy.now() } = options;
     const effect = ordersPin('Pruning', createHash('sha256').update(key).digest('hex'));
-    this.#rules.set(key, structuredClone({ source, policy, classification, due, effect }));
     const owner = custodian.actor;
-    this.allowPin(custodian, source, 'prune', true);
-    this.allowPin(custodian, policy, 'read', true);
-    this.store.grant(custodian, owner, source);
-    this.store.grantEffect(custodian, owner, effect);
+    if (!this.#rules.has(key)) {
+      this.store.grant(custodian, owner, source);
+      this.store.grantEffect(custodian, owner, effect);
+    }
+    this.#rules.set(key, structuredClone({ source, policy, classification, due, effect }));
+    this.allowPin(custodian, source, 'prune', 'default');
+    this.allowPin(custodian, policy, 'read', 'default');
     this.store.setBasis(source, basis);
     this.store.touchProtected();
     return { id: 'prune-' + effect.name, target: source, owner, basis };
@@ -212,7 +214,8 @@ export class PreservationService extends MemoryService {
     if (record.action === 'retain') return publish;
     const extract = this.memoryCopy(source);
     const remove = new Set(actions.filter(a => a.action === 'remove').map(a => pinKey(a.item)));
-    if (!extract || !remove.has(pinKey(extract.location)) || file.staging.some(r => !remove.has(pinKey(r.pin)))) return;
+    if (!extract || !remove.has(pinKey(extract.location)) || !remove.has(pinKey(extract.provenance.pin)) ||
+        file.staging.some(r => !remove.has(pinKey(r.pin)))) return;
     const clear = this.stageCopyRemoval(source, extract.location);
     const survivors = file.surviving(actions);
     if (!clear || !survivors) return;
@@ -355,19 +358,25 @@ export class PreservationService extends MemoryService {
     };
   }
 
+  #destination(access: Access, pin: Pin, provenance: Pin, boundary: string) {
+    return { pin, boundary, period: { from: 0, until: this.protectedUntil },
+      granted: !this.missing.has(pinKey(pin)) && !this.missing.has(pinKey(provenance)) &&
+        this.permitted(access, pin, 'verify') && this.permitted(access, provenance, 'verify') };
+  }
+
   #material(access: Access, source: Pin, boundary: string): ReturnType<Custody['material']> {
     if (!source.namespace || this.missing.has(pinKey(source))) return;
     const original = this.exactMaterial({ ...source, namespace: source.namespace });
     if (!original) return;
     const name = createHash('sha256').update(JSON.stringify([boundary, pinKey(source)])).digest('hex');
     const pin = ordersPin('Copy', name);
-    const period = { from: 0, until: this.protectedUntil };
+    const destination = this.#destination(access, pin, provenancePin(pin), boundary);
     return {
       source: { pin: source, text: original.text, granted: this.permitted(access, source, 'read') },
-      retention: { pin: source, boundary, ...(source.kind === 'Mapping' && !this.guarantee ? { revisions: 100 } : { period }) },
-      destination: { pin, boundary, period,
-        granted: this.permitted(access, source, 'copy') && this.permitted(access, pin, 'retain') &&
-          this.permitted(access, pin, 'verify') && this.permitted(access, provenancePin(pin), 'verify') },
+      retention: { pin: source, boundary, ...(source.kind === 'Mapping' && !this.guarantee
+        ? { revisions: 100 } : { period: destination.period }) },
+      destination: { ...destination,
+        granted: destination.granted && this.permitted(access, source, 'copy') && this.permitted(access, pin, 'retain') },
     };
   }
 

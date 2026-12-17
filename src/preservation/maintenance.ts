@@ -1,10 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
-import { validText } from '../execution/terms.ts';
 import { pinKey, type Access, type Pin } from '../memory/policy.ts';
 import type { Basis } from '../retrieval/basis.ts';
 import { requirementFor, type Attachment } from './commitment.ts';
 import { apply, boundedRequest, type Change, type Result, type Store, type Transaction } from './operations.ts';
-import { protect, type Evidence, type Requirement } from './protection.ts';
+import { protect, validReasons, type Evidence, type Requirement } from './protection.ts';
 
 export type Work = Readonly<{
   pin: Pin; attachment: Pin; action: 'archive' | 'check'; due: number; cycle: number; version: number;
@@ -46,8 +45,26 @@ export function judgement(requirement: Requirement, duty: Attachment, facts: Ret
       pinKey(assessment.pin) === pinKey(duty.assessment.pin) || assessment.issuer !== duty.assessment.issuer ||
       pinKey(assessment.authority) !== pinKey(duty.assessment.authority) || assessor.granted !== true ||
       assessment.issuer !== assessor.issuer || pinKey(assessment.authority) !== pinKey(assessor.authority) ||
-      assessment.reasons.length > 64 || !Array.from(assessment.reasons).every(validText) ||
+      !validReasons(assessment.reasons) ||
       !isDeepStrictEqual(assessment.requirement, requirement)) return;
+  if (assessment.reconsideration) {
+    const { subsequent, reassessed } = assessment.reconsideration;
+    if (!boundedRequest(assessment.reconsideration) ||
+        subsequent.perspective !== 'subsequent' || reassessed.perspective !== 'reassessed' ||
+        !(duty.assessment.at <= subsequent.effectiveAt && subsequent.recordedAt <= reassessed.effectiveAt &&
+          reassessed.recordedAt <= assessment.at) || reassessed.actor !== assessment.issuer ||
+        pinKey(reassessed.authority) !== pinKey(assessment.authority)) return;
+    for (const account of [subsequent, reassessed]) {
+      if (!(account.effectiveAt <= account.recordedAt) || account.coverage.status !== 'complete' ||
+          pinKey(account.proposal) !== pinKey(requirement.manifest.proposal) ||
+          pinKey(account.policy) !== pinKey(requirement.policy) || pinKey(account.criterion) !== pinKey(requirement.criteria) ||
+          account.purpose !== requirement.purpose || account.coverage.view?.actor !== account.actor) return;
+      const covered = new Map(account.coverage.members.map(m => [pinKey(m.pin), m.digest]));
+      const selected = new Set(account.evidence.map(m => pinKey(m.pin)));
+      if (!account.evidence.every(m => covered.get(pinKey(m.pin)) === m.digest) ||
+          ![...account.examined, ...account.required, ...account.additional].every(pin => selected.has(pinKey(pin)))) return;
+    }
+  }
   const { requirement: _, ...renewal } = assessment;
   return { assessment, assessor, renewal };
 }
@@ -103,8 +120,8 @@ function assess(tx: Transaction, access: Access, work: Work, snapshot: Basis): C
   const verified = !!review && covered(tx, access, duty, requirement, review);
   const check: Check = {
     tag: 'check', pin: work.pin, work, issuer: access.actor, authority: duty.authority, at: now,
-    basis: { snapshot, requirement: requirement.pin, assessment: review?.assessment.pin ?? duty.assessment.pin,
-      coverage: duty.coverage, policy: requirement.policy },
+    basis: { snapshot, requirement: requirement.pin, coverage: duty.coverage, policy: requirement.policy,
+      assessment: review?.assessment.pin ?? work.adverse?.pin ?? duty.assessment.pin },
     ...(review?.renewal && { renewal: review.renewal }),
     result: verified ? 'verified' : 'failed', remediation: { open: !verified },
     reasons: [!review ? 'Renewed Curator judgement required' :
@@ -122,6 +139,30 @@ function assess(tx: Transaction, access: Access, work: Work, snapshot: Basis): C
     ...(adverse && { adverse: { pin: adverse.pin, at: adverse.at } }),
   };
   return { effect: check.pin, records: [check], work: next.due < requirement.period.until ? [next] : [] };
+}
+
+// A replacement reviewer follows the recorded check, never today's terms.
+// Historical membership itself can disclose a restricted member.
+export function readReconsideration(store: Store, access: Access, check: Pin) {
+  if (!boundedRequest({ access, check }) || check.context !== access.context) return;
+  return store.atomic(tx => {
+    const allowed = (pin: Pin) => pin.context === access.context && tx.archive?.permitted(access, pin, 'read');
+    if (!allowed(check)) return;
+    const record = tx.read('records', check);
+    if (record?.tag !== 'check' || !record.renewal?.reconsideration || !allowed(record.work.attachment) ||
+        !allowed(record.renewal.pin)) return;
+    const duty = tx.read('records', record.work.attachment);
+    if (duty?.tag !== 'attachment' || !allowed(duty.decision)) return;
+    const { subsequent, reassessed } = record.renewal.reconsideration;
+    for (const account of [subsequent, reassessed]) {
+      if (![account.proposal, account.policy, account.criterion, account.authority].every(allowed) ||
+          (account.coverage.assurance && !allowed(account.coverage.assurance)) ||
+          (account.coverage.criterion && !allowed(account.coverage.criterion)) ||
+          !account.coverage.stamps.every(s => allowed(s.scope)) ||
+          !account.coverage.members.every(m => allowed(m.pin))) return;
+    }
+    return structuredClone(record.renewal);
+  });
 }
 
 export function maintain(store: Store, access: Access, work: Work): Result {
