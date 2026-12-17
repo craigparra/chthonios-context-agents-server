@@ -27,6 +27,20 @@ Chthonios [revision history](../../../../chthonios/docs/iac/how-to.md#keep-revis
 | Consequential decision | Require sufficient assurance before commitment. |
 | Operational pruning | Check outstanding requirements before removing the original. |
 
-## Open question — how much evidence is enough?
+## Evidence sufficient for the purpose
 
-The [extract test](../../../test/memory-read.test.ts#L355) recovers the word “reads” from a verified byte range. A reviewer can establish that the word appeared in the source. The word alone cannot establish which consumer read which field. What must an extract preserve for a particular use?
+The [extract test](../../../test/memory-read.test.ts#L355) recovers the word “reads” from a verified byte range. A reviewer can establish that the word appeared in the source. The word alone cannot establish which consumer read which field.
+
+**Agreed.** Define the preservation requirement by what a future reviewer must be able to establish. The same extract can be sufficient for one purpose and inadequate for another.
+
+| Purpose | Evidence a reviewer may need |
+| --- | --- |
+| Verify a quotation | Exact extract, source revision and provenance. |
+| Verify a dependency | Relevant mapping, field definitions and namespace relationships. |
+| Reconsider an interpretation | Supporting material, surrounding context and qualifications. |
+| Reproduce an assessment | Evidence examined, criteria and applicable policy revisions. |
+| Investigate a consequential decision | Material supporting and contrary evidence, determinations and authority for the decision. |
+
+The evidence can form a subgraph of resources, Statements, definitions and relationships. A verified manifest can identify the exact revisions that belong together. Several manifests can share retained evidence within an authorised access boundary. Each use still needs its own [assessment of sufficiency](../../commitments-and-custody.md#what-memory-policy-governs).
+
+The Curator assesses whether the evidence serves the stated purpose within its mandate. The designated custodian maintains its availability and integrity. A successful integrity check alone cannot establish that the retained context answers the reviewer’s question.
