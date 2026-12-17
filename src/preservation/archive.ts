@@ -54,9 +54,9 @@ function source(store: Store, access: Access, commission: Pin | undefined, route
   const unavailable = (): Page => ({ route, state: 'unavailable', examined: 0, hits: [] });
   return {
     route,
-    authorised(query) {
+    authorised(query, visited = true) {
       const items = visible(store, access, commission, route, query);
-      return !!items && (!first || isDeepStrictEqual(items, first));
+      return !!items && (!visited || !first || isDeepStrictEqual(items, first));
     },
     page(query, cursor) {
       const items = visible(store, access, commission, route, query);

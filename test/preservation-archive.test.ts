@@ -141,6 +141,22 @@ test('Librarian research is limited to the commissioned task, recipient and peri
   assert.equal(retrieve(service, librarian, entry), undefined);
 });
 
+test('a one-page search reusing sources checks only the current traversal for visibility changes', async () => {
+  const { service, store, research, commission, reviewer, copy } = await archivedCase();
+  service.permitRetained(reviewer, copy);
+  const routes = sources(store, research.access, commission);
+  assert.deepEqual(discover(research, routes).selected.map(h => h.entry.revision), ['8', '7']);
+  service.allowPin(reviewer, copy.pin, 'read', false);
+  const limited = { ...research, remaining: { ...research.remaining, pages: 1 } };
+  const reused = discover(limited, routes);
+  assert.deepEqual(reused.selected.map(h => h.entry.revision), ['8']);
+  assert.deepEqual(reused, discover(limited, sources(store, research.access, commission)));
+
+  // A route skipped for budget still takes part in final authority checks.
+  service.allowPin(research.access, commission, 'temporal', false);
+  assert.deepEqual(discover(limited, routes).selected, []);
+});
+
 test('disposition references require separate grants on the source and each record', async () => {
   const { store, service, reviewer, source, copy } = await archivedCase();
   service.permitRetained(reviewer, copy);

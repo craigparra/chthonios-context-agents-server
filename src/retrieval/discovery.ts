@@ -32,7 +32,8 @@ export type Page = Readonly<{
 export type Source = Readonly<{
   route: Route;
   // Query authority is shared across routes, independent of index availability.
-  authorised(q: Query): boolean;
+  // Check page visibility only for sources visited in this traversal.
+  authorised(q: Query, visited?: boolean): boolean;
   page(q: Query, cursor?: string): Page;
 }>;
 export type Search = Readonly<{
@@ -110,6 +111,7 @@ export function discover(q: Query, sources: readonly Source[]): Search {
   const remaining = { ...allowance(q) };
   let examined = 0;
   const routes: Page[] = [];
+  const visited = new Set<Source>();
   // Give each permitted index a turn before following another continuation.
   const pending = q.profile.routes.map((route, i) => {
     const source = sources.find(s => s.route === route);
@@ -120,6 +122,7 @@ export function discover(q: Query, sources: readonly Source[]): Search {
     const turn = pending.shift()!;
     const { source, i, cursors } = turn;
     if (!source) continue;
+    visited.add(source);
     const previous = routes[i]!;
     const page = source.page({ ...q, remaining: { ...remaining } }, previous.continuation);
     remaining.pages--;
@@ -144,7 +147,7 @@ export function discover(q: Query, sources: readonly Source[]): Search {
       pending.push(turn);
     }
   }
-  if (sources.some(source => q.profile.routes.includes(source.route) && !source.authorised(q))) {
+  if (sources.some(source => q.profile.routes.includes(source.route) && !source.authorised(q, visited.has(source)))) {
     return { routes: routes.map(({ route, examined }) => ({ route, examined, hits: [], state: 'unavailable' })),
       examined, hits: [], selected: [] };
   }
