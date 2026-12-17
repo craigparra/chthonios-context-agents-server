@@ -66,6 +66,21 @@ If a traversal or spending limit prevents completion, record the shortfall and t
 
 Suppose an analyst makes a determination on Monday, another analyst discovers a material counterexample on Tuesday and the custodian completes preservation on Wednesday. Record Tuesday’s discovery as subsequent knowledge. The counterexample may also have been available on Monday. Establish that separately before including it in Monday’s available knowledge. Neither its availability nor its discovery on Tuesday establishes that the original analyst considered it.
 
-## Open question — how much evidence of past availability should we retain?
+## Shared historical coverage
 
-The [ResourceScope contract](../../../../chthonios/docs/iac/resource-scope-contract.md) rechecks current access on every page. Permissions can change without advancing the collection revision. Observation handles expire, and only a terminal page with the required coverage authority can establish complete or incomplete coverage. What must survive so a reviewer can establish what Monday’s analyst could have discovered?
+**Agreed.** Policy sets the evidence of past availability required for each determination, proportionate to its significance. Several determinations can share a verifiable record of historical scope membership and effective access when the relevant scope, revisions and authorised views coincide. Each determination identifies which record applies to it.
+
+| Significance | What policy requires |
+| --- | --- |
+| Routine observation | Scope and revision references. |
+| Operational determination | Relevant coverage, retrieval criteria and limits. |
+| Consequential determination | Verifiable historical membership and effective access. |
+| Constitutional decision | Explicit assurance of required coverage before commitment. |
+
+The [ResourceScope contract](../../../../chthonios/docs/iac/resource-scope-contract.md) rechecks current access on every page. Permissions can change without advancing the collection revision. Observation handles expire, and only a terminal page with the required coverage authority can establish complete or incomplete coverage. A fresh query cannot establish what Monday’s analyst could see. If historical coverage is unknown, record that uncertainty. Failure to recover a counterexample today cannot establish its absence on Monday.
+
+Shared snapshots and incremental changes are one possible implementation. Preserve material content according to the [purpose of the review](#evidence-sufficient-for-the-purpose). A record of scope membership alone cannot recover the contents of Ledger revision 7.
+
+## Open question — who decides when to prune?
+
+The [memory policy](../../commitments-and-custody.md#what-memory-policy-governs) separates retention, verification and disposition. Once the custodian has verified preservation, who may authorise removal from operational memory, and which cases require the Curator’s judgement?
