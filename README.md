@@ -1,8 +1,14 @@
 # Chthonios Agent Server
 
-The agent server coordinates agents that can take responsibility for work across sessions. The standing Secretariat serves multiple panels. A temporary analyst has a narrower assignment, such as checking how Ledger uses an order number. A worker process can exit while the appointment and its obligations remain.
+The agent server coordinates agents that can take responsibility for work across sessions. The **Secretary** is the standing agent you will talk to in the CLI. It represents the **Secretariat**, the office that coordinates work across panels. A temporary analyst has a narrower assignment, such as checking how Ledger uses an order number. A worker process can exit while the appointment and its obligations remain.
 
 **Status** — [Development prototype](VERSION). Identity, supervised execution, memory formation, bounded retrieval, class memory, preservation and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests supply an in-memory Chthonios service, synthetic principals and a scripted AI SDK provider. There is no published release or live service adapter.
+
+## Next delivery — a live agent you can use
+
+Follow the [3.3f delivery plan](docs/live-agents.md). Start with a real AI SDK request using an OpenCode Go key. Deploy the server, trigger an analyst from an ingest Event, and inspect the answer it produced with a persona and skill fetched from Chthonios. Then ask the Secretary to arrange the same check and return to the conversation after closing the CLI.
+
+The commands below run the offline prototype. Live provider access, the deployment entry point and the interactive Secretary are the next deliverables.
 
 ## Run the prototype
 
@@ -46,7 +52,7 @@ Delivery is best effort. An accepted publication can be lost. A replacement clie
 
 The [memory rehearsal](docs/memory.md) follows the [3.3b design](docs/superpowers/specs/2026-12-16-memory-formation-design.md). It retrieves individual verified entries. The [3.3c rehearsal](docs/retrieval.md) adds bounded retrieval and conditional decisions. The [roadmap](docs/architecture.md#memory-and-continuity) follows a shared lesson through class memory and a citation through preservation.
 
-**Next is 3.3f — live integration and scale.** The prototype already exercises HTTP dispatch (3.4) and one bounded research commission (3.5). Scheduling, general commissioning and live Chthonios integration remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
+Broader restart and scale checks follow the first live demonstrations. The prototype already exercises HTTP dispatch (3.4) and one bounded research commission (3.5). Scheduling, general commissioning and live Chthonios integration remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
 
 - [Memory implementation plan](docs/superpowers/plans/2026-12-16-memory-formation.md) and [working notes](docs/superpowers/notes/2026-12-16-memory-model.md)
 - [Memory vocabulary](../chthonios-context/memory/index.md) and [Ledger claims and corrections](../chthonios-context/memory/examples/README.md)

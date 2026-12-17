@@ -45,4 +45,4 @@ The test compares prompts, scripted replies including proof requests, ordered gu
 
 ## Limits
 
-The [approved design](superpowers/specs/2026-12-17-class-memory-design.md) covers the offline rehearsal. Archive retrieval and preservation belong to 3.3e. Live integration, service restart recovery and scale testing belong to 3.3f. General commissioning remains in 3.5.
+The [approved design](superpowers/specs/2026-12-17-class-memory-design.md) covers the offline rehearsal. The [preservation rehearsal](preservation.md) covers archive retrieval in 3.3e. [Phase 3.3f](live-agents.md) starts with live model execution and an interactive Secretary. Service restart recovery and scale testing follow. General commissioning remains in 3.5.

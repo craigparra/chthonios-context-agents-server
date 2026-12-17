@@ -1,5 +1,15 @@
 # How the Secretariat remembers a Ledger review
 
+**Next delivery** — [Run a live agent and talk to the Secretary](live-agents.md). The first step is a real provider call through the AI SDK. The workflow below describes the longer-term system and the parts already exercised offline.
+
+## The Secretary and the Secretariat
+
+Ask the **Secretary** in your terminal to check Ledger after the next ingest. The Secretary is a persistent standing agent with its own persona and conversation history. The CLI connects to it. Opening another terminal or switching models leaves the appointment intact.
+
+The **Secretariat** is the office the Secretary represents. The office can keep a duty open while an analyst investigates and the person who requested the work is offline. When the Secretary reports the outcome it identifies the analyst, the evidence and any decision still owed. The existing rehearsals use one standing coordinator called Secretariat to exercise the office’s responsibilities. They do not yet provide the interactive Secretary.
+
+## The Ledger review
+
 An analyst finds that Ledger reads an order number through an alias in mapping revision 7. The Secretariat accepts a duty to check the architect’s eventual plan against that finding. The analyst finishes, the worker exits and the plan arrives a month later. **How does the Secretariat know what it still owes?**
 
 The answer starts with the accepted duty in Chthonios. Even if every notification is lost, the duty remains open until an authorised decision closes it, transfers it or escalates it.
@@ -84,6 +94,7 @@ The [Phase 3 roadmap](../../chthonios-context-agents/docs/chthonios-vision.md#th
 | [3.3c · Retrieval](retrieval.md) · [Approved design](superpowers/specs/2026-12-16-bounded-retrieval-design.md) · [Plan](superpowers/plans/2026-12-16-bounded-retrieval.md) · [Working decisions](superpowers/notes/2026-12-16-bounded-retrieval.md) | The Secretariat commissions the Librarian, recovers its notes and reconsiders a Ledger counterexample even when its notification is lost. |
 | [3.3d · Class memory](class-memory.md) · [Approved design](superpowers/specs/2026-12-17-class-memory-design.md) · [Plan](superpowers/plans/2026-12-17-class-memory.md) · [Working decisions](superpowers/notes/2026-12-17-class-memory.md) | A new analyst can learn an authorised lesson about aliases after both original analysts retire. Private working notes stay with their owner. |
 | [3.3e · Preservation and curation](preservation.md) · [Approved design](superpowers/specs/2026-12-17-preservation-and-curation-design.md) · [Plan](superpowers/plans/2026-12-17-preservation-and-curation.md) · [Working decisions](superpowers/notes/2026-12-17-preservation-and-curation.md) | Follow an authorised citation to the retained revision or report a gap. Routine searches stay out of the archive. |
-| 3.3f · Live integration and scale | Verify persistence across restarts and measure retrieval quality and cost as the history grows to millions of observations. |
+| [3.3f · Live agents and the interactive Secretary](live-agents.md) | First get a real response through the AI SDK. Deploy a service that runs an analyst on a real Event. Give the Secretary a CLI conversation that survives reconnection. |
+| 3.3f · Follow-through | Verify the wider workflow across Chthonios restarts and measure retrieval quality and cost as history grows to millions of observations. |
 
 The Ledger rehearsal also exercises a narrow part of 3.5. The Librarian’s finding informs the Secretariat’s determination. General commissioning and scheduling remain open.
