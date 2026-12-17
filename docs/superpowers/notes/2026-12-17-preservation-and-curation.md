@@ -12,6 +12,21 @@ Keep the original identity, revision, provenance and citation. Share a retained 
 
 [Routine searches exclude archives](2026-12-16-memory-model.md#agreed-archive-access). An authorised reader can follow a citation directly. The Librarian can undertake a wider commissioned investigation. The Curator can restore material to operational use under its mandate. The archive namespace prefix remains a proposal.
 
-## Open question — when is preservation assured?
+## Preservation at consequential boundaries
 
-Chthonios [revision history](../../../../chthonios/docs/iac/how-to.md#keep-revision-history) supports [duration or count limits](../../../../chthonios/docs/iac/resource-reference.md#resourcelogpolicy). An example policy could require evidence for seven years while its source keeps only the latest hundred revisions. Revision 7 could disappear before the first scheduled archival review. What assurance must the custodian obtain before a consequential decision relies on it?
+Chthonios [revision history](../../../../chthonios/docs/iac/how-to.md#keep-revision-history) supports [duration or count limits](../../../../chthonios/docs/iac/resource-reference.md#resourcelogpolicy). An example policy could require evidence for seven years while its source keeps only the latest hundred revisions. Revision 7 could disappear before the first scheduled archival review. A count limit alone cannot assure seven years of availability.
+
+**Agreed.** Preservation is a commitment to continuing availability. Policy determines when it arises, what must remain available and for how long. Before committing a consequential decision, verify that the evidence it materially relies on has the required coverage. The [designated custodian](../../commitments-and-custody.md#standing-acceptance-and-custody) can meet the requirement through a dependable existing retention arrangement, a retained snapshot or an authorised verified extract. Archival is one way to fulfil that commitment.
+
+| Occasion | Example policy requirement |
+| --- | --- |
+| Routine observation | Record the source reference and exact revision. |
+| Deliberate recollection | Preserve evidence according to significance. |
+| Contribution to class memory | Establish continuing availability for its intended use. |
+| Endorsement of a lesson | Verify coverage of the material supporting evidence. |
+| Consequential decision | Require sufficient assurance before commitment. |
+| Operational pruning | Check outstanding requirements before removing the original. |
+
+## Open question — how much evidence is enough?
+
+The [extract test](../../../test/memory-read.test.ts#L355) recovers the word “reads” from a verified byte range. A reviewer can establish that the word appeared in the source. The word alone cannot establish which consumer read which field. What must an extract preserve for a particular use?
