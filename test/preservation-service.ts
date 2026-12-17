@@ -10,6 +10,8 @@ import { submitMemory } from '../src/memory/submission.ts';
 import { verify } from '../src/memory/verification.ts';
 import type { LedgerIndex } from '../src/preservation/archive.ts';
 import type { Attachment, Custody, Determination, Formation, Retained, Terms } from '../src/preservation/commitment.ts';
+import type { Disposed, Disposition } from '../src/preservation/disposition.ts';
+import type { Impact } from '../src/preservation/impact.ts';
 import { select, type Frame } from '../src/preservation/manifest.ts';
 import type { Operation } from '../src/preservation/operations.ts';
 import type { Pruning, Review, Rule } from '../src/preservation/pruning.ts';
@@ -17,6 +19,7 @@ import type { Basis } from '../src/retrieval/basis.ts';
 import type { Query } from '../src/retrieval/discovery.ts';
 import { started } from './execution-fixture.ts';
 import { MemoryService } from './memory-service.ts';
+import { DispositionFile } from './preservation-disposition.ts';
 import { monday, ordersPin, preservationEvidence, preservationRequirement } from './preservation-fixture.ts';
 import { PreservationStore } from './preservation-store.ts';
 
@@ -45,6 +48,8 @@ function determinationInputs(frame: Frame, assessment: Pin) {
 }
 
 export class PreservationService extends MemoryService {
+  #file?: DispositionFile;
+  #survivors: DispositionFile['derived'] = [];
   #index?: Omit<LedgerIndex, 'operational'>;
   #rules = new Map<string, Omit<Rule, 'held' | 'complete' | 'delegated'>>();
   incomplete = new Set<string>();
@@ -58,7 +63,27 @@ export class PreservationService extends MemoryService {
   protectedUntil = 10000;
   exhausted = new Set<string>();
   reassessSince = new Map<string, number>();
-  readonly store = new PreservationStore(() => this.policy.now(), {
+  readonly store: PreservationStore = new PreservationStore(() => this.policy.now(), {
+    disposition: {
+      resolve: order => {
+        const file = this.#file;
+        if (!file || !this.#canMaintain(custodian) || !isDeepStrictEqual(order, file.facts.order.pin)) return;
+        const { source, facts } = file;
+        const key = pinKey(source);
+        const current = this.store.holdings(source);
+        const extract = this.memoryCopy(source);
+        if (!current || !extract || !source.namespace) return;
+        const original = this.submissionMaterial({ ...source, namespace: source.namespace });
+        if (original && original.identity !== source.identity) return;
+        const rows = file.rows(current, extract);
+        return { ...facts, rows, original, extract, history: this.#history.get(key),
+          held: rows.some(row => this.holds.has(pinKey(row.pin))) ||
+            current.obligations.some(pin => this.holds.has(pinKey(pin))),
+          complete: !this.incomplete.has(key) && current.uses === facts.uses };
+      },
+      delegated: review => this.#file?.delegated(review) === true,
+    },
+    stageDisposition: (record, actions) => this.#stageDisposition(record, actions),
     rules: access => {
       if (!this.#canMaintain(access)) return [];
       const curator = { ...access, actor: 'Curator' };
@@ -157,6 +182,59 @@ export class PreservationService extends MemoryService {
     this.#rules.set(key, structuredClone({ ...rule, review }));
     this.store.touchProtected();
     return { ...basis, decision: review.pin };
+  }
+
+  scheduleDisposition(source: Pin, basis: Basis, action: Disposition['action']) {
+    const current = this.store.holdings(source);
+    if (!current) throw Error('No retained Ledger revision');
+    this.#file = new DispositionFile(this, custodian, source, current, action, this.memoryCopy(source));
+    return this.#file.request(this, custodian, basis);
+  }
+
+  dispositionFacts() {
+    return structuredClone(this.#file!.facts);
+  }
+
+  setDispositionFacts(facts: DispositionFile['facts']) {
+    this.#file!.facts = structuredClone(facts);
+    this.store.touchProtected();
+  }
+
+  #stageDisposition(record: Disposed, actions: Impact['actions']) {
+    const { source } = record;
+    const key = pinKey(source);
+    const file = this.#file;
+    const history = this.#history.get(key) ?? [];
+    if (!file || !source.namespace || history.length >= 64 || pinKey(file.source) !== key) return;
+    const publish = () => this.#history.set(key, [...history, record.pin]);
+    if (record.action === 'retain') return publish;
+    const extract = this.memoryCopy(source);
+    const remove = new Set(actions.filter(a => a.action === 'remove').map(a => pinKey(a.item)));
+    if (!extract || !remove.has(pinKey(extract.location)) || file.staging.some(r => !remove.has(pinKey(r.pin)))) return;
+    const clear = this.stageCopyRemoval(source, extract.location);
+    const survivors = file.surviving(actions);
+    if (!clear || !survivors) return;
+    const original = this.stageRemoval({ ...source, namespace: source.namespace });
+    return () => {
+      original?.();
+      clear();
+      this.#survivors = survivors;
+      this.#file = undefined;
+      publish();
+    };
+  }
+
+  // Privileged inspection bypasses every reader projection and missing flag.
+  inventory() {
+    const memory = this.memoryInventory();
+    const store = this.store.inventory();
+    return structuredClone({
+      ...store, ...this.store.indexes(), materials: memory.materials, memory,
+      copies: store.inventory, affectedExtracts: memory.copies.map(([, copy]) => copy),
+      staging: this.#file?.staging ?? [], derived: this.#file?.derived ?? this.#survivors,
+      impact: this.#file?.facts, terms: [...this.#terms], rules: [...this.#rules],
+      history: [...this.#history], ledger: this.#index,
+    });
   }
 
   recordHistory(source: Pin, record: Pin) {

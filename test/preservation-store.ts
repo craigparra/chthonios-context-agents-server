@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Archive } from '../src/preservation/archive.ts';
+import type { Disposed, DispositionRegistry } from '../src/preservation/disposition.ts';
+import type { Impact } from '../src/preservation/impact.ts';
 import type { PruningRegistry } from '../src/preservation/pruning.ts';
 import type { Check, Maintenance, Work } from '../src/preservation/maintenance.ts';
 import type { Attachment, Custody, Formation, Retained } from '../src/preservation/commitment.ts';
@@ -19,6 +21,8 @@ function queueKey(context: string, programme: string, actor: string) {
 }
 
 type CustodyService = Custody & Archive & Pick<Maintenance, 'checkpoint' | 'destination'> & {
+  disposition: DispositionRegistry;
+  stageDisposition(record: Disposed, actions: Impact['actions']): (() => void) | undefined;
   rules: PruningRegistry['rules'];
   stageRemoval(source: Pin): (() => void) | undefined;
   canMaintain(access: Access, duty?: Attachment): boolean;
@@ -35,6 +39,7 @@ export class PreservationStore implements Store {
     records: new Map(), reservations: new Map(), work: new Map(), index: new Map(), inventory: new Map(),
   };
   readonly #custody?: CustodyService;
+  #disposed = new Map<string, Disposed>();
   #reserved = new Map<string, number>();
   #copies = new Map<string, string[]>();
   #queues = new Map<string, Map<string, Work>>();
@@ -95,6 +100,44 @@ export class PreservationStore implements Store {
       records: [...records.values()], reservations: [...reservations.values()], work: [...work.values()],
       index: [...index.values()], inventory: [...inventory.values()], operations: [...this.#operations],
     });
+  }
+
+  indexes() {
+    return structuredClone({
+      locations: [...this.#copies], links: [...this.#links], dependants: [...this.#dependants],
+      queues: [...this.#queues].map(([id, queue]) => [id, [...queue]]), resumes: [...this.#resumes],
+      latest: [...this.#latest], bases: [...this.#bases], reserved: [...this.#reserved], disposed: [...this.#disposed],
+    });
+  }
+
+  holdings(source: Pin) {
+    const key = pinKey(source);
+    const index = this.#dependants.get(key);
+    if (!index || !index.attachments.length || this.#facts.inventory.size > 256 || this.#facts.work.size > 256) return;
+    const decisions: Pin[] = [];
+    const obligations: Pin[] = [];
+    for (const pin of index.attachments) {
+      const duty = this.#facts.records.get(pinKey(pin));
+      if (duty?.tag !== 'attachment') return;
+      const decision = this.#facts.records.get(pinKey(duty.decision));
+      if (decision?.tag !== 'decision' || pinKey(decision.attachment) !== pinKey(pin)) return;
+      decisions.push(decision.pin);
+      obligations.push(duty.pin, duty.requirement.pin);
+    }
+    const locations: Pin[] = [];
+    let copy: Retained | undefined;
+    for (const item of this.#facts.inventory.values()) {
+      if (pinKey(item.source) !== key) continue;
+      if (item.tag !== 'retained') return;
+      const provenance = this.#facts.records.get(pinKey(item.provenance.pin));
+      if (provenance?.tag !== 'provenance' || !isDeepStrictEqual(provenance.provenance, item.provenance) ||
+          pinKey(item.provenance.source) !== key || pinKey(item.provenance.location) !== pinKey(item.pin)) return;
+      copy ??= item;
+      locations.push(item.pin);
+    }
+    if (copy && isDeepStrictEqual(locations.map(pinKey), this.#copies.get(key))) {
+      return structuredClone({ uses: index.revision, locations, copy, decisions, obligations });
+    }
   }
 
   reserved(undertaking: Pin): number {
@@ -162,6 +205,10 @@ export class PreservationStore implements Store {
       }
       const custody = this.#custody;
       return run({
+        disposition: custody && {
+          resolve: order => observe(() => custody.disposition.resolve(order)),
+          delegated: review => observe(() => custody.disposition.delegated(review)),
+        },
         pruning: custody && {
           rules: access => observe(() => custody.rules(access)),
           dependencies: source => {
@@ -211,6 +258,9 @@ export class PreservationStore implements Store {
           // Recovery checks the committed effect, even on conflicting reuse
           // through a different operation. It never reconstructs the evidence.
           const saved = this.#facts.records.get(pinKey(effect));
+          if (saved?.tag === 'disposition') return saved.executor === access.actor &&
+            custody?.canMaintain(access) === true && custody.permitted(access, saved.source, saved.action) &&
+            [saved.source, saved.pin, saved.order, saved.policy].every(p => custody.permitted(access, p, 'disposition'));
           if (saved?.tag === 'pruned') return saved.issuer === access.actor &&
             custody?.canMaintain(access) === true && custody.permitted(access, saved.source, 'prune') &&
             custody.permitted(access, saved.source, 'read') && custody.permitted(access, saved.policy, 'read');
@@ -237,6 +287,45 @@ export class PreservationStore implements Store {
     }
   }
 
+  #stageDisposition(record: Disposed, actions: Impact['actions'], writes: (() => void)[]) {
+    const { source, action } = record;
+    const key = pinKey(source);
+    if (this.#disposed.has(key)) return false;
+    const install = this.#custody?.stageDisposition(record, actions);
+    if (!install) return false;
+    writes.push(install, () => this.#disposed.set(key, record));
+    const attachments = this.#dependants.get(key)?.attachments;
+    if (!attachments || this.#facts.work.size > 256) return false;
+    const duties = new Set(attachments.map(pinKey));
+    for (const [id, work] of this.#facts.work) {
+      if (!duties.has(pinKey(work.attachment))) continue;
+      const duty = this.#facts.records.get(pinKey(work.attachment));
+      if (duty?.tag !== 'attachment') return false;
+      const { programme, custodian } = duty.undertaking;
+      const queue = this.#queues.get(queueKey(source.context, programme, custodian));
+      writes.push(() => { this.#facts.work.delete(id); queue?.delete(id); this.#bases.delete(id); });
+    }
+    if (action === 'retain') return true;
+    const remove = new Set(actions.filter(a => a.action === 'remove').map(a => pinKey(a.item)));
+    const holdings = this.holdings(source);
+    if (!holdings || !remove.has(key)) return false;
+    for (const pin of holdings.locations) {
+      const id = pinKey(pin);
+      const copy = this.#facts.inventory.get(id);
+      if (!remove.has(id) || copy?.tag !== 'retained') return false;
+      const provenance = pinKey(copy.provenance.pin);
+      writes.push(() => { this.#facts.inventory.delete(id); this.#facts.records.delete(provenance); });
+    }
+    for (const duty of duties) {
+      const relation = JSON.stringify([duty, key]);
+      const id = this.#links.get(relation);
+      if (!id) return false;
+      writes.push(() => { this.#facts.index.delete(id); this.#links.delete(relation); });
+    }
+    writes.push(() => { this.#copies.delete(key); this.#dependants.delete(key); });
+    return true;
+  }
+
   #publish(key: string, saved: Committed, change: Change, confirm: Parameters<Transaction['publish']>[3]): Result {
     if (!boundedChange(change)) return { kind: 'pending' };
     const effect = pinKey(saved.receipt.effect);
@@ -254,6 +343,11 @@ export class PreservationStore implements Store {
       return true;
     }
     const { records, reservations, work, index, inventory } = this.#facts;
+    // Refuse even a never-before-seen write for a destroyed revision.
+    const destroyed = (pin: Pin) => this.#disposed.get(pinKey(pin))?.action === 'destroy';
+    if (batch.inventory?.some(row => destroyed(row.source)) || batch.index?.some(row => destroyed(row.subject))) {
+      return { kind: 'pending' };
+    }
     if (!stage(records, batch.records) || !stage(reservations, batch.reservations) ||
         !stage(work, batch.work) || !stage(index, batch.index) || !stage(inventory, batch.inventory)) {
       return { kind: 'pending' };
@@ -274,6 +368,8 @@ export class PreservationStore implements Store {
       writes.push(() => this.#links.set(relation, pinKey(row.pin)));
     }
     for (const row of batch.records) {
+      if (row.tag === 'disposition' &&
+          (!batch.disposition || !this.#stageDisposition(row, batch.disposition, writes))) return { kind: 'pending' };
       if (row.tag === 'pruned') {
         const remove = this.#custody?.stageRemoval(row.source);
         if (!remove) return { kind: 'pending' };
@@ -323,7 +419,11 @@ export class PreservationStore implements Store {
     const receipt = structuredClone(saved.receipt);
     const mutate = this.#beforePublish;
     this.#beforePublish = undefined;
-    mutate?.();
+    if (mutate) {
+      // Model a competing transaction between staging and the write barrier.
+      this.#inTransaction = false;
+      try { mutate(); } finally { this.#inTransaction = true; }
+    }
     const rejected = confirm();
     if (rejected) return { kind: rejected };
     if (this.#operations.has(key)) return { kind: 'conflict' };

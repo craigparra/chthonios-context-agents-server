@@ -4,6 +4,8 @@ import { validText } from '../execution/terms.ts';
 import type { Operation, Receipt, Result } from '../lessons/operations.ts';
 import type { Access, Pin } from '../memory/policy.ts';
 import { sameBasis, type Basis } from '../retrieval/basis.ts';
+import type { Disposed, DispositionRegistry } from './disposition.ts';
+import type { Impact } from './impact.ts';
 import type { Pruned, PruningRegistry } from './pruning.ts';
 import type { Archive, Restoration } from './archive.ts';
 import type { CommitmentRecord, Custody, Retained } from './commitment.ts';
@@ -13,7 +15,7 @@ export type { Operation, Receipt, Result };
 
 // Extend each collection with its own domain variants. Only inventory holds material.
 export type Facts = {
-  records: Readonly<{ pin: Pin; tag: 'effect' }> | CommitmentRecord | Check | Restoration | Pruned;
+  records: Readonly<{ pin: Pin; tag: 'effect' }> | CommitmentRecord | Check | Restoration | Pruned | Disposed;
   reservations: Readonly<{ pin: Pin; decision: Pin; undertaking?: Pin }>;
   work: Work | Readonly<{ pin: Pin; attachment: Pin; action?: undefined }>;
   index: Readonly<{ pin: Pin; subject: Pin; attachment?: Pin }>;
@@ -22,6 +24,7 @@ export type Facts = {
 
 export type Change = Readonly<{
   effect: Pin;
+  disposition?: Impact['actions'];
   records: readonly Facts['records'][];
 } & { [K in Exclude<keyof Facts, 'records'>]?: readonly Facts[K][] }>;
 
@@ -29,6 +32,7 @@ export type Committed = Readonly<{ target: Pin; digest: string; receipt: Receipt
 type Rejection = 'pending' | 'stale' | 'denied';
 
 export interface Transaction {
+  readonly disposition?: DispositionRegistry;
   readonly pruning?: PruningRegistry;
   readonly archive?: Archive;
   readonly custody?: Custody;
@@ -103,11 +107,11 @@ export function boundedRequest(value: unknown): boolean {
 // Count all sections together, including metadata and any inventory text.
 export function boundedChange(change: Change): boolean {
   if (!bounded(change, 65536, 4 * 1024 * 1024)) return false;
-  for (const key of ['records', 'reservations', 'work', 'index', 'inventory']) {
+  for (const key of ['records', 'reservations', 'work', 'index', 'inventory', 'disposition']) {
     const descriptor = Object.getOwnPropertyDescriptor(change, key);
     if (descriptor && (!descriptor.enumerable || !('value' in descriptor) || !Array.isArray(descriptor.value))) return false;
   }
-  const sections = [change.records, change.reservations, change.work, change.index, change.inventory];
+  const sections = [change.records, change.reservations, change.work, change.index, change.inventory, change.disposition];
   const rows = sections.reduce((sum, section) => sum + (section?.length ?? 0), 0);
   return rows <= 256;
 }
@@ -124,7 +128,7 @@ export function apply<T>(
   const { id, owner, target, basis } = operation;
   if (!validText(id) || !validText(owner) || target.context !== caller.context ||
       basis.context !== caller.context) return { kind: 'denied' };
-  const key = JSON.stringify([caller.context, owner, id]);
+  const key = createHash('sha256').update(JSON.stringify([caller.context, owner, id])).digest('hex');
   return store.atomic(tx => {
     if (!tx.authorised(caller, owner, target)) return { kind: 'denied' };
     const prior = tx.prior(key);

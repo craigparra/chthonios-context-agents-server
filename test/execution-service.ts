@@ -150,6 +150,13 @@ export class ExecutionFixture implements ContextService {
     this.materials.set(id, { content: structuredClone(content), identity });
   }
 
+  protected executionInventory() {
+    return structuredClone({
+      materials: [...this.materials.values()],
+      journal: [...this.entries.values()].map(({ snapshot, settled }) => ({ snapshot, settled })),
+    });
+  }
+
   protected submissionMaterial(ref: ResourceRef) {
     const id = JSON.stringify([resourceKey(ref), false]);
     const material = this.materials.get(id);

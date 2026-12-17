@@ -385,9 +385,36 @@ export class MemoryService extends ExecutionFixture implements ReconciliationSto
   private copies = new Map<string, Copy>();
   private responses = new Map<string, Response[]>();
 
+  protected memoryInventory() {
+    return structuredClone({
+      ...this.executionInventory(),
+      copies: [...this.copies], provenance: [...this.provenance], responses: [...this.responses],
+      activities: [...this.activities], receipts: [...this.operations], groups: [...this.groups],
+      observations: [...this.observations], submissions: [...this.submissions], outputs: [...this.written],
+      reviews: [...this.reviews], entries: [...this.entryRequests], journalPins: [...this.journalPins],
+      missing: [...this.missing],
+    });
+  }
+
+  protected memoryCopy(source: Pin) {
+    return structuredClone(this.copies.get(pinKey(source)));
+  }
+
+  protected stageCopyRemoval(source: Pin, location: Pin) {
+    const key = pinKey(source);
+    const copy = this.copies.get(key);
+    if (!copy || pinKey(copy.location) !== pinKey(location) || pinKey(copy.provenance.source) !== key ||
+        !isDeepStrictEqual(this.provenance.get(pinKey(copy.provenance.pin)), copy.provenance)) return;
+    return () => {
+      this.copies.delete(key);
+      this.provenance.delete(pinKey(copy.provenance.pin));
+    };
+  }
+
   seedResponses(receipt: Receipt, rows: Response[]) {
     this.responses.set(receipt.request, structuredClone(rows));
   }
+
 
   seedProvenance(record: Copy['provenance']) {
     const key = pinKey(record.pin);
