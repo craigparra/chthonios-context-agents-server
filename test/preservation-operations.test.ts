@@ -151,3 +151,28 @@ test('only pin metadata reaches the journal and receipt', () => {
   assert.deepEqual(result.receipt.effect, change.effect);
   assert.ok(!JSON.stringify(store.inventory().operations).includes('private passage'));
 });
+
+test('deep and oversized requests fail closed before key construction or preparation', () => {
+  const { access, op, store } = fixture();
+  let payload: unknown = null;
+  for (let i = 0; i < 4000; i++) payload = { child: payload };
+  const denied = { kind: 'denied' };
+  assert.deepEqual(apply(new PreservationStore(), access, { ...op, payload }, unexpected), denied);
+  assert.deepEqual(apply(store, access, { ...op, payload }, unexpected), denied);
+  assert.deepEqual(apply(store, access, { ...op, id: '→'.repeat(400000) }, unexpected), denied);
+  assert.equal(store.effects(), 0);
+});
+
+test('aggregate row and UTF-8 byte limits reject the whole publication', () => {
+  const { access, op, store, change } = fixture();
+  const before = store.inventory();
+  const work = Array.from({ length: 256 }, (_, i) => ({ pin: pin('Work' + i), attachment: pin('Attachment') }));
+  const inventory = Array.from({ length: 5 }, (_, i) => ({
+    pin: pin('Copy' + i), source: op.payload.entry, text: '→'.repeat(300000),
+  }));
+  for (const batch of [{ ...change, work }, { ...change, inventory }]) {
+    assert.deepEqual(apply(store, access, op, () => batch), { kind: 'pending' });
+    assert.deepEqual(store.inventory(), before);
+  }
+  assert.equal(apply(store, access, op, () => change).kind, 'committed');
+});

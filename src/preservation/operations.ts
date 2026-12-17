@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, type Hash } from 'node:crypto';
+import { types } from 'node:util';
 import { validText } from '../execution/terms.ts';
 import type { Operation, Receipt, Result } from '../lessons/operations.ts';
 import type { Access, Pin } from '../memory/policy.ts';
@@ -44,41 +45,62 @@ function metadata({ context, apiVersion, namespace, kind, name, identity, revisi
   return { context, apiVersion, ...(namespace === undefined ? {} : { namespace }), kind, name, identity, revision };
 }
 
-// Bind the whole request without journalling its payload. Encode plain data
-// with sorted field names, preserving array order and explicit undefined.
-function fingerprint(op: Operation<unknown>) {
-  const hash = createHash('sha256');
-  let remaining = 16384;
-  let bytes = 1024 * 1024;
+// Inspect plain data before cloning it. Accessors could return different
+// values on the next read, invalidating both the budget and the request hash.
+function bounded(input: unknown, remaining: number, bytes: number, hash?: Hash) {
+  function consume(text: string): boolean {
+    if (text.length > bytes) return false;
+    bytes -= Buffer.byteLength(text);
+    return bytes >= 0;
+  }
+
   function visit(value: unknown, depth: number): boolean {
     if (--remaining < 0 || depth > 32) return false;
     if (value && typeof value === 'object') {
+      if (types.isProxy(value)) return false;
       const array = Array.isArray(value);
-      if (!array && Object.getPrototypeOf(value) !== Object.prototype) return false;
-      const keys = Object.keys(value);
-      if (keys.length > remaining) return false;
-      hash.update(array ? '[' + value.length : '{');
-      for (const key of keys.sort()) {
-        bytes -= Buffer.byteLength(key);
-        if (bytes < 0) return false;
-        hash.update(JSON.stringify(key));
-        if (!visit((value as Record<string, unknown>)[key], depth + 1)) return false;
+      if (array ? value.length > remaining : Object.getPrototypeOf(value) !== Object.prototype) return false;
+      const keys: string[] = [];
+      for (const key in value) {
+        if (!Object.hasOwn(value, key)) continue;
+        if (keys.length >= remaining || !consume(key)) return false;
+        keys.push(key);
       }
-      hash.update(array ? ']' : '}');
+      if (array && keys.length < value.length) return false;
+      // Bind the whole request without journalling its payload. Preserve
+      // array positions and explicit undefined, ignoring object key order.
+      hash?.update(array ? '[' + value.length : '{');
+      if (hash) keys.sort();
+      for (const key of keys) {
+        const field = Object.getOwnPropertyDescriptor(value, key);
+        hash?.update(JSON.stringify(key));
+        if (!field || !('value' in field) || !visit(field.value, depth + 1)) return false;
+      }
+      hash?.update(array ? ']' : '}');
     } else {
-      if (typeof value === 'bigint' || (typeof value === 'number' && !Number.isFinite(value))) return false;
-      if (typeof value === 'string') bytes -= Buffer.byteLength(value);
-      if (bytes < 0) return false;
-      hash.update(Object.is(value, -0) ? '-0' : JSON.stringify(value) ?? 'undefined');
+      if (typeof value === 'bigint' || typeof value === 'function' || typeof value === 'symbol') return false;
+      if (typeof value === 'number' && !Number.isFinite(value)) return false;
+      if (typeof value === 'string' && !consume(value)) return false;
+      hash?.update(Object.is(value, -0) ? '-0' : JSON.stringify(value) ?? 'undefined');
     }
     return true;
   }
-  return visit(op, 0) ? hash.digest('hex') : undefined;
+  return visit(input, 0);
+}
+
+// Count all sections together, including metadata and any inventory text.
+export function boundedChange(change: Change): boolean {
+  const sections = [change.records, change.reservations, change.work, change.index, change.inventory];
+  const rows = sections.reduce((sum, section) => sum + (section?.length ?? 0), 0);
+  return rows <= 256 && bounded(change, 65536, 4 * 1024 * 1024);
 }
 
 export function apply<T>(
   store: Store, access: Access, op: Operation<T>, decide: (tx: Transaction) => Change | Rejection,
 ): Result {
+  const hash = createHash('sha256');
+  if (!bounded(access, 16384, 1024 * 1024) || !bounded(op, 16384, 1024 * 1024, hash)) return { kind: 'denied' };
+  const digest = hash.digest('hex');
   const caller = structuredClone(access);
   const operation = structuredClone(op);
   const { id, owner, target, basis } = operation;
@@ -89,8 +111,6 @@ export function apply<T>(
     if (!tx.authorised(caller, owner, target)) return { kind: 'denied' };
     const prior = tx.prior(key);
     if (prior && !tx.authorised(caller, owner, prior.target, prior.receipt.effect)) return { kind: 'denied' };
-    const digest = fingerprint(operation);
-    if (!digest) return { kind: 'denied' };
     if (prior) return digest === prior.digest
       ? { kind: 'committed', receipt: structuredClone(prior.receipt) }
       : { kind: 'conflict' };

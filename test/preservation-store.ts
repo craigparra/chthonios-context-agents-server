@@ -1,6 +1,8 @@
 import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
-import type { Change, Committed, Facts, Result, Store, Transaction } from '../src/preservation/operations.ts';
+import {
+  boundedChange, type Change, type Committed, type Facts, type Result, type Store, type Transaction,
+} from '../src/preservation/operations.ts';
 
 function grantKey({ context, programme, actor, recipient, purpose }: Access, owner: string, pin: Pin) {
   return JSON.stringify([context, programme, actor, recipient, purpose, owner, pinKey(pin)]);
@@ -90,6 +92,7 @@ export class PreservationStore implements Store {
   }
 
   #publish(key: string, saved: Committed, change: Change, confirm: Parameters<Transaction['publish']>[3]): Result {
+    if (!boundedChange(change)) return { kind: 'pending' };
     const effect = pinKey(saved.receipt.effect);
     const batch = structuredClone(change);
     if (!batch.records.some(row => pinKey(row.pin) === effect)) return { kind: 'pending' };
