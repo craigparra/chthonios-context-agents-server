@@ -1,15 +1,18 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { contextOps } from '../src/execution/context.ts';
+import type { ResourceRef } from '../src/execution/terms.ts';
 import type { Receipt } from '../src/memory/acceptance.ts';
 import { advance } from '../src/memory/formation.ts';
 import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import { inspect, retrieve } from '../src/memory/read.ts';
 import { submitMemory } from '../src/memory/submission.ts';
 import { verify } from '../src/memory/verification.ts';
+import type { LedgerIndex } from '../src/preservation/archive.ts';
 import type { Attachment, Custody, Determination, Formation, Retained, Terms } from '../src/preservation/commitment.ts';
 import { select, type Frame } from '../src/preservation/manifest.ts';
 import type { Operation } from '../src/preservation/operations.ts';
+import type { Query } from '../src/retrieval/discovery.ts';
 import { started } from './execution-fixture.ts';
 import { MemoryService } from './memory-service.ts';
 import { monday, ordersPin, preservationEvidence, preservationRequirement } from './preservation-fixture.ts';
@@ -40,6 +43,9 @@ function determinationInputs(frame: Frame, assessment: Pin) {
 }
 
 export class PreservationService extends MemoryService {
+  #index?: Omit<LedgerIndex, 'operational'>;
+  #history = new Map<string, Pin[]>();
+  recreated = new Set<string>();
   #terms = new Map<string, Terms>();
   #observation?: { access: Access; receipt: Receipt };
   capacity = 10;
@@ -48,6 +54,19 @@ export class PreservationService extends MemoryService {
   exhausted = new Set<string>();
   reassessSince = new Map<string, number>();
   readonly store = new PreservationStore(() => this.policy.now(), {
+    index: () => {
+      if (!this.#index) return;
+      const { previous } = this.#index;
+      return { ...this.#index, operational: this.#present(previous) };
+    },
+    permitted: (...args) => this.permitted(...args),
+    readable: (access, pin) => {
+      if (!this.#index || !this.permitted(access, pin, 'read')) return false;
+      if (pinKey(pin) === pinKey(this.#index.current)) return this.#present(pin);
+      return retrieve(this, access, this.#index.entry)?.sources
+        .some(row => pinKey(row.pin) === pinKey(pin)) === true;
+    },
+    history: source => this.#history.get(pinKey(source)) ?? [],
     canMaintain: (access, duty) => this.#canMaintain(access, duty),
     checkpoint: (access, duty) => {
       const { requirement, assessment, assessor } = this.custodyTerms(duty.decision);
@@ -65,6 +84,84 @@ export class PreservationService extends MemoryService {
     resolve: (access, target) => this.#resolve(access, target),
     material: (access, source, boundary) => this.#material(access, source, boundary),
   });
+
+  override permitted(access: Access, pin: Pin, operation: string): boolean {
+    const assignment = this.#index;
+    if (assignment && access.actor === assignment.research.access.actor &&
+        access.purpose === assignment.research.purpose) {
+      const now = this.policy.now();
+      if (!(assignment.from <= now && now < assignment.until)) return false;
+    }
+    return super.permitted(access, pin, operation);
+  }
+
+  protected override submissionMaterial(ref: ResourceRef) {
+    const row = super.submissionMaterial(ref);
+    if (row && this.recreated.has(pinKey({ ...ref, identity: row.identity }))) {
+      return { ...row, identity: 'another incarnation' };
+    }
+    return row;
+  }
+
+  #present(item: Pin) {
+    return !!item.namespace && !this.missing.has(pinKey(item)) &&
+      !!this.exactMaterial({ ...item, namespace: item.namespace });
+  }
+
+  recordHistory(source: Pin, record: Pin) {
+    const key = pinKey(source);
+    const rows = this.#history.get(key) ?? [];
+    if (rows.length >= 64) throw Error('Too many dispositions');
+    this.#history.set(key, [...rows, structuredClone(record)]);
+    this.store.touchProtected();
+  }
+
+  // A bounded Ledger index with an explicit assignment for the Librarian
+  // and a separate proposal for the Curator. Neither confers a reviewer read.
+  indexLedger({ source, reviewer, receipt, entry, op }: Pick<OrdersCase, 'source' | 'reviewer' | 'receipt' | 'entry' | 'op'>) {
+    const { identity, ...ref } = source;
+    const current = { ...source, revision: '8' };
+    this.seedMaterial({ ref: { ...ref, namespace: 'orders', revision: '8' }, text: 'replacement',
+      locations: ['AU'], sensitivity: 'public' }, false, identity);
+    const basis = { ...op.basis, temporal: 'current' as const };
+    const commission = ordersPin('Commission', 'ledger-research');
+    const catalogue = ordersPin('Policy', 'ledger-search');
+    const librarian = { ...reviewer, actor: 'Librarian', purpose: 'research Ledger' };
+    const curator = { ...reviewer, actor: 'Curator', purpose: 'restore Ledger' };
+    const query = (access: Access, grant: Pin): Query => {
+      const { context, programme, purpose } = access;
+      const remaining = { pages: 4, candidates: 4, bytes: 8192, hits: 2 };
+      const limits = { ...remaining, mandatory: 1, depth: 1, fanout: 2 };
+      const profile = { context, programme, goalRevision: 'ledger', commission: grant.name, bindings: [grant],
+        routes: ['property', 'temporal'] as const, limits, ranking: { name: 'auditor' }, requirements: [] };
+      for (const route of profile.routes) this.allowPin(access, grant, route, true);
+      this.allowPin(access, current, 'read', true);
+      return { access, authority: grant.revision, profile, basis, purpose, seed: 'ledger', remaining };
+    };
+    for (const access of [librarian, curator]) {
+      this.authoriseRead(access, receipt);
+      for (const { copy } of this.store.retained(source)) this.permitRetained(access, copy);
+    }
+    const target = ordersPin('Restoration', 'ledger');
+    const restoration = { id: 'restore-ledger', target, basis, owner: curator.actor,
+      payload: { item: source, mandate: ordersPin('Mandate', 'restoration') } };
+    this.store.setBasis(target, basis);
+    this.store.grant(curator, curator.actor, target);
+    this.store.grantEffect(curator, curator.actor, target);
+    const index = { entry, current, previous: source, routine: query(reviewer, catalogue), research: query(librarian, commission),
+      commission, from: this.policy.now(), until: this.policy.now() + 30, curator, restoration };
+    this.#index = structuredClone(index);
+    this.store.touchProtected();
+    return index;
+  }
+
+  archiveState() {
+    return this.store.atomic(tx => {
+      const index = tx.archive!.index()!;
+      const decision = tx.read('records', index.restoration.target);
+      return { archived: !index.operational && decision?.tag !== 'restoration' };
+    });
+  }
 
   #canMaintain(access: Access, duty?: Attachment) {
     if (!isDeepStrictEqual(access, custodian) ||
@@ -145,7 +242,8 @@ export class PreservationService extends MemoryService {
 
   protected override retainedCandidates(access: Access, source: Pin) {
     return this.store.retained(source)
-      .filter(({ copy, provenance }) => this.permitted(access, copy.pin, 'read') &&
+      .filter(({ copy, provenance }) => !this.missing.has(pinKey(copy.pin)) &&
+        !this.missing.has(pinKey(provenance.pin)) && this.permitted(access, copy.pin, 'read') &&
         this.permitted(access, provenance.pin, 'read'))
       .map(({ copy, provenance }) => ({
         copy: { location: copy.pin, text: copy.text, provenance: copy.provenance }, provenance,

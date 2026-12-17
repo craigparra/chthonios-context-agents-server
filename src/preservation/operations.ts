@@ -4,6 +4,7 @@ import { validText } from '../execution/terms.ts';
 import type { Operation, Receipt, Result } from '../lessons/operations.ts';
 import type { Access, Pin } from '../memory/policy.ts';
 import { sameBasis, type Basis } from '../retrieval/basis.ts';
+import type { Archive, Restoration } from './archive.ts';
 import type { CommitmentRecord, Custody, Retained } from './commitment.ts';
 import type { Check, Maintenance, Work } from './maintenance.ts';
 
@@ -11,7 +12,7 @@ export type { Operation, Receipt, Result };
 
 // Extend each collection with its own domain variants. Only inventory holds material.
 export type Facts = {
-  records: Readonly<{ pin: Pin; tag: 'effect' }> | CommitmentRecord | Check;
+  records: Readonly<{ pin: Pin; tag: 'effect' }> | CommitmentRecord | Check | Restoration;
   reservations: Readonly<{ pin: Pin; decision: Pin; undertaking?: Pin }>;
   work: Work | Readonly<{ pin: Pin; attachment: Pin; action?: undefined }>;
   index: Readonly<{ pin: Pin; subject: Pin; attachment?: Pin }>;
@@ -27,6 +28,7 @@ export type Committed = Readonly<{ target: Pin; digest: string; receipt: Receipt
 type Rejection = 'pending' | 'stale' | 'denied';
 
 export interface Transaction {
+  readonly archive?: Archive;
   readonly custody?: Custody;
   readonly maintenance?: Maintenance;
   now(): number;

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import type { Archive } from '../src/preservation/archive.ts';
 import type { Maintenance, Work } from '../src/preservation/maintenance.ts';
 import type { Attachment, Custody, Formation, Retained } from '../src/preservation/commitment.ts';
 import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
@@ -16,7 +17,7 @@ function queueKey(context: string, programme: string, actor: string) {
   return JSON.stringify([context, programme, actor]);
 }
 
-type CustodyService = Custody & Pick<Maintenance, 'checkpoint' | 'destination'> & {
+type CustodyService = Custody & Archive & Pick<Maintenance, 'checkpoint' | 'destination'> & {
   canMaintain(access: Access, duty?: Attachment): boolean;
   authorised(access: Access, formation: Formation): boolean;
 };
@@ -156,6 +157,12 @@ export class PreservationStore implements Store {
       }
       const custody = this.#custody;
       return run({
+        archive: custody && {
+          index: () => observe(() => custody.index()),
+          permitted: (...args) => observe(() => custody.permitted(...args)),
+          readable: (...args) => observe(() => custody.readable(...args)),
+          history: source => observe(() => custody.history(source)),
+        },
         custody: custody && {
           resolve: (...args) => observe(() => custody.resolve(...args)),
           material: (...args) => observe(() => custody.material(...args)),
@@ -190,6 +197,8 @@ export class PreservationStore implements Store {
           // Recovery checks the committed effect, even on conflicting reuse
           // through a different operation. It never reconstructs the evidence.
           const saved = this.#facts.records.get(pinKey(effect));
+          if (saved?.tag === 'restoration') return saved.issuer === access.actor &&
+            custody?.permitted(access, saved.mandate, 'restore') === true;
           if (saved?.tag === 'decision') return custody?.authorised(access, structuredClone(saved.formation)) === true;
           return true;
         },
