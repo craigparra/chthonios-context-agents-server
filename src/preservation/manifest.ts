@@ -169,7 +169,7 @@ export function select(f: Frame): Selection {
   });
   try {
     if (!bounded(f)) return pending('scope limit');
-    if (!sameBasis(basis, basis) || !Number.isSafeInteger(version) || version < 1 ||
+    if (basis.temporal !== 'historical' || !sameBasis(basis, basis) || !Number.isSafeInteger(version) || version < 1 ||
         !Number.isFinite(effectiveAt) || !Number.isFinite(recordedAt) || recordedAt < effectiveAt ||
         view.actor !== actor || view.purpose !== purpose || view.context !== basis.context ||
         ![actor, purpose, view.revision, view.programme, view.recipient].every(validText) ||

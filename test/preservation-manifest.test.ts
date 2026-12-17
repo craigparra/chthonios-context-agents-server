@@ -136,3 +136,12 @@ test('historical access is bound to the account, policy, time and exact represen
     pin: ordersPin('Mapping', 'ledger', '7'), digest: f.pages[0]!.digests[1], reason: 'mapping',
   });
 });
+
+test('a consistent current enumeration cannot certify historical coverage', () => {
+  const f = monday();
+  const basis = { ...f.basis, temporal: 'current' } as const;
+  const result = select({ ...f, basis, pages: f.pages.map(page => ({ ...page, basis })) });
+  assert.equal(result.ready, false);
+  assert.equal(result.manifest.coverage.status, 'unknown');
+  assert.deepEqual(result.manifest.coverage.members, []);
+});
