@@ -106,6 +106,17 @@ Suppose two determinations share a retained copy of Ledger revision 7. One requi
 
 Where permitted, a reviewer can establish that evidence existed, why it was preserved and under whose authority it was destroyed. A gap in a citation alone cannot establish that destruction occurred.
 
-## Open question — how far does destruction extend?
+## Destruction and derived knowledge
 
-The [Ledger rehearsal](../../class-memory.md) includes a report derived from mapping revision 7 and a lesson supported by more than one source. If a destruction requirement applies to revision 7, how should the platform treat extracts, reports and lessons that depend on it?
+**Agreed.** Trace provenance to identify material affected by a destruction requirement. Assess each dependency under the governing policy. The Curator can coordinate the impact assessment and delegate specialist judgements within its mandate.
+
+| Affected material | Treatment |
+| --- | --- |
+| Exact copy | Apply the destruction requirement to the copy. |
+| Verbatim extract | Apply the requirement to the affected content. |
+| Summary | Assess whether it discloses protected information. |
+| Derived Claim | Reassess the evidential support that remains. |
+| Generalised lesson | Retain where independently supported and permitted. |
+| Historical determination | Preserve permitted history and record the evidence gap where authorised. |
+
+In the [Ledger rehearsal](../../class-memory.md#follow-the-records), the report repeats mapping revision 7. If that revision must be destroyed, assess the report for disclosure. Repeating the mapping adds no independent support for the class lesson. The second analyst’s separate mapping remains a candidate source. A reviewer must still assess whether it supports the lesson’s full scope and whether policy permits retaining the lesson.
