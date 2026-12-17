@@ -73,10 +73,12 @@ export class PreservationService extends MemoryService {
         const current = this.store.holdings(source);
         const extract = this.memoryCopy(source);
         if (!current || !extract || !source.namespace) return;
-        const original = this.submissionMaterial({ ...source, namespace: source.namespace });
+        const ref = { ...source, namespace: source.namespace };
+        const original = this.submissionMaterial(ref);
+        const slots = this.materialSlots(ref);
         if (original && original.identity !== source.identity) return;
         const rows = file.rows(current, extract);
-        return { ...facts, rows, original, extract, history: this.#history.get(key),
+        return { ...facts, rows, original, slots, extract, history: this.#history.get(key),
           held: rows.some(row => this.holds.has(pinKey(row.pin))) ||
             current.obligations.some(pin => this.holds.has(pinKey(pin))),
           complete: !this.incomplete.has(key) && current.uses === facts.uses };
@@ -214,9 +216,9 @@ export class PreservationService extends MemoryService {
     const clear = this.stageCopyRemoval(source, extract.location);
     const survivors = file.surviving(actions);
     if (!clear || !survivors) return;
-    const original = this.stageRemoval({ ...source, namespace: source.namespace });
+    const destroy = this.stageDestruction({ ...source, namespace: source.namespace });
     return () => {
-      original?.();
+      destroy();
       clear();
       this.#survivors = survivors;
       this.#file = undefined;

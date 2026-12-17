@@ -244,3 +244,44 @@ test('holds on a specific use and changes to the extract block publication', asy
   service.seedCopy(source, extract);
   assert.equal(run().kind, 'committed');
 });
+
+test('a second material slot appearing at publication invalidates destruction and is cleared on retry', async () => {
+  const { service, store, custodian, source, schedule, inventory } = await shared();
+  service.policy.setTime(expiry);
+  const request = schedule();
+  const run = () => dispose(store, custodian, request);
+  const slots = () => inventory().materials.filter(r => r.identity === source.identity && r.content.ref.revision === '7');
+  const original = slots()[0]!;
+  store.beforePublish(() => service.seedMaterial(original.content, true, original.identity));
+  assert.equal(run().kind, 'pending');
+  assert.deepEqual(slots(), [original, original]);
+  assert.equal(run().kind, 'committed');
+  assert.deepEqual(slots(), []);
+  assert.equal(JSON.stringify(inventory()).includes(ledgerText), false);
+});
+
+test('a description slot for another identity survives the order', async () => {
+  const { service, store, custodian, source, schedule, inventory } = await shared();
+  const original = inventory().materials.find(r => r.identity === source.identity && r.content.ref.revision === '7')!;
+  const other = { ...original.content, text: 'Other incarnation' };
+  service.seedMaterial(other, true, 'another');
+  service.policy.setTime(expiry);
+  assert.equal(dispose(store, custodian, schedule()).kind, 'committed');
+  assert.ok(inventory().materials.some(r => r.identity === 'another' && r.content.text === other.text));
+});
+
+for (const quote of [ledgerText, 'order number →']) {
+  test('a disposition reason quoting ' + (quote === ledgerText ? 'the passage' : 'a fragment') + ' is rejected', async () => {
+    const { service, store, custodian, schedule, inventory } = await shared();
+    service.policy.setTime(expiry);
+    const request = schedule();
+    const facts = service.dispositionFacts();
+    service.setDispositionFacts({ ...facts, approvals: [{ ...facts.approvals[0]!, reason: quote }] });
+    const before = inventory();
+    assert.equal(dispose(store, custodian, request).kind, 'pending');
+    assert.deepEqual(inventory(), before);
+    service.setDispositionFacts(facts);
+    assert.equal(dispose(store, custodian, request).kind, 'committed');
+    assert.equal(JSON.stringify(inventory()).includes(quote), false);
+  });
+}

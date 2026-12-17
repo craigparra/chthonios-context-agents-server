@@ -56,7 +56,7 @@ export class DispositionFile {
     const revision = randomUUID();
     const at = service.policy.now();
     const approval = { decision, order: order.pin, source, policy, authority, issuer, at, action, revision,
-      reason: action === 'destroy' ? 'Mandatory withdrawal of mapping contents.' : 'Permanent institutional archive.' };
+      reason: action === 'destroy' ? 'mandatory-withdrawal' : 'permanent-archive' };
     const original = reviews.find(r => pinKey(r.item) === pinKey(determination))!;
     const judgements = [
       ...reviews.filter(r => r !== original),

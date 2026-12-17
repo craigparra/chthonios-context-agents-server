@@ -168,6 +168,18 @@ export class ExecutionFixture implements ContextService {
     if (material?.identity === ref.identity) return material;
   }
 
+  // An exact revision can occupy both the input and description slots.
+  // Observe the same immutable keys that destruction will remove.
+  protected materialSlots(ref: ResourceRef & { identity: string }) {
+    return [false, true].map(description => JSON.stringify([resourceKey(ref), description]))
+      .filter(key => this.materials.get(key)?.identity === ref.identity);
+  }
+
+  protected stageDestruction(ref: ResourceRef & { identity: string }) {
+    const slots = this.materialSlots(ref);
+    return () => { for (const key of slots) this.materials.delete(key); };
+  }
+
   protected stageRemoval(ref: ResourceRef & { identity: string }) {
     const key = JSON.stringify([resourceKey(ref), false]);
     if (this.materials.get(key)?.identity === ref.identity) return () => { this.materials.delete(key); };

@@ -71,8 +71,12 @@ export function dispose(store: Store, access: Access, op: Operation<Disposition>
           !isDeepStrictEqual(target, decision) || !isDeepStrictEqual(approval.order, order.pin) ||
           !isDeepStrictEqual(approval.source, source) || !isDeepStrictEqual(approval.authority, authority) ||
           !isDeepStrictEqual(approval.policy, policy) || source.context !== caller.context ||
-          !validText(issuer) || !validText(reason) || !Number.isFinite(at) || at > now ||
+          !validText(issuer) || !Number.isFinite(at) || at > now ||
           (action !== 'destroy' && action !== 'retain')) return 'pending';
+
+      // This policy permits reason codes only. Free text can repeat even a
+      // short extract of the material the order requires us to remove.
+      if (reason !== (action === 'destroy' ? 'mandatory-withdrawal' : 'permanent-archive')) return 'pending';
 
       const governor = { ...caller, actor: issuer };
       if (!archive.permitted(governor, authority, action) || !archive.permitted(governor, policy, action) ||
