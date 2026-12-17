@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { contextOps } from '../src/execution/context.ts';
 import type { Receipt } from '../src/memory/acceptance.ts';
 import { advance } from '../src/memory/formation.ts';
@@ -6,7 +7,7 @@ import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import { inspect, retrieve } from '../src/memory/read.ts';
 import { submitMemory } from '../src/memory/submission.ts';
 import { verify } from '../src/memory/verification.ts';
-import type { Custody, Determination, Formation, Retained, Terms } from '../src/preservation/commitment.ts';
+import type { Attachment, Custody, Determination, Formation, Retained, Terms } from '../src/preservation/commitment.ts';
 import { select, type Frame } from '../src/preservation/manifest.ts';
 import type { Operation } from '../src/preservation/operations.ts';
 import { started } from './execution-fixture.ts';
@@ -16,6 +17,14 @@ import { PreservationStore } from './preservation-store.ts';
 
 type Use = Readonly<{ years?: number; view?: string; purpose?: string; boundary?: string; late?: boolean }>;
 type Options = Use & Readonly<{ capacity?: number; guarantee?: boolean }>;
+
+const custodian: Access = { actor: 'Orders custodian', context: 'orders', programme: 'Orders',
+  recipient: 'Orders Secretariat', purpose: 'maintenance' };
+
+function provenancePin(location: Pin) {
+  const name = createHash('sha256').update(JSON.stringify(pinKey(location))).digest('hex');
+  return { ...location, kind: 'Preservation', name, identity: 'Preservation-' + name };
+}
 
 const material = [
   ['Statement', 'reads', 'Ledger reads this field.'],
@@ -35,11 +44,37 @@ export class PreservationService extends MemoryService {
   #observation?: { access: Access; receipt: Receipt };
   capacity = 10;
   guarantee = false;
+  protectedUntil = 10000;
+  exhausted = new Set<string>();
+  reassessSince = new Map<string, number>();
   readonly store = new PreservationStore(() => this.policy.now(), {
+    canMaintain: (access, duty) => this.#canMaintain(access, duty),
+    checkpoint: (access, duty) => {
+      const { requirement, assessment, assessor } = this.custodyTerms(duty.decision);
+      return {
+        requirement, operational: !this.exhausted.has(pinKey(duty.pin)), interval: 30,
+        reassessSince: this.reassessSince.get(pinKey(duty.decision)), assessment,
+        assessor: { ...assessor, granted: this.permitted({ ...access, actor: assessor.issuer }, assessor.authority, 'assess') },
+      };
+    },
+    destination: (access, pin, provenance, boundary) => ({
+      pin, boundary, period: { from: 0, until: this.protectedUntil },
+      granted: this.permitted(access, pin, 'verify') && this.permitted(access, provenance, 'verify'),
+    }),
     authorised: (access, formation) => this.#analyst(access, formation),
     resolve: (access, target) => this.#resolve(access, target),
     material: (access, source, boundary) => this.#material(access, source, boundary),
   });
+
+  #canMaintain(access: Access, duty?: Attachment) {
+    if (!isDeepStrictEqual(access, custodian) ||
+        !this.permitted(access, ordersPin('Mandate', 'custody'), 'maintain')) return false;
+    if (!duty) return true;
+    const { undertaking } = this.custodyTerms(duty.decision);
+    return isDeepStrictEqual(undertaking, duty.undertaking) && this.permitted(access, duty.authority, 'maintain') &&
+      undertaking.custodian === access.actor && undertaking.programme === access.programme &&
+      this.policy.now() >= undertaking.from && this.policy.now() < undertaking.until;
+  }
 
   bindObservation(access: Access, receipt: Receipt) {
     this.#observation = structuredClone({ access, receipt });
@@ -98,12 +133,13 @@ export class PreservationService extends MemoryService {
     if (!original) return;
     const name = createHash('sha256').update(JSON.stringify([boundary, pinKey(source)])).digest('hex');
     const pin = ordersPin('Copy', name);
-    const period = { from: 0, until: 10000 };
+    const period = { from: 0, until: this.protectedUntil };
     return {
       source: { pin: source, text: original.text, granted: this.permitted(access, source, 'read') },
       retention: { pin: source, boundary, ...(source.kind === 'Mapping' && !this.guarantee ? { revisions: 100 } : { period }) },
       destination: { pin, boundary, period,
-        granted: this.permitted(access, source, 'copy') && this.permitted(access, pin, 'retain') },
+        granted: this.permitted(access, source, 'copy') && this.permitted(access, pin, 'retain') &&
+          this.permitted(access, pin, 'verify') && this.permitted(access, provenancePin(pin), 'verify') },
     };
   }
 
@@ -123,7 +159,8 @@ export class PreservationService extends MemoryService {
   custody() {
     const { records, reservations, work, inventory } = this.store.inventory();
     return {
-      reservations, work, retained: inventory.filter(row => row.tag === 'retained'),
+      reservations, work: work.filter(row => row.action !== undefined), checks: records.filter(row => row.tag === 'check'),
+      retained: inventory.filter(row => row.tag === 'retained'),
       attachments: records.filter(row => row.tag === 'attachment'), coverage: records.filter(row => row.tag === 'coverage'),
       decisions: records.filter(row => row.tag === 'decision'),
     };
@@ -163,11 +200,19 @@ export class PreservationService extends MemoryService {
     this.allowPin(grant, frame.authority, 'determine', true);
     this.allowPin({ ...grant, actor: review.issuer }, review.authority, 'assess', true);
     this.allowPin({ ...grant, actor: undertaking.custodian }, undertaking.authority, 'accept', true);
+    this.allowPin(custodian, undertaking.authority, 'maintain', 'default');
+    this.allowPin({ ...custodian, actor: review.issuer }, review.authority, 'assess', 'default');
     for (const { pin } of frame.members) {
+      this.allowPin(custodian, pin, 'read', 'default');
       this.allowPin(grant, pin, 'read', true);
       this.allowPin(grant, pin, 'copy', true);
       const destination = this.#material(grant, pin, requirement.boundary)?.destination;
-      if (destination) this.allowPin(grant, destination.pin, 'retain', true);
+      if (!destination) continue;
+      this.allowPin(grant, destination.pin, 'retain', true);
+      for (const access of [grant, custodian]) {
+        this.allowPin(access, destination.pin, 'verify', 'default');
+        this.allowPin(access, provenancePin(destination.pin), 'verify', 'default');
+      }
     }
     return structuredClone({ grant, op });
   }
@@ -218,6 +263,6 @@ export async function ordersCase(options: Options = {}) {
     return service.issue(id, grant, frame, entry, source, use);
   };
   const { grant, op } = issue('ledger', options);
-  return { service, store, grant, op, operation: op, entry, source, reviewer, handle, receipt, executor,
-    request, mapping7, issue };
+  return { service, store, custodian: structuredClone(custodian), grant, op, operation: op, entry, source, reviewer,
+    handle, receipt, executor, request, mapping7, issue };
 }

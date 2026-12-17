@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { Custody, Formation, Retained } from '../src/preservation/commitment.ts';
+import type { Maintenance, Work } from '../src/preservation/maintenance.ts';
+import type { Attachment, Custody, Formation, Retained } from '../src/preservation/commitment.ts';
 import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
 import {
@@ -10,7 +12,12 @@ function grantKey({ context, programme, actor, recipient, purpose }: Access, own
   return JSON.stringify([context, programme, actor, recipient, purpose, owner, pinKey(pin)]);
 }
 
-type CustodyService = Custody & {
+function queueKey(context: string, programme: string, actor: string) {
+  return JSON.stringify([context, programme, actor]);
+}
+
+type CustodyService = Custody & Pick<Maintenance, 'checkpoint' | 'destination'> & {
+  canMaintain(access: Access, duty?: Attachment): boolean;
   authorised(access: Access, formation: Formation): boolean;
 };
 
@@ -26,6 +33,9 @@ export class PreservationStore implements Store {
   readonly #custody?: CustodyService;
   #reserved = new Map<string, number>();
   #copies = new Map<string, string[]>();
+  #queues = new Map<string, Map<string, Work>>();
+  #resumes = new Map<string, { token: string; remaining: number }>();
+  #links = new Map<string, string>();
   #version = 0;
   #inTransaction = false;
   #beforePublish?: () => void;
@@ -96,6 +106,42 @@ export class PreservationStore implements Store {
     return structuredClone(candidates);
   }
 
+  replaceRetained(row: Retained): void {
+    const key = pinKey(row.pin);
+    const original = this.#facts.inventory.get(key);
+    if (original?.tag !== 'retained' || pinKey(original.source) !== pinKey(row.source)) throw Error('Unknown copy');
+    this.#facts.inventory.set(key, structuredClone(row));
+    this.touchProtected();
+  }
+
+  // Inspect at most limit entries, rotating even a blocked head. Resume a
+  // bounded pass over this custodian's outstanding obligations, not an offset
+  // into a shrinking list. A lost continuation can always begin a fresh pass.
+  #page(access: Access, limit: number, cursor?: string) {
+    if (!this.#custody?.canMaintain(access)) return;
+    const { context, programme, actor, recipient, purpose } = access;
+    const key = JSON.stringify([context, programme, actor, recipient, purpose]);
+    const resume = this.#resumes.get(key);
+    if (cursor !== undefined && cursor !== resume?.token) return;
+    this.#resumes.delete(key);
+    const queue = this.#queues.get(queueKey(context, programme, actor));
+    const rows: Work[] = [];
+    if (!queue) return { rows };
+    let remaining = Math.min(queue.size, cursor === undefined ? queue.size : resume!.remaining);
+    for (let i = 0; i < limit && remaining > 0; i++, remaining--) {
+      const [id, work] = queue.entries().next().value!;
+      queue.delete(id);
+      queue.set(id, work);
+      const duty = this.#facts.records.get(pinKey(work.attachment));
+      if (work.due <= this.#clock() && duty?.tag === 'attachment' &&
+          this.#custody.canMaintain(access, duty)) rows.push(structuredClone(work));
+    }
+    if (!remaining) return { rows };
+    const next = randomUUID();
+    this.#resumes.set(key, { token: next, remaining });
+    return { rows, next };
+  }
+
   atomic<T>(run: (tx: Transaction) => T): T {
     if (this.#inTransaction) throw Error('Nested preservation transaction');
     this.#inTransaction = true;
@@ -114,9 +160,30 @@ export class PreservationStore implements Store {
           resolve: (...args) => observe(() => custody.resolve(...args)),
           material: (...args) => observe(() => custody.material(...args)),
         },
+        maintenance: custody && {
+          page: (...args) => this.#page(...args),
+          checkpoint: (...args) => observe(() => custody.checkpoint(...args)),
+          destination: (...args) => observe(() => custody.destination(...args)),
+          linked: (attachment, source) => {
+            const key = this.#links.get(JSON.stringify([pinKey(attachment), pinKey(source)]));
+            const row = key && this.#facts.index.get(key);
+            return !!row && !!row.attachment && pinKey(row.attachment) === pinKey(attachment) &&
+              pinKey(row.subject) === pinKey(source);
+          },
+        },
         now: this.#clock,
         protectedVersion: () => this.#version,
         authorised: (access, owner, target, effect) => {
+          // The work pin names both the pending row and its immutable
+          // assessment once completed. Recheck custody even for old receipts.
+          const id = pinKey(target);
+          const done = this.#facts.records.get(id);
+          const work = done?.tag === 'check' ? done.work : this.#facts.work.get(id);
+          if (work?.action) {
+            const duty = this.#facts.records.get(pinKey(work.attachment));
+            return owner === access.actor && (!effect || pinKey(effect) === id) &&
+              duty?.tag === 'attachment' && custody?.canMaintain(access, duty) === true;
+          }
           if (!this.#grants.has(grantKey(access, owner, target))) return false;
           if (!effect) return true;
           if (!this.#effectGrants.has(grantKey(access, owner, effect))) return false;
@@ -164,6 +231,37 @@ export class PreservationStore implements Store {
     if (!stage(records, batch.records) || !stage(reservations, batch.reservations) ||
         !stage(work, batch.work) || !stage(index, batch.index) || !stage(inventory, batch.inventory)) {
       return { kind: 'pending' };
+    }
+    for (const row of batch.index ?? []) {
+      if (!row.attachment) continue;
+      const relation = JSON.stringify([pinKey(row.attachment), pinKey(row.subject)]);
+      writes.push(() => this.#links.set(relation, pinKey(row.pin)));
+    }
+    for (const row of batch.records) {
+      if (row.tag !== 'check') continue;
+      const id = pinKey(row.work.pin);
+      const duty = records.get(pinKey(row.work.attachment));
+      if (duty?.tag !== 'attachment') return { kind: 'pending' };
+      const queue = this.#queues.get(queueKey(saved.target.context, duty.undertaking.programme, row.issuer));
+      if (!queue?.has(id) || !work.has(id)) return { kind: 'pending' };
+      writes.push(() => { work.delete(id); queue.delete(id); });
+    }
+    for (const row of batch.work ?? []) {
+      if (!row.action) continue;
+      const ref = pinKey(row.attachment);
+      const duty = records.get(ref) ?? batch.records.find(r => pinKey(r.pin) === ref);
+      if (duty?.tag !== 'attachment') return { kind: 'pending' };
+      const { programme, custodian } = duty.undertaking;
+      const key = queueKey(row.pin.context, programme, custodian);
+      const basis = this.#bases.get(pinKey(saved.target));
+      if (!basis) return { kind: 'pending' };
+      const id = pinKey(row.pin);
+      writes.push(() => {
+        const queue = this.#queues.get(key) ?? new Map<string, Work>();
+        queue.set(id, row);
+        this.#queues.set(key, queue);
+        this.#bases.set(id, basis);
+      });
     }
     for (const { undertaking } of batch.reservations ?? []) {
       if (!undertaking) continue;
