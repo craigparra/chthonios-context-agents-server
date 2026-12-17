@@ -2,7 +2,7 @@
 
 The agent server coordinates agents that can take responsibility for work across sessions. The standing Secretariat serves multiple panels. A temporary analyst has a narrower assignment, such as checking how Ledger uses an order number. A worker process can exit while the appointment and its obligations remain.
 
-**Status** — [Development prototype](VERSION). Identity, supervised execution, memory formation, bounded retrieval, class memory and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests supply an in-memory Chthonios service, synthetic principals and a scripted AI SDK provider. There is no published release or live service adapter.
+**Status** — [Development prototype](VERSION). Identity, supervised execution, memory formation, bounded retrieval, class memory, preservation and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests supply an in-memory Chthonios service, synthetic principals and a scripted AI SDK provider. There is no published release or live service adapter.
 
 ## Run the prototype
 
@@ -22,6 +22,7 @@ This type-checks the TypeScript sources and runs the full suite. Once dependenci
 | [3.3b · Recover two recollections](docs/memory.md) | A Ledger analyst runs out of budget. A replacement client recovers the analyst’s judgement and an independent account of the failure. |
 | [3.3c · Reconsider the Orders plan](docs/retrieval.md) | The Secretariat commissions the Librarian. A new Ledger counterexample prevents approval even when its publication is lost. |
 | [3.3d · Learn a shared lesson](docs/class-memory.md) | Billing checks a Ledger alias, challenges the technique and traces the contract after two Orders analysts retire. |
+| [3.3e · Follow an archived citation](docs/preservation.md) | The Secretariat checks Ledger revision 7 after the analyst retires. Compare a missing copy with an authorised destruction. |
 | [3.4 · Dispatch a publication](docs/agent-dispatch.md) | Send a native Event to `POST /events`. Verify an empty `202`, one scoped observation and zero model calls. |
 
 For the handoff from dispatch to execution, run `node --test test/dispatch.test.ts`. A native publication and an explicit workflow notification can satisfy the same wait. Both receive an acknowledgement while one worker handles the commission.
@@ -43,9 +44,9 @@ Delivery is best effort. An accepted publication can be lost. A replacement clie
 
 ## Roadmap and design
 
-The [memory rehearsal](docs/memory.md) follows the [3.3b design](docs/superpowers/specs/2026-12-16-memory-formation-design.md). It retrieves individual verified entries. The [3.3c rehearsal](docs/retrieval.md) adds bounded retrieval and conditional decisions. [Later increments](docs/architecture.md#memory-and-continuity) cover preservation and live integration.
+The [memory rehearsal](docs/memory.md) follows the [3.3b design](docs/superpowers/specs/2026-12-16-memory-formation-design.md). It retrieves individual verified entries. The [3.3c rehearsal](docs/retrieval.md) adds bounded retrieval and conditional decisions. The [roadmap](docs/architecture.md#memory-and-continuity) follows a shared lesson through class memory and a citation through preservation.
 
-**Next is 3.3e — preservation and curation.** The prototype already exercises HTTP dispatch (3.4) and one bounded research commission (3.5). Scheduling, general commissioning and live Chthonios integration remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
+**Next is 3.3f — live integration and scale.** The prototype already exercises HTTP dispatch (3.4) and one bounded research commission (3.5). Scheduling, general commissioning and live Chthonios integration remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
 
 - [Memory implementation plan](docs/superpowers/plans/2026-12-16-memory-formation.md) and [working notes](docs/superpowers/notes/2026-12-16-memory-model.md)
 - [Memory vocabulary](../chthonios-context/memory/index.md) and [Ledger claims and corrections](../chthonios-context/memory/examples/README.md)
