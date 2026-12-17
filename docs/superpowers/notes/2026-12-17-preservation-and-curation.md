@@ -44,3 +44,15 @@ The [extract test](../../../test/memory-read.test.ts#L355) recovers the word “
 The evidence can form a subgraph of resources, Statements, definitions and relationships. A verified manifest can identify the exact revisions that belong together. Several manifests can share retained evidence within an authorised access boundary. Each use still needs its own [assessment of sufficiency](../../commitments-and-custody.md#what-memory-policy-governs).
 
 The Curator assesses whether the evidence serves the stated purpose within its mandate. The designated custodian maintains its availability and integrity. A successful integrity check alone cannot establish that the retained context answers the reviewer’s question.
+
+## Selecting the preserved subgraph
+
+**Agreed.** Preservation policy defines the minimum evidence for a stated purpose. Deterministic traversal follows the required relationships. Rules can select resources by kind, RDF predicate, annotation, named graph or other supported selector. The contributor can identify additional material that influenced the work. The Curator assesses completeness and resolves exceptions within its mandate. The custodian verifies the resulting manifest and preserves the evidence it identifies.
+
+For example, a dependency review might require the supporting Statements, cited evidence, mapping revision, field definitions and material counterexamples. The analyst can add a contractual qualification that explains why the alias applies only to one export. Preserve the distinction between what policy required and what the analyst added.
+
+If a traversal or spending limit prevents completion, record the shortfall and the outstanding requirement. Exhausting the allowance cannot establish completeness.
+
+## Open question — which point in time does the manifest describe?
+
+The [ResourceScope contract](../../../../chthonios/docs/iac/resource-scope-contract.md) requires the service to recheck the observed scopes and current access on each page. A fresh traversal can find evidence that arrived after the decision. How should a reviewer distinguish the evidence used then from material discovered during preservation?
