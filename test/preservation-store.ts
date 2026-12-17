@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Archive } from '../src/preservation/archive.ts';
-import type { Maintenance, Work } from '../src/preservation/maintenance.ts';
+import type { PruningRegistry } from '../src/preservation/pruning.ts';
+import type { Check, Maintenance, Work } from '../src/preservation/maintenance.ts';
 import type { Attachment, Custody, Formation, Retained } from '../src/preservation/commitment.ts';
 import { pinKey, type Access, type Pin } from '../src/memory/policy.ts';
 import type { Basis } from '../src/retrieval/basis.ts';
@@ -18,6 +19,8 @@ function queueKey(context: string, programme: string, actor: string) {
 }
 
 type CustodyService = Custody & Archive & Pick<Maintenance, 'checkpoint' | 'destination'> & {
+  rules: PruningRegistry['rules'];
+  stageRemoval(source: Pin): (() => void) | undefined;
   canMaintain(access: Access, duty?: Attachment): boolean;
   authorised(access: Access, formation: Formation): boolean;
 };
@@ -36,6 +39,8 @@ export class PreservationStore implements Store {
   #copies = new Map<string, string[]>();
   #queues = new Map<string, Map<string, Work>>();
   #resumes = new Map<string, { token: string; remaining: number }>();
+  #dependants = new Map<string, { revision: string; attachments: Pin[] } | null>();
+  #latest = new Map<string, Check>();
   #links = new Map<string, string>();
   #version = 0;
   #inTransaction = false;
@@ -157,6 +162,15 @@ export class PreservationStore implements Store {
       }
       const custody = this.#custody;
       return run({
+        pruning: custody && {
+          rules: access => observe(() => custody.rules(access)),
+          dependencies: source => {
+            const index = this.#dependants.get(pinKey(source));
+            if (index) return structuredClone(index);
+          },
+          maintains: (access, duty) => observe(() => custody.canMaintain(access, duty)),
+          latest: attachment => structuredClone(this.#latest.get(pinKey(attachment))),
+        },
         archive: custody && {
           index: () => observe(() => custody.index()),
           permitted: (...args) => observe(() => custody.permitted(...args)),
@@ -197,6 +211,9 @@ export class PreservationStore implements Store {
           // Recovery checks the committed effect, even on conflicting reuse
           // through a different operation. It never reconstructs the evidence.
           const saved = this.#facts.records.get(pinKey(effect));
+          if (saved?.tag === 'pruned') return saved.issuer === access.actor &&
+            custody?.canMaintain(access) === true && custody.permitted(access, saved.source, 'prune') &&
+            custody.permitted(access, saved.source, 'read') && custody.permitted(access, saved.policy, 'read');
           if (saved?.tag === 'restoration') return saved.issuer === access.actor &&
             custody?.permitted(access, saved.mandate, 'restore') === true;
           if (saved?.tag === 'decision') return custody?.authorised(access, structuredClone(saved.formation)) === true;
@@ -242,12 +259,28 @@ export class PreservationStore implements Store {
       return { kind: 'pending' };
     }
     for (const row of batch.index ?? []) {
+      const source = pinKey(row.subject);
+      const attachment = row.attachment;
+      const revision = randomUUID();
+      writes.push(() => {
+        const prior = this.#dependants.get(source);
+        // A later known link cannot make an incomplete index complete.
+        const attachments = prior?.attachments ?? [];
+        this.#dependants.set(source, prior === null || !attachment || attachments.length >= 16
+          ? null : { revision, attachments: [...attachments, attachment] });
+      });
       if (!row.attachment) continue;
       const relation = JSON.stringify([pinKey(row.attachment), pinKey(row.subject)]);
       writes.push(() => this.#links.set(relation, pinKey(row.pin)));
     }
     for (const row of batch.records) {
+      if (row.tag === 'pruned') {
+        const remove = this.#custody?.stageRemoval(row.source);
+        if (!remove) return { kind: 'pending' };
+        writes.push(remove);
+      }
       if (row.tag !== 'check') continue;
+      writes.push(() => this.#latest.set(pinKey(row.work.attachment), row));
       const id = pinKey(row.work.pin);
       const duty = records.get(pinKey(row.work.attachment));
       if (duty?.tag !== 'attachment') return { kind: 'pending' };

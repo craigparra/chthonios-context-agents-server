@@ -161,6 +161,11 @@ export class ExecutionFixture implements ContextService {
     if (material?.identity === ref.identity) return material;
   }
 
+  protected stageRemoval(ref: ResourceRef & { identity: string }) {
+    const key = JSON.stringify([resourceKey(ref), false]);
+    if (this.materials.get(key)?.identity === ref.identity) return () => { this.materials.delete(key); };
+  }
+
   protected submissionContext(handle: Handle): Snapshot {
     return structuredClone(this.owner(handle).snapshot);
   }

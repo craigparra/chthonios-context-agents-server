@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { contextOps } from '../src/execution/context.ts';
 import type { ResourceRef } from '../src/execution/terms.ts';
@@ -12,6 +12,8 @@ import type { LedgerIndex } from '../src/preservation/archive.ts';
 import type { Attachment, Custody, Determination, Formation, Retained, Terms } from '../src/preservation/commitment.ts';
 import { select, type Frame } from '../src/preservation/manifest.ts';
 import type { Operation } from '../src/preservation/operations.ts';
+import type { Pruning, Review, Rule } from '../src/preservation/pruning.ts';
+import type { Basis } from '../src/retrieval/basis.ts';
 import type { Query } from '../src/retrieval/discovery.ts';
 import { started } from './execution-fixture.ts';
 import { MemoryService } from './memory-service.ts';
@@ -44,6 +46,9 @@ function determinationInputs(frame: Frame, assessment: Pin) {
 
 export class PreservationService extends MemoryService {
   #index?: Omit<LedgerIndex, 'operational'>;
+  #rules = new Map<string, Omit<Rule, 'held' | 'complete' | 'delegated'>>();
+  incomplete = new Set<string>();
+  holds = new Set<string>();
   #history = new Map<string, Pin[]>();
   recreated = new Set<string>();
   #terms = new Map<string, Terms>();
@@ -54,6 +59,20 @@ export class PreservationService extends MemoryService {
   exhausted = new Set<string>();
   reassessSince = new Map<string, number>();
   readonly store = new PreservationStore(() => this.policy.now(), {
+    rules: access => {
+      if (!this.#canMaintain(access)) return [];
+      const curator = { ...access, actor: 'Curator' };
+      const mandate = ordersPin('Mandate', 'curation');
+      return [...this.#rules.values()].filter(({ source, policy }) =>
+        this.permitted(access, source, 'prune') && this.permitted(access, source, 'read') &&
+        this.permitted(access, policy, 'read') && this.#present(source))
+        .map(rule => ({
+          ...rule, held: this.holds.has(pinKey(rule.source)), complete: !this.incomplete.has(pinKey(rule.source)),
+          delegated: rule.review?.issuer === curator.actor && isDeepStrictEqual(rule.review.authority, mandate) &&
+            this.permitted(curator, mandate, 'prune'),
+        }));
+    },
+    stageRemoval: source => source.namespace ? this.stageRemoval({ ...source, namespace: source.namespace }) : undefined,
     index: () => {
       if (!this.#index) return;
       const { previous } = this.#index;
@@ -78,7 +97,8 @@ export class PreservationService extends MemoryService {
     },
     destination: (access, pin, provenance, boundary) => ({
       pin, boundary, period: { from: 0, until: this.protectedUntil },
-      granted: this.permitted(access, pin, 'verify') && this.permitted(access, provenance, 'verify'),
+      granted: !this.missing.has(pinKey(pin)) && !this.missing.has(pinKey(provenance)) &&
+        this.permitted(access, pin, 'verify') && this.permitted(access, provenance, 'verify'),
     }),
     authorised: (access, formation) => this.#analyst(access, formation),
     resolve: (access, target) => this.#resolve(access, target),
@@ -106,6 +126,37 @@ export class PreservationService extends MemoryService {
   #present(item: Pin) {
     return !!item.namespace && !this.missing.has(pinKey(item)) &&
       !!this.exactMaterial({ ...item, namespace: item.namespace });
+  }
+
+  schedulePruning(source: Pin, basis: Basis, options: Partial<Pick<Rule, 'policy' | 'classification' | 'due'>> = {}) {
+    const key = pinKey(source);
+    if (this.#rules.size >= 64 && !this.#rules.has(key)) throw Error('Too many pruning rules');
+    const { policy = ordersPin('Policy', 'pruning'), classification = 'routine', due = this.policy.now() } = options;
+    const effect = ordersPin('Pruning', createHash('sha256').update(key).digest('hex'));
+    this.#rules.set(key, structuredClone({ source, policy, classification, due, effect }));
+    const owner = custodian.actor;
+    this.allowPin(custodian, source, 'prune', true);
+    this.allowPin(custodian, policy, 'read', true);
+    this.store.grant(custodian, owner, source);
+    this.store.grantEffect(custodian, owner, effect);
+    this.store.setBasis(source, basis);
+    this.store.touchProtected();
+    return { id: 'prune-' + effect.name, target: source, owner, basis };
+  }
+
+  approvePruning({ source, policy, revision }: Pruning): Pruning {
+    const key = pinKey(source);
+    const rule = this.#rules.get(key)!;
+    const basis = { source, policy, revision };
+    const authority = ordersPin('Mandate', 'curation');
+    const review: Review = {
+      pin: ordersPin('Review', randomUUID()), basis, authority, issuer: 'Curator', at: this.policy.now(),
+      approved: true, reason: 'Operational use has ended. Keep the protected revision for the Secretariat.',
+    };
+    this.allowPin({ ...custodian, actor: review.issuer }, authority, 'prune', 'default');
+    this.#rules.set(key, structuredClone({ ...rule, review }));
+    this.store.touchProtected();
+    return { ...basis, decision: review.pin };
   }
 
   recordHistory(source: Pin, record: Pin) {

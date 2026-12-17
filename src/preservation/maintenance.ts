@@ -29,7 +29,7 @@ export interface Maintenance {
   linked(attachment: Pin, source: Pin): boolean;
 }
 
-function judgement(requirement: Requirement, duty: Attachment, facts: ReturnType<Maintenance['checkpoint']>,
+export function judgement(requirement: Requirement, duty: Attachment, facts: ReturnType<Maintenance['checkpoint']>,
     now: number, adverse: Work['adverse']) {
   const { reassessSince, assessment, assessor } = facts;
   if (!isDeepStrictEqual(facts.requirement, duty.requirement)) return;
@@ -52,7 +52,7 @@ function judgement(requirement: Requirement, duty: Attachment, facts: ReturnType
   return { assessment, assessor, renewal };
 }
 
-function covered(tx: Transaction, access: Access, duty: Attachment, requirement: Requirement,
+export function covered(tx: Transaction, access: Access, duty: Attachment, requirement: Requirement,
     review: NonNullable<ReturnType<typeof judgement>>) {
   const { maintenance } = tx;
   const { evidence } = requirement.manifest;
