@@ -1,20 +1,59 @@
 # Phase 3.3f — Run a live agent and talk to the Secretary
 
-**Next work · 18 December 2026.** Start with a live AI SDK call. Then connect it to a real Chthonios event and give the person at the terminal a persistent Secretary. This is the delivery plan. The [existing prototype](../README.md) still supplies its model replies and service records from tests.
-
-The first useful demonstration should answer a question someone actually has. After an ingest, **which field does Ledger read, and where is the evidence?** Change the source, run it again and get an answer grounded in the new revision.
+**18 December 2026.** The terminal command runs one supervised analyst. Both AI SDK drivers have been exercised against HTTP fixtures on loopback. **External acceptance is pending** because no provider is configured. The next two steps connect an ingest Event to a deployed analyst and give the person at the terminal a persistent Secretary.
 
 ## 1. Make the first live call
 
-[3.3f.1 implementation plan](superpowers/plans/2026-12-18-first-live-agent.md) · One command, one supervised worker, one live generation.
+The [command](../src/live/cli.ts) takes one question and one public input. The parent holds the provider key and calls [modelAdapter](../src/execution/model.ts). The worker uses a local analyst persona. This step needs no Chthonios account, hosted skill or event subscription. See the [implementation plan](superpowers/plans/2026-12-18-first-live-agent.md).
 
-When the current Context work finishes, start here. A provider key and a small input are enough to try the model independently of further vocabulary work.
+From the repository root with Node.js 24, run `npm ci`. To check the command without an account, run `node --test test/live-cli.test.ts`. The two loopback responses demonstrate command wiring and citation handling. They cannot establish how a real model will answer.
 
-- Give the agent server a runnable entry point with an explicit live mode. Wire a real provider into [modelAdapter](../src/execution/model.ts) and its AI SDK `generateText` call. Use the existing decision parser and worker loop. Select a provider and model by profile. Keep provider-specific setup in the parent process. OpenCode Go is the first proposed example. Confirm the configured model ID, provider interface and response format against an actual request.
-- Supply the key to the server process at runtime. Keep provider credentials separate from Chthonios credentials. Keep both out of prompts, resource bodies, CLI history and logs.
-- Give the worker a fresh, harmless input and a question. Print the validated answer, attempt ID, provider and model, elapsed time and reported token usage. Mark unavailable usage as unknown. Show a useful failure for a missing key, incompatible response or timeout. Never substitute a scripted reply or silently retry on a more expensive model.
+### Configure a profile
 
-**Show it working.** Run the command from a terminal, change the question and see the provider answer again. Record the commands and redacted output in the runbook. A direct provider probe helps diagnose configuration. The demonstration must go through the agent server’s AI SDK path.
+Save this JSON outside the checkout, for example in `~/.config/chthonios-agent/profiles.json`. Keep only the profiles you need and replace the model placeholders with IDs enabled for your account. Use only a trusted file. Its endpoint receives your key and input.
+
+```json
+{
+  "routine": {
+    "driver": "openai-compatible",
+    "baseURL": "https://opencode.ai/inference/go/openai/v1",
+    "model": "<enabled Go model ID>",
+    "apiKeyEnv": "OPENCODE_API_KEY",
+    "sessionHeader": "x-opencode-session"
+  },
+  "reasoning": {
+    "driver": "anthropic",
+    "model": "<enabled Claude model ID>",
+    "apiKeyEnv": "ANTHROPIC_API_KEY"
+  }
+}
+```
+
+The aliases are yours to choose. The [OpenCode Go example](https://opencode.ai/docs/console/harnesses#base-urls) uses the OpenAI-compatible chat driver and the attempt ID for its session header. Other compatible providers need their own HTTPS base URL and may omit `sessionHeader`. The Anthropic driver defaults to direct Messages access. Only the selected profile needs a key.
+
+Export the file path and supply the named key in the parent environment. Keep keys out of profiles, command arguments, prompts and logs. For example, in zsh, if you need to enter the routine key manually, use a hidden prompt.
+
+```zsh
+export CHTHONIOS_AGENT_PROFILES="$HOME/.config/chthonios-agent/profiles.json"
+read -rs 'OPENCODE_API_KEY?OpenCode key: ' && export OPENCODE_API_KEY
+echo
+```
+
+### Verify the answer changes
+
+These commands each send a request to the configured provider and may incur a charge. Use public input only. Keep the question within 1,024 UTF-8 bytes and stdin within 8,192 bytes including the trailing newline.
+
+```sh
+printf '%s\n' 'const ledgerId = order.orderNumber' |
+  npm run --silent agent -- --live --profile routine --question 'Which field does Ledger read?'
+
+printf '%s\n' 'const ledgerId = order.invoiceReference' |
+  npm run --silent agent -- --live --profile routine --question 'Which property is assigned to ledgerId?'
+```
+
+Check for `orderNumber` then `invoiceReference`. Each success prints one JSON record on stdout. Compare `attemptId`, `provider` (SDK driver), `model`, `elapsedMs` and `usage`. Missing token counts appear as `unknown`. The sole citation in `evidence` must name the new attempt and carry the SHA-256 revision of its exact input. The command checks that citation. Check the answer itself against the code. Record redacted observations here once the two real calls succeed.
+
+The command makes at most one generation, with no retries or fallback. Exit 2 means to check flags, profile, key or input. Exit 1 indicates a failed attempt, including an invalid model decision, a mismatched citation, cancellation or the 60-second timeout. Look for the attempt ID and failure category on stderr. To switch to a separately configured direct Claude account, use `--profile reasoning` with `ANTHROPIC_API_KEY` available.
 
 ## 2. Deploy one triggered analyst
 

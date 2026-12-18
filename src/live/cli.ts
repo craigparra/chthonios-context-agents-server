@@ -1,0 +1,72 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
+import { parseUnique } from '../json.ts';
+import { resolveProfile, type Profile } from './provider.ts';
+import { AttemptError, runOnce } from './run.ts';
+
+async function readInput(signal: AbortSignal) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  const cancel = () => { process.stdin.destroy(); };
+  signal.throwIfAborted();
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    for await (const chunk of process.stdin) {
+      size += chunk.length;
+      if (size > 8192) throw Error();
+      chunks.push(chunk);
+    }
+    const text = new TextDecoder('utf8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
+    if (!text.trim()) throw Error();
+    return text;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+export async function main(args: string[], env: NodeJS.ProcessEnv): Promise<number> {
+  const attemptId = randomUUID();
+  const cancel = new AbortController();
+  const interrupt = () => cancel.abort();
+  const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(60_000)]);
+  process.once('SIGINT', interrupt);
+  process.once('SIGTERM', interrupt);
+  let code = 2;
+  let failure = 'Usage: agent --live --profile NAME --question TEXT (1–1024 UTF-8 bytes)';
+  try {
+    const { values: { live, profile, question } } = parseArgs({
+      args, options: { live: { type: 'boolean' }, profile: { type: 'string' }, question: { type: 'string' } },
+    });
+    if (!live || !profile?.trim() || !question?.trim() || Buffer.byteLength(question) > 1024) throw Error();
+    failure = 'Check CHTHONIOS_AGENT_PROFILES and the selected profile name';
+    const path = env.CHTHONIOS_AGENT_PROFILES;
+    if (!path) throw Error();
+    const profiles = parseUnique(await readFile(path, { encoding: 'utf8', signal }));
+    if (!profiles || typeof profiles !== 'object' || Array.isArray(profiles) || !Object.hasOwn(profiles, profile)) {
+      throw Error();
+    }
+    failure = 'Check the provider profile and its API key environment variable';
+    const model = resolveProfile((profiles as Record<string, Profile>)[profile]!, env, attemptId);
+    failure = 'Supply nonblank UTF-8 on stdin (up to 8192 bytes)';
+    const text = await readInput(signal);
+    signal.throwIfAborted();
+    code = 1;
+    failure = 'Agent attempt failed';
+    const finding = await runOnce(model, { attemptId, text, question }, signal);
+    process.stdout.write(JSON.stringify(finding) + '\n');
+    return 0;
+  } catch (error) {
+    if (signal.aborted) {
+      code = 1;
+      failure = signal.reason?.name === 'TimeoutError' ? 'Attempt timed out' : 'Cancelled';
+    } else if (error instanceof AttemptError) failure = error.message;
+    process.stderr.write(attemptId + ' ' + failure + '\n');
+    return code;
+  } finally {
+    process.off('SIGINT', interrupt);
+    process.off('SIGTERM', interrupt);
+  }
+}
+
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2), process.env);

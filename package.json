@@ -5,6 +5,7 @@
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {
+    "agent": "node src/live/cli.ts",
     "test": "tsc --noEmit && node --test test/*.test.ts"
   },
   "devDependencies": {

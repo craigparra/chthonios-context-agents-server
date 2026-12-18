@@ -2,13 +2,20 @@
 
 The agent server coordinates agents that can take responsibility for work across sessions. The **Secretary** is the standing agent you will talk to in the CLI. It represents the **Secretariat**, the office that coordinates work across panels. A temporary analyst has a narrower assignment, such as checking how Ledger uses an order number. A worker process can exit while the appointment and its obligations remain.
 
-**Status** — [Development prototype](VERSION). Identity, supervised execution, memory formation, bounded retrieval, class memory, preservation and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests supply an in-memory Chthonios service, synthetic principals and a scripted AI SDK provider. There is no published release or live service adapter.
+**Status** — [Development prototype](VERSION). Identity, supervised execution, memory formation, bounded retrieval, class memory, preservation and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests use an in-memory Chthonios service, synthetic principals and local provider fixtures. There is no published release or live Chthonios adapter.
 
-## Next delivery — a live agent you can use
+## Ask an analyst about one input
 
-Follow the [3.3f delivery plan](docs/live-agents.md). Start with [one live AI SDK request](docs/superpowers/plans/2026-12-18-first-live-agent.md) using a provider and model selected by configuration. Deploy the server, trigger an analyst from an ingest Event, and inspect the answer it produced with a persona and skill fetched from Chthonios. Then ask the Secretary to arrange the same check and return to the conversation after closing the CLI.
+The [first live call](docs/live-agents.md#1-make-the-first-live-call) uses the supervised worker and the AI SDK. Both supported drivers have passed local HTTP checks. External provider verification is pending.
 
-The commands below run the offline prototype. Live provider access, the deployment entry point and the interactive Secretary are the next deliverables.
+After installing dependencies and [configuring a profile and key](docs/live-agents.md#configure-a-profile), send a public snippet to the selected model. Each invocation can incur a charge.
+
+```sh
+printf '%s\n' 'const ledgerId = order.orderNumber' |
+  npm run --silent agent -- --live --profile routine --question 'Which field does Ledger read?'
+```
+
+Look for `orderNumber` and a citation to this input. Change `--profile` to switch connections. The [delivery plan](docs/live-agents.md) continues with an ingest Event triggering an analyst that loads its persona and skill from Chthonios. The interactive Secretary follows.
 
 ## Run the prototype
 
