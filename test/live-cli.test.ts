@@ -17,12 +17,16 @@ async function command(t: TestContext, profiles: object) {
   const file = join(dir, 'profiles.json');
   await writeFile(file, JSON.stringify(profiles));
   return (options = args, input = code, key = sentinel) => {
-    const child = spawn(process.execPath, ['src/live/cli.ts', ...options], {
+    const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/live/cli.ts', ...options], {
       env: { CHTHONIOS_AGENT_PROFILES: file, ROUTINE_KEY: key, REASONING_KEY: 'another-key' },
     });
     let stdout = '', stderr = '';
     child.stdout.setEncoding('utf8').on('data', text => { stdout += text; });
     child.stderr.setEncoding('utf8').on('data', text => { stderr += text; });
+    // A rejected configuration may close the pipe before the write completes.
+    child.stdin.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EPIPE') throw error;
+    });
     child.stdin.end(input);
     return new Promise<{ exitCode: number | null; stdout: string; stderr: string }>((resolve, reject) => {
       child.on('error', reject);

@@ -69,4 +69,4 @@ export async function main(args: string[], env: NodeJS.ProcessEnv): Promise<numb
   }
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2), process.env);
+if (import.meta.main ?? (process.argv[1] === import.meta.filename)) process.exitCode = await main(process.argv.slice(2), process.env);
