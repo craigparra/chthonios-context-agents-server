@@ -1,6 +1,6 @@
 # Phase 3.3f — Run a live agent and talk to the Secretary
 
-**18 December 2026.** The supervised analyst passed [both live Ledger checks](#live-results) through OpenCode Go. The next two steps connect an ingest Event to a deployed analyst and give the person at the terminal a persistent Secretary.
+**18 December 2026.** The supervised analyst passed [both live Ledger checks](#live-results) through OpenCode Go. The triggered analyst has also run against live services. The interactive Secretary is next.
 
 ## 1. Make the first live call
 
@@ -68,13 +68,7 @@ On 18 December 2026 the operator ran both commands above with `deepseek-v4.1-fla
 
 ## 2. Deploy one triggered analyst
 
-Ship a runnable Node.js service with a start command, example configuration without secrets, a health check and a short clean-install procedure. Demonstrate it on a host outside the test runner. Keep the first installation small enough to start alongside an existing Chthonios service.
-
-1. On the service, identify one released analyst persona and a narrow research skill, one test corpus and one assignment waiting for that corpus’s ingest to finish. Use the [kit](../../chthonios-context-agents/docs/mcp.md#the-kit) to resolve `PersonaProfile` and `Skill` releases in `context-kit` under `kit.chthonios.org/v1`. Load and verify the versioned documents. Record both versions. Show a cold start that fetches them from Chthonios. Missing releases must be visible.
-2. Configure a single subscription to resume that assignment on the [ingest completed Event](agent-dispatch.md#select-a-response). Start with a direct authenticated HTTP POST for diagnosis. Then have Chthonios publish the actual Event to `POST /events` with the native resource body and transport headers. Return an empty `202` immediately. Route locally and deterministically. The existing observation example makes zero model calls, so use the [resumption path](execution.md) to start the worker.
-3. Run the real analyst under the loaded persona. Use the skill to read an authorised Statement and its evidence through the service. Ask the model to identify the field and cite the exact source revision. Keep the existing checks on tool access, output and spending. Write the finding or failure back to Chthonios and make it retrievable by event and attempt ID.
-
-**Show it working.** From a fresh checkout, start the service, complete an ingest and follow the event to the worker, provider request and stored answer. Retrieve that answer from a second process after the worker exits. Change the mapping and repeat with a fresh occurrence and assignment. Demonstrate that an unrelated event makes no model call. A `202` only confirms receipt.
+The [triggered analyst demonstration](triggered-analyst.md) ran twice on 18 December 2026. A native Chthonios Event reached the listener, a worker used the released analyst persona and research skill, and a separate process retrieved a finding for each Statement revision. The first answer was `orderNumber` and the second was `invoiceReference`. An unrelated Event made zero model calls.
 
 ## 3. Talk to the Secretary
 

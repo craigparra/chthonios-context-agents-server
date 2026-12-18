@@ -1,0 +1,13 @@
+{
+  "base": "http://127.0.0.1:8080/iac",
+  "publisher": "http://127.0.0.1:18080/iac",
+  "port": 19101,
+  "namespace": "ledger-trigger-demo",
+  "source": "urn:ledger-demo",
+  "profile": "routine",
+  "persona": "ledger-demo-analyst",
+  "skill": "ledger-demo-research",
+  "event": "ingest-one",
+  "statement": "ledger-mapping",
+  "revision": "1"
+}

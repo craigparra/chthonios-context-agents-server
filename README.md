@@ -2,7 +2,7 @@
 
 The agent server coordinates agents that can take responsibility for work across sessions. The **Secretary** is the standing agent you will talk to in the CLI. It represents the **Secretariat**, the office that coordinates work across panels. A temporary analyst has a narrower assignment, such as checking how Ledger uses an order number. A worker process can exit while the appointment and its obligations remain.
 
-**Status** — [Development prototype](VERSION). Identity, supervised execution, memory formation, bounded retrieval, class memory, preservation and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests use an in-memory Chthonios service, synthetic principals and local provider fixtures. There is no published release or live Chthonios adapter.
+**Status** — [Development prototype](VERSION). Identity, supervised execution, memory formation, bounded retrieval, class memory, preservation and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests use an in-memory Chthonios service, synthetic principals and local provider fixtures. The [triggered analyst](docs/triggered-analyst.md) also runs against live Chthonios services. There is no published release.
 
 ## Ask an analyst about one input
 
@@ -15,7 +15,7 @@ printf '%s\n' 'const ledgerId = order.orderNumber' |
   npm run --silent agent -- --live --profile routine --question 'Which field does Ledger read?'
 ```
 
-Look for `orderNumber` and a citation to this input. Change `--profile` to switch connections. The [delivery plan](docs/live-agents.md) continues with an ingest Event triggering an analyst that loads its persona and skill from Chthonios. The interactive Secretary follows.
+Look for `orderNumber` and a citation to this input. Change `--profile` to switch connections. For HTTP delivery, use `npm start -- /path/to/assignment.json` after [preparing an assignment](docs/triggered-analyst.md#repeat-the-demonstration). The [interactive Secretary](docs/live-agents.md#3-talk-to-the-secretary) follows.
 
 ## Run the prototype
 
@@ -59,7 +59,7 @@ Delivery is best effort. An accepted publication can be lost. A replacement clie
 
 The [memory rehearsal](docs/memory.md) follows the [3.3b design](docs/superpowers/specs/2026-12-16-memory-formation-design.md). It retrieves individual verified entries. The [3.3c rehearsal](docs/retrieval.md) adds bounded retrieval and conditional decisions. The [roadmap](docs/architecture.md#memory-and-continuity) follows a shared lesson through class memory and a citation through preservation.
 
-Broader restart and scale checks follow the first live demonstrations. The prototype already exercises HTTP dispatch (3.4) and one bounded research commission (3.5). Scheduling, general commissioning and live Chthonios integration remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
+Broader restart and scale checks follow the first live demonstrations. The prototype already exercises HTTP dispatch (3.4) and one bounded research commission (3.5). Scheduling and general commissioning remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
 
 - [Memory implementation plan](docs/superpowers/plans/2026-12-16-memory-formation.md) and [working notes](docs/superpowers/notes/2026-12-16-memory-model.md)
 - [Memory vocabulary](../chthonios-context/memory/index.md) and [Ledger claims and corrections](../chthonios-context/memory/examples/README.md)

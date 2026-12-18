@@ -13,7 +13,9 @@ export type Finding = {
   usage: { input: number | 'unknown'; output: number | 'unknown' };
   answer: string; evidence: ResourceRef[];
 };
-type Input = { attemptId: string; question: string; text: string };
+type Input = { attemptId: string; question: string } & (
+  { text: string } | { source: Material; persona: Material; skill: Material }
+);
 
 // These are local references for one invocation. They have no service authority.
 function material(purpose: 'initial' | 'persona', name: string, text: string): Material {
@@ -26,13 +28,14 @@ function material(purpose: 'initial' | 'persona', name: string, text: string): M
 }
 
 function assemble(model: LanguageModelV4, input: Input, deadline: number): Context {
-  const source = material('initial', input.attemptId, input.text);
+  const hosted = 'source' in input;
+  const source = hosted ? input.source : material('initial', input.attemptId, input.text);
   const projection: Projection = {
     task: input.question + '\nAnswer in one turn. Return only {"kind":"answer","answer":"...",' +
       '"evidence":[...]} with the exact full object from context.materials[0].ref as the sole evidence item.',
     result: 'finding-with-evidence', tools: [], offered: [], skills: [],
-    persona: material('persona', 'analyst', 'Give a concise answer grounded in the supplied code.'),
-    materials: [source],
+    persona: hosted ? input.persona : material('persona', 'analyst', 'Give a concise answer grounded in the supplied code.'),
+    materials: hosted ? [source, input.skill] : [source],
   };
   const policy: ModelPolicy = {
     revision: 'local-1', preferred: model.modelId, models: [model.modelId], providers: [model.provider],
