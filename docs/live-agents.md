@@ -1,6 +1,6 @@
 # Phase 3.3f — Run a live agent and talk to the Secretary
 
-**18 December 2026.** The supervised analyst answered its first live question through OpenCode Go. The [live results](#live-results) track the two Ledger checks. The next two steps connect an ingest Event to a deployed analyst and give the person at the terminal a persistent Secretary.
+**18 December 2026.** The supervised analyst passed [both live Ledger checks](#live-results) through OpenCode Go. The next two steps connect an ingest Event to a deployed analyst and give the person at the terminal a persistent Secretary.
 
 ## 1. Make the first live call
 
@@ -57,13 +57,14 @@ The command makes at most one generation, with no retries or fallback. Exit 2 me
 
 ### Live results
 
-On 18 December 2026 the operator ran the first command above with `deepseek-v4.1-flash` through `openai-compatible.chat`. The analyst answered “Ledger reads the orderNumber field of order (assigned to ledgerId).” Its sole citation named the attempt. An independent SHA-256 check matched the exact input including the trailing newline.
+On 18 December 2026 the operator ran both commands above with `deepseek-v4.1-flash` through `openai-compatible.chat`. The first answer was “Ledger reads the orderNumber field of order (assigned to ledgerId).” After the assignment changed, the analyst answered “order.invoiceReference”.
 
 | Attempt prefix | Field identified | Elapsed | Input tokens | Output tokens | SHA-256 prefix |
 | --- | --- | ---: | ---: | ---: | --- |
 | `92d1623a` | `orderNumber` | 1,939 ms | 547 | 176 | `17bb0cb8437e` |
+| `3461fe5d` | `invoiceReference` | 2,758 ms | 554 | 260 | `c77f6ce09313` |
 
-The second live check remains open. Change the field to `invoiceReference` and confirm a fresh attempt, a changed answer and a matching new citation.
+**3.3f.1 passed.** Each answer cited its own attempt exactly once. Both full SHA-256 revisions independently matched the corresponding input including the trailing newline. The next demonstration adds the event trigger and hosted persona and skill.
 
 ## 2. Deploy one triggered analyst
 

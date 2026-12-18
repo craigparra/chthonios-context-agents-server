@@ -102,8 +102,8 @@ assert.equal(JSON.parse(success.stdout).answer, 'orderNumber')
 - [ ] **Implement.** Use `node src/live/cli.ts`. Require explicit `--live`, `--profile` and `--question`. Cap the question at 1,024 UTF-8 bytes and stdin at 8,192 bytes while reading it. Reject blank input. Handle cancellation and timeout. Print a short failure category and attempt ID on stderr without raw exceptions. Keep ordinary `npm test` independent of keys and external calls.
 - [ ] **Green.** Run `npm test` and verify type checking and the full offline suite. Ensure both driver cases used the same command and worker.
 - [ ] **Commit** `feat: expose explicit live execution from the terminal`.
-- [ ] **Live acceptance.** With the operator’s configured key, run the example above. Change the field to `invoiceReference` and ask “Which property is assigned to ledgerId?” Require a new attempt, changed answer and changed citation. Check the provider, model, elapsed time and usage on both. Record the real commands and redacted observations. If credentials or service access are unavailable, leave this step open and state the blocker. A second paid subscription is optional.
-- [ ] **Commit** `docs: record live agent demonstration and provider setup` once observed.
+- [x] **Live acceptance.** On 18 December 2026 both [live Ledger checks](../../live-agents.md#live-results) passed with DeepSeek V4.1 Flash on OpenCode Go. Each answer identified the correct field and cited its own attempt and exact input revision.
+- [x] **Commit** `docs: record live agent demonstration and provider setup` once observed.
 
 ## Example profiles
 
