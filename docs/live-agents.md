@@ -51,7 +51,7 @@ printf '%s\n' 'const ledgerId = order.invoiceReference' |
   npm run --silent agent -- --live --profile routine --question 'Which property is assigned to ledgerId?'
 ```
 
-Check for `orderNumber` then `invoiceReference`. Each success prints one JSON record on stdout. Compare `attemptId`, `provider` (SDK driver), `model`, `elapsedMs` and `usage`. Missing token counts appear as `unknown`. The sole citation in `evidence` must name the new attempt and carry the SHA-256 revision of its exact input. The command checks that citation. Check the answer itself against the code. Record redacted observations here once the two real calls succeed.
+Check for `orderNumber` then `invoiceReference`. Each success prints one JSON record on stdout. Compare `attemptId`, `provider` (SDK driver), `model`, `elapsedMs` and `usage`. The compatible driver reports each missing token count as `unknown`. The pinned Anthropic SDK requires both counts and rejects a response that omits them. The sole citation in `evidence` must name the new attempt and carry the SHA-256 revision of its exact input. The command checks that citation. Check the answer itself against the code. Record redacted observations here once the two real calls succeed.
 
 The command makes at most one generation, with no retries or fallback. Exit 2 means to check flags, profile, key or input. Exit 1 indicates a failed attempt, including an invalid model decision, a mismatched citation, cancellation or the 60-second timeout. Look for the attempt ID and failure category on stderr. To switch to a separately configured direct Claude account, use `--profile reasoning` with `ANTHROPIC_API_KEY` available.
 

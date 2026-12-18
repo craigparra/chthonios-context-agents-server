@@ -37,6 +37,14 @@ export function resolveProfile(profile: Profile, env: NodeJS.ProcessEnv, attempt
     return fetch(input, { ...init, headers, redirect: 'error' });
   };
   const options = { baseURL: url.href, apiKey: key, fetch: send };
-  return driver === 'anthropic' ? createAnthropic(options)(model) :
-    createOpenAICompatible({ ...options, name: driver }).chatModel(model);
+  if (driver === 'anthropic') return createAnthropic(options)(model);
+  return createOpenAICompatible({
+    ...options, name: driver,
+    // The driver's default conversion fills absent counters with zero.
+    convertUsage: usage => ({
+      inputTokens: { total: usage?.prompt_tokens ?? undefined, noCache: undefined,
+        cacheRead: undefined, cacheWrite: undefined },
+      outputTokens: { total: usage?.completion_tokens ?? undefined, text: undefined, reasoning: undefined },
+    }),
+  }).chatModel(model);
 }

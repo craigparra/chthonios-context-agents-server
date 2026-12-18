@@ -51,3 +51,18 @@ test('timeout stops after one request', { timeout: 5000 }, async t => {
   await assert.rejects(runOnce(resolveProfile(routine, env, input.attemptId), input, abort.signal), /timeout/);
   assert.equal(calls.length, 1);
 });
+
+test('partial usage preserves unknown totals and explicit zeros independently', async t => {
+  const results = [];
+  for (const counts of [{ prompt_tokens: 7 }, { completion_tokens: 5, prompt_tokens: null },
+    {}, { prompt_tokens: 0, completion_tokens: 0 }]) {
+    const { routine } = await endpoint(t, call =>
+      JSON.stringify({ kind: 'answer', answer: 'orderNumber', evidence: [submitted(call).ref] }), 200, counts);
+    const result = await runOnce(resolveProfile(routine, env, input.attemptId), input, new AbortController().signal);
+    results.push(result.usage);
+  }
+  assert.deepEqual(results, [
+    { input: 7, output: 'unknown' }, { input: 'unknown', output: 5 },
+    { input: 'unknown', output: 'unknown' }, { input: 0, output: 0 },
+  ]);
+});

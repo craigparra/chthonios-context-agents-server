@@ -6,7 +6,7 @@ export type Call = { path: string; headers: IncomingHttpHeaders; body: string };
 
 // Exercise the installed SDK drivers over real loopback HTTP. No external requests.
 export async function endpoint(t: TestContext, respond: (call: Call) => string | undefined,
-  status = 200) {
+  status = 200, usage?: { prompt_tokens?: number | null; completion_tokens?: number | null }) {
   const calls: Call[] = [];
   const server = createServer(async (req, res) => {
     let body = '';
@@ -23,7 +23,7 @@ export async function endpoint(t: TestContext, respond: (call: Call) => string |
         id: 'msg_1', type: 'message', role: 'assistant', model, stop_reason: 'end_turn', stop_sequence: null,
         content: [{ type: 'text', text }], usage: { input_tokens: 20, output_tokens: 12 },
       } : {
-        id: 'chat-1', object: 'chat.completion', created: 1, model,
+        id: 'chat-1', object: 'chat.completion', created: 1, model, usage,
         choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
       }));
   });
