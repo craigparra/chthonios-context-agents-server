@@ -1,3 +1,8 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { config, token, headers, payload, fixture, namespace, name } from './live-fixture.ts';
@@ -52,6 +57,7 @@ async function setup(t: TestContext) {
     ask,
     conversation,
     post,
+    listen: () => server.app.listen({ host: '127.0.0.1', port: 0 }),
     model(value: string) {
       response = value;
     },
@@ -162,4 +168,54 @@ test('failed duty write never acknowledges or arms the request', async (t) => {
   await s.send();
   assert.equal(s.calls.length, before);
   assert.equal(s.records.has(dutyKey), false);
+});
+
+async function terminal(t: TestContext) {
+  const s = await setup(t);
+  const home = await mkdtemp(join(tmpdir(), 'commission-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const base = await s.listen();
+  const cli = async (text: string, args = ['--message']) => {
+    const child = spawn(process.execPath, ['src/live/secretary-cli.ts', ...args], {
+      env: { HOME: home, SECRETARY_TOKEN: key, AGENT_URL: base },
+    });
+    let output = '';
+    child.stdout.on('data', (data) => (output += data));
+    child.stderr.on('data', (data) => (output += data));
+    child.stdin.end(text);
+    const [status] = await once(child, 'close');
+    return { output, status };
+  };
+  return { s, cli };
+}
+
+test('one-shot messages accept one line, return just this answer and keep the same proposal', async (t) => {
+  const { cli, s } = await terminal(t);
+  for (const unsafe of ['', '/delegate ' + direct, 'first\n' + direct, 'x'.repeat(1025)]) {
+    assert.equal((await cli(unsafe)).status, 1);
+  }
+  assert.equal(s.calls.length, 0);
+  s.model('LEDGER_CLARIFY');
+  const question = await cli(vague + '\n');
+  assert.equal(question.status, 0, question.output);
+  assert.match(question.output, /Shall I check/);
+  assert.doesNotMatch(question.output, /Conversation|You ›|Hi demo-user|LEDGER_/);
+  s.model('LEDGER_CHECK');
+  const reply = await cli('Yes please');
+  assert.equal(reply.status, 0, reply.output);
+  assert.match(reply.output, /arranged|ingest/);
+  assert.doesNotMatch(reply.output, /Shall I|Conversation|You ›|Pending|Keep an eye|LEDGER_/);
+  assert.equal(s.calls.length, 2);
+  assert.ok(s.records.has(dutyKey));
+});
+
+test('ordinary CLI conversation arms the configured check without a slash command', async (t) => {
+  const { cli, s } = await terminal(t);
+  const reply = await cli(
+    'Tell me when the next Orders ingest finishes and check which field Ledger reads.\n/quit\n',
+    []
+  );
+  assert.equal(reply.status, 0);
+  assert.match(reply.output, /arranged|ingest/);
+  assert.ok(s.records.has(dutyKey));
 });

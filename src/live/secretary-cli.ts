@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const usage =
-  'Usage: npm run --silent secretary -- [--call CUE | --hello [--scope project|global] | --new | --resume CONVERSATION]';
+  'Usage: npm run --silent secretary -- [--message | --call CUE | --hello [--scope project|global] | --new | --resume CONVERSATION]';
 const cue = /^(?:the )?secretary[.!?]?$/i;
 const identify = 'Hi, I’m the secretary. Who are you? Sign in by setting SECRETARY_TOKEN for your account.';
 const clean = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
@@ -23,9 +23,29 @@ function showIntent(intent: z.infer<typeof intentSchema>) {
   else if (intent.title) console.log('Still open · ' + clean(intent.title));
   else console.log('You have an open request.');
 }
+async function singleMessage() {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  for await (const chunk of process.stdin) {
+    bytes += chunk.length;
+    if (bytes > 1026) throw Error(usage);
+    chunks.push(chunk);
+  }
+  const line = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)).replace(/\r?\n$/, '');
+  if (
+    !line.trim() ||
+    line.trimStart().startsWith('/') ||
+    /[\r\n]/.test(line) ||
+    Buffer.byteLength(line) > 1024
+  )
+    throw Error(usage);
+  return line.trim();
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
+      message: { type: 'boolean' },
       call: { type: 'string' },
       hello: { type: 'boolean' },
       scope: { type: 'string' },
@@ -34,12 +54,14 @@ async function main() {
     },
   });
   if (
-    [values.call, values.hello, values.new, values.resume].filter((v) => v !== undefined).length > 1 ||
+    [values.message, values.call, values.hello, values.new, values.resume].filter((v) => v !== undefined)
+      .length > 1 ||
     (values.call !== undefined && !cue.test(values.call.trim())) ||
     (values.resume !== undefined && !z.uuid().safeParse(values.resume).success) ||
     (values.scope !== undefined && (!values.hello || !['project', 'global'].includes(values.scope)))
   )
     throw Error(usage);
+  const line = values.message ? await singleMessage() : undefined;
   const token = process.env.SECRETARY_TOKEN;
   if (!token) throw Error(identify);
   const base = new URL(process.env.AGENT_URL ?? 'http://127.0.0.1:19101');
@@ -123,26 +145,31 @@ async function main() {
     item && createHash('sha256').update(JSON.stringify(item)).digest('hex');
   let intentMarker = fingerprint(intent);
   const newIntent = previous?.intent !== intentMarker;
-  if (!previous) console.log('Hi ' + speaker + ', I’m the secretary.');
-  if (hello.state !== 'unassigned' && (changed || ((project || requested) && hello.state !== 'completed'))) {
-    console.log('Ledger check · ' + clean(hello.state) + ' · Open the conversation for details.');
-  } else if ((!previous || requested) && !earlier && !intent) {
-    console.log('What would you like me to take care of?');
-  } else if (project && !earlier && !intent) {
-    console.log('Hi ' + speaker + '. Unless you have something in mind, I’ll take my leave.');
+  if (!line) {
+    if (!previous) console.log('Hi ' + speaker + ', I’m the secretary.');
+    if (
+      hello.state !== 'unassigned' &&
+      (changed || ((project || requested) && hello.state !== 'completed'))
+    ) {
+      console.log('Ledger check · ' + clean(hello.state) + ' · Open the conversation for details.');
+    } else if ((!previous || requested) && !earlier && !intent) {
+      console.log('What would you like me to take care of?');
+    } else if (project && !earlier && !intent) {
+      console.log('Hi ' + speaker + '. Unless you have something in mind, I’ll take my leave.');
+    }
+    if (earlier && (requested || project || newEarlier)) {
+      console.log(
+        earlier.state === 'unavailable'
+          ? 'I couldn’t check earlier requests.'
+          : (earlier.state === 'pending'
+              ? 'An earlier Ledger check is pending'
+              : 'An earlier Ledger check failed') +
+              '. Reopen it with --resume ' +
+              earlier.conversation
+      );
+    }
+    if (requested || project || newIntent || !values.hello) showIntent(intent);
   }
-  if (earlier && (requested || project || newEarlier)) {
-    console.log(
-      earlier.state === 'unavailable'
-        ? 'I couldn’t check earlier requests.'
-        : (earlier.state === 'pending'
-            ? 'An earlier Ledger check is pending'
-            : 'An earlier Ledger check failed') +
-            '. Reopen it with --resume ' +
-            earlier.conversation
-    );
-  }
-  if (requested || project || newIntent || !values.hello) showIntent(intent);
   const remember = (conversation?: string) =>
     writeFile(path, JSON.stringify({ conversation, notice, earlier: marker, intent: intentMarker }), {
       mode: 0o600,
@@ -160,6 +187,15 @@ async function main() {
     conversation = z.uuid().parse(view.conversation);
     if (view.work.event === hello.event) notice = hello.event + '/' + view.work.state;
     await remember(conversation);
+    if (line) {
+      if (message) {
+        const reply = view.history.at(-1);
+        if (!reply?.answer) throw Error('Missing reply');
+        console.log(clean(reply.answer));
+        if (reply.status === 'failed') process.exitCode = 1;
+      }
+      return;
+    }
     if (!interactive && !onlyStatus && !message) console.log('Conversation ' + conversation);
     for (const turn of onlyStatus ? [] : message ? view.history.slice(-1) : view.history) {
       if (!turn.answer) continue;
@@ -183,6 +219,11 @@ async function main() {
       );
     if (w.state === 'failed') console.log('the secretary › ' + clean(w.failure));
   }
+  if (line) {
+    if (!conversation) await post('new');
+    await post('ask', line);
+    return;
+  }
   await post(conversation ? 'resume' : 'new');
   const input = createInterface({
     input: process.stdin,
@@ -191,8 +232,7 @@ async function main() {
     prompt: 'You › ',
   });
   try {
-    if (interactive)
-      console.log('/delegate MESSAGE  /status  /id  /new  /quit   ·   Plain messages ask the secretary.');
+    if (interactive) console.log('Ask in your own words.  /status  /id  /new  /quit');
     if (interactive) input.prompt();
     for await (const line of input) {
       const text = line.trim();
@@ -208,7 +248,7 @@ async function main() {
         await post('resume', undefined, true);
       } else if (text === '/new') await post('new');
       else if (text.startsWith('/delegate ')) await post('delegate', text.slice(10));
-      else if (text.startsWith('/')) console.log('Use /delegate MESSAGE, /status, /id, /new or /quit');
+      else if (text.startsWith('/')) console.log('Use /status, /id, /new or /quit');
       else if (text) await post('ask', text);
       if (interactive) input.prompt();
     }
