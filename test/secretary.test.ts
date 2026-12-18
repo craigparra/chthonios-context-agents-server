@@ -239,6 +239,29 @@ test('CLI greeting remembers the verified speaker locally, prompts strangers and
   assert.equal((await cli(secret, project)).trim(), invitation);
   assert.equal((await cli(secret, project)).trim(), invitation);
   assert.equal(await cli(secret, ['--hello', '--scope', 'global']), '');
+  for (const cue of [
+    'secretary',
+    'doll',
+    'Lee?',
+    'dream',
+    'ms holloway',
+    'Ms. Holloway!',
+    'Mr. Holloway',
+    'mr holloway',
+  ]) {
+    assert.equal((await cli(secret, ['--call', cue])).trim(), 'What would you like me to take care of?');
+  }
+  for (const phrase of [
+    'Lee wrote this',
+    'a doll',
+    'a dream',
+    'Mr. Holloway wrote this',
+    'secretary --new',
+  ]) {
+    assert.match(await cli(secret, ['--call', phrase]), /Usage/);
+  }
+  assert.match(await cli(secret, ['--call', 'lee', '--new']), /Usage/);
+  assert.match(await cli('', ['--call', 'lee']), /Who are you/);
   assert.match(await cli(secret, ['--scope', 'project']), /Usage/);
   assert.match(await cli(secret, ['--hello', '--scope', 'unknown']), /Usage/);
   assert.equal(saved.length, 1);

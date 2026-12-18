@@ -7,12 +7,14 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const usage =
-  'Usage: npm run --silent secretary -- [--hello [--scope project|global] | --new | --resume CONVERSATION]';
+  'Usage: npm run --silent secretary -- [--call CUE | --hello [--scope project|global] | --new | --resume CONVERSATION]';
+const cue = /^(?:(?:the )?secretary|doll|lee|dream|m[rs]\.? +holloway)[.!?]?$/i;
 const identify = 'Hi, I’m the secretary. Who are you? Sign in by setting SECRETARY_TOKEN for your account.';
 const clean = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 async function main() {
   const { values } = parseArgs({
     options: {
+      call: { type: 'string' },
       hello: { type: 'boolean' },
       scope: { type: 'string' },
       new: { type: 'boolean' },
@@ -20,7 +22,8 @@ async function main() {
     },
   });
   if (
-    [values.hello, values.new, values.resume].filter((v) => v !== undefined).length > 1 ||
+    [values.call, values.hello, values.new, values.resume].filter((v) => v !== undefined).length > 1 ||
+    (values.call !== undefined && !cue.test(values.call.trim())) ||
     (values.resume !== undefined && !z.uuid().safeParse(values.resume).success) ||
     (values.scope !== undefined && (!values.hello || !['project', 'global'].includes(values.scope)))
   )
@@ -91,6 +94,7 @@ async function main() {
   let notice = hello.event + '/' + hello.state;
   const speaker = clean(hello.speaker).replace(/^[a-z](?=[a-z]*$)/, (initial) => initial.toUpperCase());
   const project = values.scope === 'project';
+  const requested = values.call !== undefined;
   const changed = previous?.notice !== notice;
   const earlier = z
     .union([
@@ -102,14 +106,14 @@ async function main() {
   const marker = earlier && createHash('sha256').update(JSON.stringify(earlier)).digest('hex');
   const newEarlier = previous?.earlier !== marker;
   if (!previous) console.log('Hi ' + speaker + ', I’m the secretary.');
-  if (hello.state !== 'unassigned' && (changed || (project && hello.state !== 'completed'))) {
+  if (hello.state !== 'unassigned' && (changed || ((project || requested) && hello.state !== 'completed'))) {
     console.log('Ledger check · ' + clean(hello.state) + ' · Open the conversation for details.');
-  } else if (!previous && !earlier) {
+  } else if ((!previous || requested) && !earlier) {
     console.log('What would you like me to take care of?');
   } else if (project && !earlier) {
     console.log('Hi ' + speaker + '. Unless you have something in mind, I’ll take my leave.');
   }
-  if (earlier && (project || newEarlier)) {
+  if (earlier && (requested || project || newEarlier)) {
     console.log(
       earlier.state === 'unavailable'
         ? 'I couldn’t check earlier requests.'
@@ -122,7 +126,7 @@ async function main() {
   }
   const remember = (conversation?: string) =>
     writeFile(path, JSON.stringify({ conversation, notice, earlier: marker }), { mode: 0o600 });
-  if (values.hello) {
+  if (values.hello || requested) {
     if (changed || newEarlier) await remember(previous?.conversation);
     return;
   }

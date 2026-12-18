@@ -14,6 +14,16 @@ The voice has quiet strength, a little mystery and effortless charm. Let that co
 >
 > **the secretary** › I arranged the check. Ledger reads `orderNumber`. You’ll find it in revision 1.
 
+## Call on demand
+
+In a Codex session with the [local skill](../.agents/skills/chth-secretary/SKILL.md), send `secretary` on its own. You can also use `the secretary`, `doll`, `lee`, `dream`, `Ms. Holloway` or `Mr. Holloway`. Case and the period after Ms or Mr are optional. These shortcuts stay local. Only the authenticated identity and recorded work shape the response.
+
+> **the secretary** › What would you like me to take care of?
+
+Codex chooses skills for plain text. Select `$chth-secretary` explicitly if a cue goes unrecognised. The skill uses a private launcher at `~/.chthonios/agents/bin/secretary` if present. With the environment below configured, the equivalent command from this checkout is `npm run --silent secretary -- --call secretary`. It checks for work without generating a model turn or opening a conversation.
+
+*Prefer a greeting on arrival?* You can [install and trust a session hook](#codex-session-start) in a chosen project.
+
 ## Connect
 
 Use Node 24 and `npm ci`. For a running server, set `AGENT_URL` to its trusted origin (default `http://127.0.0.1:19101`) and supply the operator-issued `SECRETARY_TOKEN` to the CLI. The provider key stays with the server.
@@ -75,7 +85,7 @@ The [adapter](../src/live/session-start.ts) accepts a Codex SessionStart event o
 }
 ```
 
-Review the registration in `/hooks`. A [Codex system message](https://developers.openai.com/codex/hooks/) displays the greeting. The adapter ignores compaction, returns quietly if the listener is offline and stops waiting after 2.5 seconds. It never forwards the host transcript or injects work records into model instructions.
+Launch Codex in that project, open `/hooks` and check the **Project** entry for `SessionStart`. Review the command and trust it if it matches your installation. Start a fresh session there. A [Codex system message](https://developers.openai.com/codex/hooks/) displays the greeting. The adapter ignores compaction, returns quietly if the listener is offline and stops waiting after 2.5 seconds. It never forwards the host transcript or injects work records into model instructions.
 
 For now an intent is a recorded Ledger request. The server uses the speaker's Chthonios connection to list Events with `where=reason=LedgerRequested` in the configured namespace. It checks the speaker, appointment and original conversation before offering one earlier pending or failed request. Use `--resume` with the supplied conversation ID. An incomplete list, including more than 16 requests, yields an unavailable notice. The hook never commissions work.
 

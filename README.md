@@ -6,6 +6,10 @@ Your contact in the CLI is [the secretary](docs/secretary.md#voice-and-identity)
 
 ## Talk to the secretary
 
+In Codex, type `secretary` on its own or choose `$chth-secretary`. The [local skill](docs/secretary.md#call-on-demand) checks for work and leaves the next move to you.
+
+*Prefer a greeting on arrival?* See the [optional trusted hook](docs/secretary.md#codex-session-start).
+
 With an agent server configured for the [conversation demo](docs/secretary.md) and your `SECRETARY_TOKEN` exported, run the following from this checkout.
 
 ```sh
