@@ -1,6 +1,6 @@
 # Phase 3.3f — Run a live agent and talk to the Secretary
 
-**18 December 2026.** The terminal command runs one supervised analyst. Both AI SDK drivers have been exercised against HTTP fixtures on loopback. **External acceptance is pending** because no provider is configured. The next two steps connect an ingest Event to a deployed analyst and give the person at the terminal a persistent Secretary.
+**18 December 2026.** The supervised analyst answered its first live question through OpenCode Go. The [live results](#live-results) track the two Ledger checks. The next two steps connect an ingest Event to a deployed analyst and give the person at the terminal a persistent Secretary.
 
 ## 1. Make the first live call
 
@@ -10,14 +10,14 @@ From the repository root with Node.js 24, run `npm ci`. To check the command wit
 
 ### Configure a profile
 
-Save this JSON outside the checkout, for example in `~/.config/chthonios-agent/profiles.json`. Keep only the profiles you need and replace the model placeholders with IDs enabled for your account. Use only a trusted file. Its endpoint receives your key and input.
+Save this JSON outside the checkout, for example in `~/.chthonios/agents/profile.json`. Keep only the profiles you need and choose model IDs enabled for your account. Use only a trusted file. Its endpoint receives your key and input.
 
 ```json
 {
   "routine": {
     "driver": "openai-compatible",
     "baseURL": "https://opencode.ai/inference/go/openai/v1",
-    "model": "<enabled Go model ID>",
+    "model": "deepseek-v4.1-flash",
     "apiKeyEnv": "OPENCODE_API_KEY",
     "sessionHeader": "x-opencode-session"
   },
@@ -31,10 +31,10 @@ Save this JSON outside the checkout, for example in `~/.config/chthonios-agent/p
 
 The aliases are yours to choose. The [OpenCode Go example](https://opencode.ai/docs/console/harnesses#base-urls) uses the OpenAI-compatible chat driver and the attempt ID for its session header. Other compatible providers need their own HTTPS base URL and may omit `sessionHeader`. The Anthropic driver defaults to direct Messages access. Only the selected profile needs a key.
 
-Export the file path and supply the named key in the parent environment. Keep keys out of profiles, command arguments, prompts and logs. For example, in zsh, if you need to enter the routine key manually, use a hidden prompt.
+Run the exports in the same terminal that will launch the agent. A new terminal needs its own exports. You can put the profile path in `~/.zshrc` and enter the key at a hidden prompt. Keep the key out of shell startup files, profiles, command arguments and logs.
 
 ```zsh
-export CHTHONIOS_AGENT_PROFILES="$HOME/.config/chthonios-agent/profiles.json"
+export CHTHONIOS_AGENT_PROFILES="$HOME/.chthonios/agents/profile.json"
 read -rs 'OPENCODE_API_KEY?OpenCode key: ' && export OPENCODE_API_KEY
 echo
 ```
@@ -51,9 +51,19 @@ printf '%s\n' 'const ledgerId = order.invoiceReference' |
   npm run --silent agent -- --live --profile routine --question 'Which property is assigned to ledgerId?'
 ```
 
-Check for `orderNumber` then `invoiceReference`. Each success prints one JSON record on stdout. Compare `attemptId`, `provider` (SDK driver), `model`, `elapsedMs` and `usage`. The compatible driver reports each missing token count as `unknown`. The pinned Anthropic SDK requires both counts and rejects a response that omits them. The sole citation in `evidence` must name the new attempt and carry the SHA-256 revision of its exact input. The command checks that citation. Check the answer itself against the code. Record redacted observations here once the two real calls succeed.
+Check for `orderNumber` then `invoiceReference`. Each success prints one JSON record on stdout. Compare `attemptId`, `provider` (SDK driver), `model`, `elapsedMs` and `usage`. The compatible driver reports each missing token count as `unknown`. The pinned Anthropic SDK requires both counts and rejects a response that omits them. The sole citation in `evidence` must name the new attempt and carry the SHA-256 revision of its exact input. The command checks that citation. Check the answer itself against the code.
 
 The command makes at most one generation, with no retries or fallback. Exit 2 means to check flags, profile, key or input. Exit 1 indicates a failed attempt, including an invalid model decision, a mismatched citation, cancellation or the 60-second timeout. Look for the attempt ID and failure category on stderr. To switch to a separately configured direct Claude account, use `--profile reasoning` with `ANTHROPIC_API_KEY` available.
+
+### Live results
+
+On 18 December 2026 the operator ran the first command above with `deepseek-v4.1-flash` through `openai-compatible.chat`. The analyst answered “Ledger reads the orderNumber field of order (assigned to ledgerId).” Its sole citation named the attempt. An independent SHA-256 check matched the exact input including the trailing newline.
+
+| Attempt prefix | Field identified | Elapsed | Input tokens | Output tokens | SHA-256 prefix |
+| --- | --- | ---: | ---: | ---: | --- |
+| `92d1623a` | `orderNumber` | 1,939 ms | 547 | 176 | `17bb0cb8437e` |
+
+The second live check remains open. Change the field to `invoiceReference` and confirm a fresh attempt, a changed answer and a matching new citation.
 
 ## 2. Deploy one triggered analyst
 

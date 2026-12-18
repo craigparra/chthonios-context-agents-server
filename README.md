@@ -6,7 +6,7 @@ The agent server coordinates agents that can take responsibility for work across
 
 ## Ask an analyst about one input
 
-The [first live call](docs/live-agents.md#1-make-the-first-live-call) uses the supervised worker and the AI SDK. Both supported drivers have passed local HTTP checks. External provider verification is pending.
+The supervised worker made its [first live call](docs/live-agents.md#live-results) through the AI SDK using DeepSeek V4.1 Flash on OpenCode Go. It identified the field Ledger reads and cited the exact input revision. Both supported drivers have also passed local HTTP checks.
 
 After installing dependencies and [configuring a profile and key](docs/live-agents.md#configure-a-profile), send a public snippet to the selected model. Each invocation can incur a charge.
 
