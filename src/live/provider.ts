@@ -1,0 +1,42 @@
+import { createAnthropic } from '@ai-sdk/anthropic';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import type { LanguageModel } from 'ai';
+import { z } from 'zod';
+
+export type LanguageModelV4 = Extract<LanguageModel, { specificationVersion: 'v4' }>;
+
+const profileSchema = z.strictObject({
+  driver: z.enum(['openai-compatible', 'anthropic']),
+  model: z.string().regex(/^[a-zA-Z0-9._:/-]{1,128}$/),
+  apiKeyEnv: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+  baseURL: z.string().url().optional(),
+  sessionHeader: z.string().regex(/^x-[a-z0-9]+(?:-[a-z0-9]+)*$/i)
+    .refine(name => !/^x-(api-key|auth|forwarded|real-ip|http-method-override)(-|$)/i.test(name)).optional(),
+});
+export type Profile = z.infer<typeof profileSchema>;
+
+export function resolveProfile(profile: Profile, env: NodeJS.ProcessEnv, attemptId: string): LanguageModelV4 {
+  const parsed = profileSchema.safeParse(profile);
+  if (!parsed.success) throw Error('Invalid provider profile');
+  const { driver, model, apiKeyEnv, baseURL, sessionHeader } = parsed.data;
+  const key = Object.hasOwn(env, apiKeyEnv) ? env[apiKeyEnv] : undefined;
+  if (!key || !/^[!-~]+$/.test(key)) throw Error('Missing or invalid provider credential');
+
+  if (driver === 'openai-compatible' && !baseURL) throw Error('Missing provider URL');
+  // Pin the endpoint explicitly so SDK environment defaults cannot redirect this profile.
+  const url = new URL(baseURL ?? 'https://api.anthropic.com/v1');
+  const local = ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname);
+  if (url.username || url.password || url.search || url.hash ||
+      !(url.protocol === 'https:' || (local && url.protocol === 'http:'))) throw Error('Invalid provider URL');
+
+  // generateText overrides the driver's user-agent. Identify this client on the wire.
+  const send: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set('user-agent', 'chthonios-agent-server/0.1 ' + (headers.get('user-agent') ?? ''));
+    if (sessionHeader) headers.set(sessionHeader, attemptId);
+    return fetch(input, { ...init, headers, redirect: 'error' });
+  };
+  const options = { baseURL: url.href, apiKey: key, fetch: send };
+  return driver === 'anthropic' ? createAnthropic(options)(model) :
+    createOpenAICompatible({ ...options, name: driver }).chatModel(model);
+}

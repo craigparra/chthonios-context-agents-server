@@ -1,0 +1,42 @@
+import { createServer, type IncomingHttpHeaders } from 'node:http';
+import { once } from 'node:events';
+import type { TestContext } from 'node:test';
+
+export type Call = { path: string; headers: IncomingHttpHeaders; body: string };
+
+// Exercise the installed SDK drivers over real loopback HTTP. No external requests.
+export async function endpoint(t: TestContext, respond: (call: Call) => string | undefined,
+  status = 200) {
+  const calls: Call[] = [];
+  const server = createServer(async (req, res) => {
+    let body = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) body += chunk;
+    const call = { path: req.url!, headers: req.headers, body };
+    calls.push(call);
+    const text = respond(call);
+    if (text === undefined) return; // Leave open until the caller aborts.
+    const { model } = JSON.parse(body);
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(status !== 200 ? { error: { message: text, type: 'invalid_request_error' } } :
+      call.path === '/v1/messages' ? {
+        id: 'msg_1', type: 'message', role: 'assistant', model, stop_reason: 'end_turn', stop_sequence: null,
+        content: [{ type: 'text', text }], usage: { input_tokens: 20, output_tokens: 12 },
+      } : {
+        id: 'chat-1', object: 'chat.completion', created: 1, model,
+        choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
+      }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('Missing port');
+  const baseURL = 'http://127.0.0.1:' + address.port + '/v1';
+  const model = 'claude-sonnet-4-5';
+  return {
+    calls, baseURL,
+    routine: { driver: 'openai-compatible', baseURL, model, apiKeyEnv: 'ROUTINE_KEY', sessionHeader: 'x-opencode-session' },
+    reasoning: { driver: 'anthropic', baseURL, model, apiKeyEnv: 'REASONING_KEY' },
+  } as const;
+}
