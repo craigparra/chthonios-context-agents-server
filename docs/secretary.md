@@ -26,7 +26,7 @@ Codex chooses skills for plain text. Select `$chth-ctx-secretary` explicitly if 
 
 ## Connect
 
-Use Node 24 and `npm ci`. For a running server, set `AGENT_URL` to its trusted origin (default `http://127.0.0.1:19101`) and supply the operator-issued `SECRETARY_TOKEN` to the CLI. The provider key stays with the server.
+Use Node 24 and `npm ci`. For a running server, set `AGENT_URL` to its trusted origin (default `http://127.0.0.1:19101`). Set `SECRETARY_TOKEN` in the CLI to the dedicated demo credential or the directory access token described below. The provider key stays with the server.
 
 ```zsh
 read -rs 'SECRETARY_TOKEN?Token for the secretary: ' && export SECRETARY_TOKEN
@@ -47,6 +47,55 @@ The first visit greets the verified speaker. Plain messages call the model once.
 | `/status` | Read the stored state and evidence without a model call. |
 | `/quit` | Disconnect. The server continues to receive Events. |
 
+### Directory sign-in
+
+The listener serves one configured person. To use an existing Chthonios login, set `directory` to a trusted, single-realm [user service](../../chthonios/docs/api-user.md) origin and `speaker` to that person's exact directory subject. For example, the development server's `secretary` settings can be
+
+```json
+{
+  "speaker": "chthonios",
+  "directory": "http://127.0.0.1:8080",
+  "persona": "ledger-demo-secretary",
+  "skill": "ledger-demo-briefing"
+}
+```
+
+Use HTTPS outside loopback. Supply the CLI with a current bearer token scoped to `user:self` for the user service alone. The listener checks `GET /user/me` on every request and accepts only a fresh person profile matching `speaker`. It refuses a different subject or an expired login. It never falls back to a demo key. An unavailable or stale directory returns HTTP 503. Renew credentials through your login provider. The CLI does not collect passwords or start a browser sign-in.
+
+The user token goes only to the listener and its configured directory. The listener reads work with its separately configured `CHTHONIOS_SPEAKER_AUTHORIZATION`. Restrict that connection to the person's context namespace. Omitting `directory` keeps the original dedicated demo token mode.
+
+To repeat the [live orientation rehearsal](../examples/ledger/arrival.mjs), use the local service at port 8080 with the Ledger demo releases installed. Export a development person's `user:self` token as `SECRETARY_TOKEN`. Set `ARRIVAL_DIRECTORY` if the development directory runs on another loopback port. Run `node examples/ledger/arrival.mjs`. It creates a fresh namespace with public demo Events, starts a temporary listener and checks the shared request, the other person's request, closure and quiet return. It makes no model calls. Demo records remain for inspection.
+
+### Open context work
+
+The context application records an opening and a closure as separate native Events. The pair shares one occurrence ID. For example, the following opening lets two people see the same work.
+
+```yaml
+apiVersion: iac.chthonios.org/v1
+kind: Event
+metadata:
+  namespace: context-example
+  name: open-release
+  annotations:
+    context.chthonios.org/protocol: "1"
+    context.chthonios.org/process: intent
+    context.chthonios.org/transition: opened
+    context.chthonios.org/intent: release
+    context.chthonios.org/participants: [craig, editor]
+spec:
+  time: 1797638400000
+  type: Normal
+  reason: IntentOpened
+  note: Review the release notes
+  context: {}
+```
+
+To close it, create `closed-release` with the same intent ID, a new time, transition `closed` and reason `IntentClosed`. Use a fresh ID for a later occurrence. Treat the opening note as a short public title, up to 160 characters. Only trusted producers should write these records.
+
+On arrival the listener checks the configured namespace for matching context Events. It returns one open item involving the verified speaker. A matching closure removes it from the next check. The CLI keeps a digest locally and refreshes the item on `/status`. No participant lists or titles go into the greeting memory. The check does not start a conversation or submit the title to the agent server's model.
+
+Earlier Ledger requests remain separate. The listener checks the speaker, appointment and original conversation before offering one earlier pending or failed check. Use `--resume` with the supplied conversation ID. Each indexed search reads at most four pages of 32 Events per reason. Incomplete reads produce an unavailable notice so a failed check never looks like a free agenda.
+
 ### Greeting hook
 
 An interactive connection checks identity and work before opening the conversation. A host CLI can run the hook once per session start and display nonempty stdout. Pass the scope of the installation. A home-wide installation stays global even when the terminal opens inside a repository.
@@ -66,7 +115,7 @@ On the first visit, the secretary introduces itself and reports any work or asks
 
 The invitation leaves the terminal free. It costs no model tokens, waits for no reply and creates no intent or conversation. Open the conversation to respond. The hook runs on arrival only.
 
-Unknown callers get a sign-in prompt. The server maps the dedicated token to one configured speaker. A name typed in chat grants no access. There is no SSO integration yet.
+Unknown callers get a sign-in prompt. A name typed in chat grants no access.
 
 The CLI stores only the last conversation ID and notification markers under `~/.chthonios/agents/secretary/`, keyed by server origin, appointment and speaker. The identity, requests, replies, linked assignment and findings live in Chthonios. Notices appear on the next check. There is no background notification daemon.
 
@@ -86,8 +135,6 @@ The [adapter](../src/live/session-start.ts) accepts a Codex SessionStart event o
 ```
 
 Launch Codex in that project, open `/hooks` and check the **Project** entry for `SessionStart`. Review the command and trust it if it matches your installation. Start a fresh session there. A [Codex system message](https://developers.openai.com/codex/hooks/) displays the greeting. The adapter ignores compaction, returns quietly if the listener is offline and stops waiting after 2.5 seconds. It never forwards the host transcript or injects work records into model instructions.
-
-For now an intent is a recorded Ledger request. The server uses the speaker's Chthonios connection to list Events with `where=reason=LedgerRequested` in the configured namespace. It checks the speaker, appointment and original conversation before offering one earlier pending or failed request. Use `--resume` with the supplied conversation ID. An incomplete list, including more than 16 requests, yields an unavailable notice. The hook never commissions work.
 
 ## Repeat the live demonstration
 
@@ -145,7 +192,7 @@ kill "$server_pid" "$publisher_pid"
 
 The server stores one `SecretaryAppointed` Event per demo namespace. `ConversationStarted` and numbered `SecretaryTurn` Events preserve each exchange. A `LedgerRequested` Event identifies the speaker, conversation, actual request and assigned occurrence. The server verifies this record before arming the subscription and checks the analyst's Event, author and Statement revision before reporting completion. `AnalystFailed` shows the failure stage. A missing result remains pending. Check `/health` for delivery or write-back problems. A failed reply leaves the recorded duty in place.
 
-Use one server writer, one speaker and one preconfigured assignment. Start a new conversation after 32 turns or for a newly configured assignment. Only the assignment pinned at conversation creation is available in that conversation. There is no general intent search, cross-user delegation or replay of missed Events.
+Use one server writer, one speaker and one preconfigured assignment. Start a new conversation after 32 turns or for a newly configured assignment. Only the assignment pinned at conversation creation is available for delegation in that conversation. The listener can surface other open context work. Cross-user delegation and replay of missed Events remain outside this demo.
 
 ## Observed on 18 December 2026
 

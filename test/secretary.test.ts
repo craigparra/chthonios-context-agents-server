@@ -317,7 +317,9 @@ test('arrival finds an older open request only for its verified speaker and appo
   await server.app.close();
   const record = records.get(namespace + '/Event/duty-earlier') as { spec: { context: { speaker: string } } };
   assert.ok(record);
-  Object.assign(store, { requests: async () => [record] });
+  Object.assign(store, {
+    events: async (_ns: string, reason: string) => (reason === 'LedgerRequested' ? [record] : []),
+  });
   server = await start(assignment);
   const hello = await chat({ action: 'hello' });
   assert.deepEqual(hello.earlier, { conversation, state: 'pending' });

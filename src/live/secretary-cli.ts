@@ -11,6 +11,18 @@ const usage =
 const cue = /^(?:the )?secretary[.!?]?$/i;
 const identify = 'Hi, I’m the secretary. Who are you? Sign in by setting SECRETARY_TOKEN for your account.';
 const clean = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
+const intentSchema = z
+  .union([
+    z.object({ state: z.literal('open'), id: z.string(), title: z.string().optional() }),
+    z.object({ state: z.literal('unavailable') }),
+  ])
+  .optional();
+function showIntent(intent: z.infer<typeof intentSchema>) {
+  if (!intent) return;
+  if (intent.state === 'unavailable') console.log('I couldn’t check your open requests.');
+  else if (intent.title) console.log('Still open · ' + clean(intent.title));
+  else console.log('You have an open request.');
+}
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -84,6 +96,7 @@ async function main() {
     conversation: z.uuid().optional(),
     notice: z.string(),
     earlier: z.string().optional(),
+    intent: z.string().optional(),
   });
   let previous: z.infer<typeof memory> | undefined;
   try {
@@ -105,12 +118,17 @@ async function main() {
     .parse(hello.earlier);
   const marker = earlier && createHash('sha256').update(JSON.stringify(earlier)).digest('hex');
   const newEarlier = previous?.earlier !== marker;
+  const intent = intentSchema.parse(hello.intent);
+  const fingerprint = (item: typeof intent) =>
+    item && createHash('sha256').update(JSON.stringify(item)).digest('hex');
+  let intentMarker = fingerprint(intent);
+  const newIntent = previous?.intent !== intentMarker;
   if (!previous) console.log('Hi ' + speaker + ', I’m the secretary.');
   if (hello.state !== 'unassigned' && (changed || ((project || requested) && hello.state !== 'completed'))) {
     console.log('Ledger check · ' + clean(hello.state) + ' · Open the conversation for details.');
-  } else if ((!previous || requested) && !earlier) {
+  } else if ((!previous || requested) && !earlier && !intent) {
     console.log('What would you like me to take care of?');
-  } else if (project && !earlier) {
+  } else if (project && !earlier && !intent) {
     console.log('Hi ' + speaker + '. Unless you have something in mind, I’ll take my leave.');
   }
   if (earlier && (requested || project || newEarlier)) {
@@ -124,10 +142,13 @@ async function main() {
             earlier.conversation
     );
   }
+  if (requested || project || newIntent || !values.hello) showIntent(intent);
   const remember = (conversation?: string) =>
-    writeFile(path, JSON.stringify({ conversation, notice, earlier: marker }), { mode: 0o600 });
+    writeFile(path, JSON.stringify({ conversation, notice, earlier: marker, intent: intentMarker }), {
+      mode: 0o600,
+    });
   if (values.hello || requested) {
-    if (changed || newEarlier) await remember(previous?.conversation);
+    if (changed || newEarlier || newIntent) await remember(previous?.conversation);
     return;
   }
   if (!values.new && !conversation) conversation = previous?.conversation;
@@ -177,8 +198,15 @@ async function main() {
       const text = line.trim();
       if (text === '/quit') break;
       if (text === '/id') console.log('Conversation ' + conversation);
-      else if (text === '/status') await post('resume', undefined, true);
-      else if (text === '/new') await post('new');
+      else if (text === '/status') {
+        const now = await request('hello');
+        if (now.secretary !== hello.secretary || now.speaker !== hello.speaker)
+          throw Error('Identity changed');
+        const current = intentSchema.parse(now.intent);
+        showIntent(current);
+        intentMarker = fingerprint(current);
+        await post('resume', undefined, true);
+      } else if (text === '/new') await post('new');
       else if (text.startsWith('/delegate ')) await post('delegate', text.slice(10));
       else if (text.startsWith('/')) console.log('Use /delegate MESSAGE, /status, /id, /new or /quit');
       else if (text) await post('ask', text);

@@ -100,7 +100,12 @@ function subscription(c: Settings, sender: Source) {
           classRevision,
           programme,
           mandate: 'ledger',
-          subject: { apiVersion: 'context.chthonios.org/v1', namespace, kind: 'Statement', name: c.statement },
+          subject: {
+            apiVersion: 'context.chthonios.org/v1',
+            namespace,
+            kind: 'Statement',
+            name: c.statement,
+          },
           response: 'resume',
           grant: 'read-pinned',
           commission,
@@ -178,7 +183,8 @@ export async function triggered(
           persona,
           skill,
           source,
-          question: 'Follow the supplied skill. Which property is assigned to ledgerId? Cite only the Statement.',
+          question:
+            'Follow the supplied skill. Which property is assigned to ledgerId? Cite only the Statement.',
         },
         stop.signal
       );
@@ -242,10 +248,19 @@ export async function triggered(
     65536
   );
   if (c.secretary) {
-    if (!access?.token.trim() || access.token === token) throw Error('Separate Secretary credential required');
-    await attachSecretary(app, c, access, resolve, stop.signal, () => {
-      if (state === 'unassigned') state = 'waiting';
-    });
+    if (!access || (!c.secretary.directory && (!access.token.trim() || access.token === token)))
+      throw Error('Separate Secretary credential required');
+    await attachSecretary(
+      app,
+      c,
+      access,
+      resolve,
+      stop.signal,
+      () => {
+        if (state === 'unassigned') state = 'waiting';
+      },
+      token
+    );
   }
   app.get('/health', async () => ({ state, versions, counts, event: c.event, result }));
   app.addHook('onClose', async () => {

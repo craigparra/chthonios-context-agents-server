@@ -12,7 +12,7 @@ export const identifier = z
   .max(60);
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 export interface Store {
-  requests?(namespace: string): Promise<unknown[]>;
+  events?(namespace: string, reason: 'LedgerRequested' | 'IntentOpened'): Promise<unknown[]>;
   get(namespace: string, kind: string, name: string): Promise<unknown>;
   document(name: string): Promise<string>;
   create(record: object): Promise<void>;
@@ -47,18 +47,34 @@ export function connect(url: string, authorization?: string): Store {
     return new TextDecoder('utf8', { fatal: true, ignoreBOM: true }).decode(await response.arrayBuffer());
   }
   return {
-    async requests(ns) {
-      const query = new URLSearchParams({ apiVersion: core, where: 'reason=LedgerRequested', limit: '16' });
-      const text = await request('/namespaces/' + encodeURIComponent(ns) + '/Event?' + query);
-      if (!text) throw Error('No request list');
-      const page = z
-        .object({
-          metadata: z.object({ count: z.int().nonnegative() }),
-          spec: z.object({ items: z.array(z.unknown()).max(16) }),
-        })
-        .parse(parseUnique(text));
-      if (page.metadata.count !== page.spec.items.length) throw Error('Incomplete request list');
-      return page.spec.items;
+    async events(ns, reason) {
+      const query = new URLSearchParams({ apiVersion: core, where: 'reason=' + reason, limit: '32' });
+      const rows = new Map<string, unknown>();
+      let total: number | undefined;
+      for (let page = 0; page < 4; page++) {
+        query.set('offset', String(rows.size));
+        const text = await request('/namespaces/' + encodeURIComponent(ns) + '/Event?' + query);
+        if (!text) break;
+        const { metadata, spec } = z
+          .object({
+            metadata: z.object({ count: z.int().nonnegative() }),
+            spec: z.object({ items: z.array(z.unknown()).max(32) }),
+          })
+          .parse(parseUnique(text));
+        total ??= metadata.count;
+        if (total !== metadata.count || total > 128) break;
+        for (const item of spec.items) {
+          const name = z.object({ metadata: z.object({ name: z.string() }) }).parse(item).metadata.name;
+          resource(ns, core, 'Event', name)
+            .extend({ spec: z.object({ reason: z.literal(reason) }) })
+            .parse(item);
+          if (rows.has(name)) throw Error('Repeated Event');
+          rows.set(name, item);
+        }
+        if (rows.size === total) return [...rows.values()];
+        if (!spec.items.length || rows.size > total) break;
+      }
+      throw Error('Incomplete Event list');
     },
     async get(ns, kind, name) {
       const api = kind === 'Event' ? core : kind === 'Statement' ? ctx : kit;

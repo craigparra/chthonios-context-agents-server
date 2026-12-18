@@ -12,6 +12,18 @@ export const secretarySettings = z.strictObject({
   speaker: identifier,
   persona: identifier,
   skill: identifier,
+  directory: z
+    .string()
+    .refine((value) => {
+      if (!URL.canParse(value)) return false;
+      const url = new URL(value);
+      return (
+        (value === url.origin || value === url.origin + '/') &&
+        (url.protocol === 'https:' ||
+          (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))
+      );
+    })
+    .optional(),
 });
 export type Access = { token: string; store: Store };
 const message = z
@@ -82,19 +94,84 @@ function internal(text: string) {
   );
 }
 
+// Context owns this convention. An Event from an adjacent application may use the same reason.
+const ctx = 'context.chthonios.org/';
+async function openIntent(store: Store, namespace: string, speaker: string) {
+  if (!store.events) return;
+  for (const raw of await store.events(namespace, 'IntentOpened')) {
+    const annotations = z
+      .object({
+        metadata: z.object({
+          annotations: z.record(z.string(), z.unknown()).optional(),
+        }),
+      })
+      .parse(raw).metadata.annotations;
+    if (annotations?.[ctx + 'protocol'] !== '1' || annotations[ctx + 'process'] !== 'intent') continue;
+    const members = z
+      .array(identifier)
+      .nonempty()
+      .parse(annotations[ctx + 'participants']);
+    if (!members.includes(speaker)) continue;
+    const id = identifier.parse(annotations[ctx + 'intent']);
+    if (annotations[ctx + 'transition'] !== 'opened') throw Error('Invalid opening');
+    const { spec } = resource(namespace, core, 'Event', 'open-' + id)
+      .extend({
+        spec: z.object({ reason: z.literal('IntentOpened'), note: z.string().trim().min(1).max(160) }),
+      })
+      .parse(raw);
+    const close = 'closed-' + id;
+    const closed = await store.get(namespace, 'Event', close);
+    if (closed === undefined) {
+      const title = internal(spec.note) || /[\p{Cc}\p{Cf}]/u.test(spec.note) ? undefined : spec.note;
+      return { state: 'open', id, title };
+    }
+    const end = resource(namespace, core, 'Event', close)
+      .extend({
+        spec: z.object({ reason: z.literal('IntentClosed') }),
+      })
+      .parse(closed).metadata.annotations;
+    if (
+      end?.[ctx + 'protocol'] !== '1' ||
+      end[ctx + 'process'] !== 'intent' ||
+      end[ctx + 'intent'] !== id ||
+      end[ctx + 'transition'] !== 'closed'
+    )
+      throw Error('Unverified closure');
+  }
+}
+
 export async function attachSecretary(
   app: FastifyInstance,
   c: z.infer<typeof settings>,
   access: Access,
   resolve: (id: string) => LanguageModelV4,
   signal: AbortSignal,
-  arm: () => void
+  arm: () => void,
+  senderToken: string
 ) {
   const { store, token } = access;
   const config = c.secretary!;
   const { speaker } = config;
   const { namespace } = c;
   const auth = Buffer.from('Bearer ' + token);
+  async function authenticated(header: string) {
+    if (!config.directory) {
+      const provided = Buffer.from(header);
+      return provided.length === auth.length && timingSafeEqual(provided, auth);
+    }
+    if (!/^Bearer \S+$/.test(header) || header === 'Bearer ' + senderToken) return false;
+    const response = await fetch(new URL('/user/me', config.directory), {
+      headers: { authorization: header },
+      redirect: 'error',
+      signal: AbortSignal.timeout(1500),
+    });
+    if ([401, 403, 404].includes(response.status)) return false;
+    if (!response.ok) throw Error('Directory unavailable');
+    const profile = z
+      .object({ subject: z.string(), kind: z.string(), stale: z.literal(false) })
+      .parse(parseUnique(await response.text()));
+    return profile.kind === 'person' && profile.subject === speaker;
+  }
   const persona = await loadItem(store, 'PersonaProfile', config.persona).catch(() => {
     throw Error('Missing or invalid persona release');
   });
@@ -195,8 +272,8 @@ export async function attachSecretary(
   }
 
   async function earlierRequest() {
-    if (!store.requests) return;
-    for (const record of await store.requests(namespace)) {
+    if (!store.events) return;
+    for (const record of await store.events(namespace, 'LedgerRequested')) {
       const event = z.object({ spec: z.object({ context: duty }) }).parse(record);
       const item = event.spec.context;
       const target = item.assignment;
@@ -221,8 +298,11 @@ export async function attachSecretary(
   async function handle(input: z.infer<typeof request>) {
     if (input.action === 'hello') {
       const work = await workFor(assignment);
-      const earlier = await earlierRequest().catch(() => ({ state: 'unavailable' }));
-      return { ...actor, event: assignment.event, state: work.state, earlier };
+      const [earlier, intent] = await Promise.all([
+        earlierRequest().catch(() => ({ state: 'unavailable' })),
+        openIntent(store, namespace, speaker).catch(() => ({ state: 'unavailable' })),
+      ]);
+      return { ...actor, event: assignment.event, state: work.state, earlier, intent };
     }
     const conversation = input.action === 'new' ? randomUUID() : input.conversation;
     const identity = { ...actor, conversation };
@@ -339,13 +419,16 @@ export async function attachSecretary(
   let busy = false;
   app.post<{ Body: Buffer }>('/secretary', async (req, reply) => {
     reply.header('cache-control', 'no-store');
-    const provided = Buffer.from(req.headers.authorization ?? '');
-    if (
-      req.raw.rawHeaders.filter((h, i) => i % 2 === 0 && h.toLowerCase() === 'authorization').length !== 1 ||
-      provided.length !== auth.length ||
-      !timingSafeEqual(provided, auth)
-    )
-      return reply.code(401).send();
+    try {
+      if (
+        req.raw.rawHeaders.filter((h, i) => i % 2 === 0 && h.toLowerCase() === 'authorization').length !==
+          1 ||
+        !(await authenticated(req.headers.authorization ?? ''))
+      )
+        return reply.code(401).send();
+    } catch {
+      return reply.code(503).send({ error: 'Unable to verify sign-in' });
+    }
     if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return reply.code(415).send();
     let input;
     try {

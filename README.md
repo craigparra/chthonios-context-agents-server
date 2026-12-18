@@ -6,7 +6,7 @@ Your contact in the CLI is [the secretary](docs/secretary.md#voice-and-identity)
 
 ## Talk to the secretary
 
-In Codex, type `secretary` on its own or choose `$chth-ctx-secretary`. The [local skill](docs/secretary.md#call-on-demand) checks for work and leaves the next move to you.
+In a Chthonios context project, type `secretary` or `the secretary` on its own in Codex, or choose `$chth-ctx-secretary`. The [local skill](docs/secretary.md#call-on-demand) checks for open work you participate in. [Directory sign-in and the live rehearsal](docs/secretary.md#directory-sign-in) show how to verify a person and follow a request through closure.
 
 *Prefer a greeting on arrival?* See the [optional trusted hook](docs/secretary.md#codex-session-start).
 

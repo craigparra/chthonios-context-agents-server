@@ -94,9 +94,13 @@ On return, the secretary must recover the actual request, result and remaining w
 
 ## 4. Arrival and orientation
 
-The [greeting hook](secretary.md#greeting-hook) now distinguishes project and global installations. In a repository the secretary makes an appearance at every session start. When nothing needs attention, leave a little room for a new intent. At home, keep quiet after the introduction unless something changes.
+**3.3f.4 passed on 19 December 2026.** In a Chthonios context project, ask for [the secretary](secretary.md#call-on-demand) when you want to check in. The skill is `$chth-ctx-secretary`. The [greeting hook](secretary.md#greeting-hook) is optional.
 
-The [Codex hook](secretary.md#codex-session-start) uses the authenticated demo speaker and checks earlier Ledger requests in Chthonios. The registered command ran against the live service on 18 December 2026. The one recorded request had completed. Startup and resume returned the invitation and compaction returned nothing. An earlier pending request and a different speaker were tested offline. The next live check is a fresh trusted Codex session with outstanding work. Broader intent discovery and SSO remain open.
+Two fresh Codex sessions selected the skill implicitly. With no new work, `the secretary` returned “What would you like me to take care of?” With a shared context Event outstanding, `secretary` returned “Still open · Review the sample release notes”. The resumed conversation also showed the request on `/status`. After closure the project greeting returned and the global check stayed silent. The headless checks needed a temporary permission profile allowing loopback access and writes to the local greeting memory.
+
+The [directory rehearsal](secretary.md#directory-sign-in) separately verified a real Chthonios development login through `/user/me`. It surfaced a shared request, omitted another person's request and recognised closure. No agent model was invoked. Deployment still uses one authorised speaker per listener. Directory mode requires a current user-service access token.
+
+**Next, 3.3f.5** will let a person commission work in ordinary language. For now `/delegate` remains the explicit action.
 
 ## Delivery order and cost
 
