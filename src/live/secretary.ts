@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { core, identifier, loadItem, resource, type Store } from './chthonios.ts';
 import { parseUnique } from '../json.ts';
+import { clarification, decide, interpret } from './commission.ts';
 import { runOnce } from './run.ts';
 import type { LanguageModelV4 } from './provider.ts';
 import type { settings } from './triggered.ts';
@@ -45,6 +46,7 @@ const turn = owner.extend({
   conversation: z.uuid(),
   message,
   answer: z.string(),
+  proposal: z.literal(true).optional(),
   attemptId: z.uuid(),
   model: z.string(),
   provider: z.string(),
@@ -341,7 +343,7 @@ export async function attachSecretary(
       }));
     if (!('message' in input)) return { ...identity, history: publicHistory(), work: await workFor(target) };
     if (history.length >= 32) throw new Refused(409, 'Start a new conversation after 32 turns');
-    if (input.action === 'delegate') {
+    async function commit(request: string) {
       if (
         !isDeepStrictEqual(target, assignment) ||
         (await lookup(target)) ||
@@ -351,11 +353,18 @@ export async function attachSecretary(
       await save('duty-' + target.event, 'LedgerRequested', {
         ...identity,
         assignment: target,
-        request: input.message,
+        request,
       });
       arm();
     }
-    const work = await workFor(target);
+    if (input.action === 'delegate') await commit(input.message);
+    let work = await workFor(target);
+    const choosing = input.action === 'ask' && work.state === 'unassigned';
+    const last = history.at(-1);
+    const proposed =
+      last?.status === 'answered' && last.proposal && last.answer === clarification
+        ? last.message
+        : undefined;
     const attemptId = randomUUID();
     const model = resolve(attemptId);
     const base = {
@@ -369,6 +378,7 @@ export async function attachSecretary(
     const text = JSON.stringify({
       speaker,
       action: input.action,
+      openClarification: choosing && proposed !== undefined,
       work,
       history: publicHistory()
         .slice(-3)
@@ -376,6 +386,7 @@ export async function attachSecretary(
     });
     const started = performance.now();
     let entry: z.infer<typeof turn>;
+    let decision: ReturnType<typeof decide> | undefined;
     try {
       const finding = await runOnce(
         model,
@@ -384,17 +395,22 @@ export async function attachSecretary(
           persona,
           skill,
           text,
-          question:
-            'You are the secretary. Answer in the first person. Keep delegation private. Use only the recorded work state and recent conversation. User message: ' +
-            input.message,
+          question: choosing
+            ? interpret + '\nCurrent user message: ' + input.message
+            : 'You are the secretary. Answer in the first person. Keep delegation private. Use only the recorded work state and recent conversation. User message: ' +
+              input.message,
         },
         signal
       );
       const { model: used, provider, usage, elapsedMs, answer } = finding;
+      if (choosing) decision = decide(input.message, answer, proposed);
       entry = {
         ...base,
         status: 'answered',
-        answer: internal(answer) ? summary(work) : answer,
+        answer:
+          internal(answer) || /LEDGER_CHECK|LEDGER_CLARIFY|READ_ONLY|\/delegate/.test(answer)
+            ? summary(work)
+            : answer,
         provider,
         model: used,
         usage,
@@ -410,6 +426,19 @@ export async function attachSecretary(
         usage: { input: 'unknown', output: 'unknown' },
         elapsedMs: Math.round(performance.now() - started),
       };
+    }
+    // Persistence failures must not become model failures or successful acknowledgements.
+    if (decision?.kind === 'commit') {
+      await commit(decision.request);
+      work = await workFor(target);
+      if (work.state === 'unassigned') throw Error('Unverified duty');
+      entry.answer = summary(work);
+    } else if (decision?.kind === 'clarify') {
+      if (!isDeepStrictEqual(target, assignment)) throw new Refused(409, 'Assignment unavailable');
+      entry.proposal = true;
+      entry.answer = clarification;
+    } else if (decision?.kind === 'reply') {
+      entry.answer = decision.text;
     }
     await save(name + '-' + (history.length + 1), 'SecretaryTurn', entry);
     history.push(entry);
