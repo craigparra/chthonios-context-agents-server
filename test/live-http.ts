@@ -40,3 +40,10 @@ export async function endpoint(t: TestContext, respond: (call: Call) => string |
     reasoning: { driver: 'anthropic', baseURL, model, apiKeyEnv: 'REASONING_KEY' },
   } as const;
 }
+
+// Read the reference sent by the parent in either provider's user message.
+export function submitted(call: Call) {
+  const messages = JSON.parse(call.body).messages;
+  const { content } = messages.find((m: { role: string }) => m.role === 'user');
+  return JSON.parse(typeof content === 'string' ? content : content[0].text).context.materials[0];
+}
