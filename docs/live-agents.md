@@ -1,6 +1,6 @@
-# Phase 3.3f — Run a live agent and talk to the Secretary
+# Phase 3.3f — Run a live agent and talk to the secretary
 
-**18 December 2026.** The supervised analyst passed [both live Ledger checks](#live-results) through OpenCode Go. The triggered analyst has also run against live services. The [interactive Secretary](secretary.md) has resumed a real conversation after a server restart.
+**18 December 2026.** The supervised analyst passed [both live Ledger checks](#live-results) through OpenCode Go. The triggered analyst has also run against live services. The [interactive CLI](secretary.md) has resumed a real conversation after a server restart.
 
 ## 1. Make the first live call
 
@@ -70,31 +70,31 @@ On 18 December 2026 the operator ran both commands above with `deepseek-v4.1-fla
 
 The [triggered analyst demonstration](triggered-analyst.md) ran twice on 18 December 2026. A native Chthonios Event reached the listener, a worker used the released analyst persona and research skill, and a separate process retrieved a finding for each Statement revision. The first answer was `orderNumber` and the second was `invoiceReference`. An unrelated Event made zero model calls.
 
-## 3. Talk to the Secretary
+## 3. Talk to the secretary
 
-The **Secretary** is the standing agent a person addresses through an interactive CLI. Its service-hosted persona guides how it works. Its identity, conversation history and outstanding requests survive the CLI process. The **Secretariat** is the wider office behind it. It can coordinate other specialists, carry duties across panels and report decisions made by different people and agents.
+People address [the secretary](secretary.md#voice-and-identity) through the CLI. This is the only public identity. Behind it, the Secretariat coordinates work. Delegation and authorship remain in the service records.
 
-The [Secretary runbook](secretary.md) covers the greeting hook, login, conversation recovery and live delegation. The operator can start a new conversation with the same Secretary or continue by ID. A dedicated CLI token identifies the speaker. The Chthonios kit supplies the persona and briefing skill.
+The [conversation runbook](secretary.md) covers the greeting hook, login, conversation recovery and live delegation. The operator can start a new conversation with the same appointment or continue by ID. A dedicated CLI token identifies the speaker. The Chthonios kit supplies the persona and briefing skill.
 
-**Try this conversation** once the Secretary is running. The replies illustrate the intended behaviour.
+**Try this conversation** once the secretary is running. The replies illustrate the intended behaviour.
 
 > **You** — Tell me when the next Orders ingest finishes and check which field Ledger reads.
 >
-> **Secretary** — I’ve asked the Ledger analyst to check the next ingest.
+> **the secretary** — I’ve arranged it. I’ll have the result here when you return.
 
 Close the CLI. Complete the ingest. Let the analyst run while the terminal is closed. Restart the agent server, reconnect and ask a follow-up.
 
 > **You** — What did we find, and who checked it?
 >
-> **Secretary** — The Ledger analyst traced the order number to the field `orderNumber`. Here’s the mapping revision it used.
+> **the secretary** — I arranged the check. Ledger reads `orderNumber`. See revision 1 of the mapping.
 >
 > **You** — What’s still outstanding?
 
-The Secretary must recover the actual request, result and remaining work. If work is pending or failed, say so. The first delegation can use the same preconfigured analyst and assignment path as step 2. General commissioning can wait.
+On return, the secretary must recover the actual request, result and remaining work. If work is pending or failed, say so. The first delegation can use the same preconfigured analyst and assignment path as step 2. General commissioning can wait.
 
 ## Delivery order and cost
 
-Choose a low-cost profile for routine work. OpenCode Go and Claude are examples of separately configured options. Changing providers should require no changes to the worker, persona or skills. Keep the Secretary’s identity and work across a model change. Record provider usage per attempt and keep the default test suite offline. Make paid runs deliberate and small.
+Choose a low-cost profile for routine work. OpenCode Go and Claude are examples of separately configured options. Changing providers should require no changes to the worker, persona or skills. Keep the secretary’s identity and work across a model change. Record provider usage per attempt and keep the default test suite offline. Make paid runs deliberate and small.
 
 Finish each step with a repeatable live demonstration and document the actual command, required configuration, observed result and limitations. Keep changes to the service, vocabulary and policy limited to concrete gaps that prevent the demonstration. Use the existing offline rehearsals to catch regressions.
 

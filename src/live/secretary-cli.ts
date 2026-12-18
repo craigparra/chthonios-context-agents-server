@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const usage = 'Usage: npm run --silent secretary -- [--hello | --new | --resume CONVERSATION]';
-const identify = 'Hi, I’m the Secretary. Who are you? Sign in by setting SECRETARY_TOKEN for your account.';
+const identify = 'Hi, I’m the secretary. Who are you? Sign in by setting SECRETARY_TOKEN for your account.';
 const clean = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 async function main() {
   const { values } = parseArgs({
@@ -46,14 +46,14 @@ async function main() {
     if (res.status === 401) throw Error(identify);
     if (!res.ok)
       throw Error(
-        'Secretary HTTP ' +
+        'Request failed with HTTP ' +
           res.status +
           ' — ' +
           ({
             400: 'Check the message (1–1024 bytes)',
             401: 'Check SECRETARY_TOKEN',
             403: 'Conversation unavailable',
-            409: 'Assignment unavailable, conversation full or Secretary busy',
+            409: 'Assignment unavailable, conversation full or another request is in progress',
             503: 'Cannot verify records. Use /status before retrying.',
           }[res.status] ?? 'Request failed')
       );
@@ -75,10 +75,10 @@ async function main() {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
   }
   let notice = hello.event + '/' + hello.state;
-  if (!previous) console.log('Hi ' + clean(hello.speaker) + ', I’m the Secretary. I represent the Secretariat.');
+  if (!previous) console.log('Hi ' + clean(hello.speaker) + ', I’m the secretary.');
   if (!previous || previous.notice !== notice) {
     if (hello.state === 'unassigned') {
-      if (!previous) console.log('What would you like me to do?');
+      if (!previous) console.log('What would you like me to take care of?');
     } else console.log('Ledger check · ' + clean(hello.state) + ' · Open the conversation for details.');
   }
   const remember = (conversation?: string) =>
@@ -88,6 +88,7 @@ async function main() {
     return;
   }
   if (!values.new && !conversation) conversation = previous?.conversation;
+  const interactive = !!process.stdin.isTTY;
   let shownState: string | undefined;
   async function post(action: string, message?: string, onlyStatus = false) {
     const view = await request(action, message);
@@ -95,33 +96,30 @@ async function main() {
     conversation = z.uuid().parse(view.conversation);
     if (view.work.event === hello.event) notice = hello.event + '/' + view.work.state;
     await remember(conversation);
-    if (!onlyStatus && !message)
-      console.log('Conversation ' + conversation + ' · Secretary ' + clean(view.secretary));
+    if (!interactive && !onlyStatus && !message) console.log('Conversation ' + conversation);
     for (const turn of onlyStatus ? [] : message ? view.history.slice(-1) : view.history) {
+      if (!turn.answer) continue;
       if (!message) console.log('You › ' + clean(turn.message));
-      console.log('Secretary › ' + clean(turn.answer));
+      console.log('the secretary › ' + clean(turn.answer));
       if (message && turn.status === 'failed') process.exitCode = 1;
     }
     const w = view.work;
     if (message && shownState === w.state && w.state !== 'failed') return;
     shownState = w.state;
-    console.log('Work · ' + clean(w.state) + (w.request ? ' · ' + clean(w.request) : ''));
+    if (w.state === 'pending') console.log('Pending · ' + clean(w.request));
     if (w.state === 'completed')
       console.log(
-        clean(w.analyst) +
-          ' › ' +
+        'the secretary › Ledger reads ' +
           clean(w.answer) +
-          ' · ' +
+          '. See ' +
           clean(w.evidence.name) +
-          ' revision ' +
+          ', revision ' +
           clean(w.evidence.revision) +
-          ' · attempt ' +
-          clean(w.attemptId)
+          '.'
       );
-    if (w.state === 'failed') console.log('Failure · ' + clean(w.failure));
+    if (w.state === 'failed') console.log('the secretary › ' + clean(w.failure));
   }
   await post(conversation ? 'resume' : 'new');
-  const interactive = !!process.stdin.isTTY;
   const input = createInterface({
     input: process.stdin,
     output: process.stdout,
@@ -130,15 +128,16 @@ async function main() {
   });
   try {
     if (interactive)
-      console.log('/delegate MESSAGE  /status  /new  /quit   ·   Plain messages ask the Secretary.');
+      console.log('/delegate MESSAGE  /status  /id  /new  /quit   ·   Plain messages ask the secretary.');
     if (interactive) input.prompt();
     for await (const line of input) {
       const text = line.trim();
       if (text === '/quit') break;
-      if (text === '/status') await post('resume', undefined, true);
+      if (text === '/id') console.log('Conversation ' + conversation);
+      else if (text === '/status') await post('resume', undefined, true);
       else if (text === '/new') await post('new');
       else if (text.startsWith('/delegate ')) await post('delegate', text.slice(10));
-      else if (text.startsWith('/')) console.log('Use /delegate MESSAGE, /status, /new or /quit');
+      else if (text.startsWith('/')) console.log('Use /delegate MESSAGE, /status, /id, /new or /quit');
       else if (text) await post('ask', text);
       if (interactive) input.prompt();
     }
@@ -151,7 +150,7 @@ try {
 } catch (e) {
   const safe =
     e instanceof Error &&
-    /^(Hi, I’m the Secretary|Usage:|Set SECRETARY_TOKEN|Set AGENT_URL|Secretary HTTP )/.test(e.message);
+    /^(Hi, I’m the secretary|Usage:|Set SECRETARY_TOKEN|Set AGENT_URL|Request failed with HTTP )/.test(e.message);
   console.error(safe ? e.message : 'Check the server connection. ' + usage);
   process.exitCode = 1;
 }

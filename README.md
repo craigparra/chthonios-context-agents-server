@@ -1,12 +1,12 @@
 # Chthonios Agent Server
 
-The agent server coordinates agents that can take responsibility for work across sessions. The **Secretary** is the standing agent you talk to in the CLI. It represents the **Secretariat**, the office that coordinates work across panels. A temporary analyst has a narrower assignment, such as checking how Ledger uses an order number. A worker process can exit while the appointment and its obligations remain.
+Your contact in the CLI is [the secretary](docs/secretary.md#voice-and-identity). Conversations and outstanding requests survive the terminal session. Ask for a check, leave and come back to the finding and its evidence.
 
 **Status** — [Development prototype](VERSION). Identity, supervised execution, memory formation, bounded retrieval, class memory, preservation and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests use an in-memory Chthonios service, synthetic principals and local provider fixtures. The [triggered analyst](docs/triggered-analyst.md) also runs against live Chthonios services. There is no published release.
 
-## Talk to the Secretary
+## Talk to the secretary
 
-With an agent server configured for the [Secretary demo](docs/secretary.md) and your `SECRETARY_TOKEN` exported, run the following from this checkout.
+With an agent server configured for the [conversation demo](docs/secretary.md) and your `SECRETARY_TOKEN` exported, run the following from this checkout.
 
 ```sh
 npm run --silent secretary -- --hello

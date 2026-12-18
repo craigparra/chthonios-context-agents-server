@@ -1,12 +1,12 @@
 # How the Secretariat remembers a Ledger review
 
-**Live demonstration** — [Talk to the Secretary](secretary.md). One Ledger assignment has run through native event delivery, supervised model execution and conversation recovery. The workflow below describes the wider system and its offline rehearsals.
+**Live demonstration** — [Talk to the secretary](secretary.md). One Ledger assignment has run through native event delivery, supervised model execution and conversation recovery. The workflow below describes the wider system and its offline rehearsals.
 
-## The Secretary and the Secretariat
+## How the secretary represents the office
 
-Ask the **Secretary** in your terminal to check Ledger after the next ingest. The Secretary is a persistent standing agent with its own persona and conversation history. The CLI connects to it. Opening another terminal or switching models leaves the appointment intact.
+Ask **the secretary** in your terminal to check Ledger after the next ingest. The appointment is a persistent standing agent with its own persona and conversation history. The CLI connects to it. Opening another terminal or switching models leaves the appointment intact.
 
-The **Secretariat** is the office the Secretary represents. The office can keep a duty open while an analyst investigates and the person who requested the work is offline. When the Secretary reports the outcome it identifies the analyst, the evidence and any decision still owed. The existing rehearsals use one standing coordinator called Secretariat to exercise the office’s responsibilities. The live CLI keeps the Secretary distinct from this wider office.
+The **Secretariat** is the office the secretary represents. The office can keep a duty open while an analyst investigates and the person who requested the work is offline. When the secretary reports the outcome, it gives the evidence and any decision still owed. The service retains attribution privately. See the [voice and identity rule](secretary.md#voice-and-identity). The existing rehearsals use one standing coordinator called Secretariat to exercise the office’s responsibilities. The live CLI keeps the secretary distinct from this wider office.
 
 ## The Ledger review
 
@@ -94,7 +94,7 @@ The [Phase 3 roadmap](../../chthonios-context-agents/docs/chthonios-vision.md#th
 | [3.3c · Retrieval](retrieval.md) · [Approved design](superpowers/specs/2026-12-16-bounded-retrieval-design.md) · [Plan](superpowers/plans/2026-12-16-bounded-retrieval.md) · [Working decisions](superpowers/notes/2026-12-16-bounded-retrieval.md) | The Secretariat commissions the Librarian, recovers its notes and reconsiders a Ledger counterexample even when its notification is lost. |
 | [3.3d · Class memory](class-memory.md) · [Approved design](superpowers/specs/2026-12-17-class-memory-design.md) · [Plan](superpowers/plans/2026-12-17-class-memory.md) · [Working decisions](superpowers/notes/2026-12-17-class-memory.md) | A new analyst can learn an authorised lesson about aliases after both original analysts retire. Private working notes stay with their owner. |
 | [3.3e · Preservation and curation](preservation.md) · [Approved design](superpowers/specs/2026-12-17-preservation-and-curation-design.md) · [Plan](superpowers/plans/2026-12-17-preservation-and-curation.md) · [Working decisions](superpowers/notes/2026-12-17-preservation-and-curation.md) | Follow an authorised citation to the retained revision or report a gap. Routine searches stay out of the archive. |
-| [3.3f · Live agents and the interactive Secretary](live-agents.md) | First get a real response through the AI SDK. Deploy a service that runs an analyst on a real Event. Give the Secretary a CLI conversation that survives reconnection. |
+| [3.3f · Live agents and the secretary](live-agents.md) | First get a real response through the AI SDK. Deploy a service that runs an analyst on a real Event. Give the secretary a CLI conversation that survives reconnection. |
 | 3.3f · Follow-through | Verify the wider workflow across Chthonios restarts and measure retrieval quality and cost as history grows to millions of observations. |
 
 The Ledger rehearsal also exercises a narrow part of 3.5. The Librarian’s finding informs the Secretariat’s determination. General commissioning and scheduling remain open.

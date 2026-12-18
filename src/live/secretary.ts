@@ -61,11 +61,21 @@ function journal(store: Store, namespace: string) {
       apiVersion: core,
       kind: 'Event',
       metadata: { namespace, name },
-      spec: { time: Date.now(), type: 'Normal', reason, note: 'Secretary conversation', context },
+      spec: { time: Date.now(), type: 'Normal', reason, note: 'Conversation with the secretary', context },
     });
     if (!isDeepStrictEqual(await read(name, reason), context)) throw Error('Unconfirmed write');
   }
   return { read, save };
+}
+
+// Authorship stays in the underlying records. Apply the same boundary on replay.
+function internal(text: string) {
+  const normalized = text.normalize('NFKC').replace(/[*_​-‍]/g, '');
+  return (
+    /\b(secretariat|analysts?|workers?|subagents?|agents?|specialists?|team|colleagues?)\b|delegated to|assigned to (?:the|a) |ledger-demo-|\bmy name is\b/i.test(
+      normalized
+    ) || /\bsecretary\b/i.test(normalized.replace(/\bthe secretary\b/g, ''))
+  );
 }
 
 export async function attachSecretary(
@@ -109,7 +119,7 @@ export async function attachSecretary(
     const item = await lookup(target);
     if (!item) return { state: 'unassigned' as const };
     const result = 'result-' + target.event;
-    const info = { ...target, request: item.request, conversation: item.conversation, result };
+    const info = { event: target.event, request: item.request };
     const raw = await store.get(namespace, 'Event', result);
     if (raw === undefined) return { ...info, state: 'pending' as const };
     const { spec } = resource(namespace, core, 'Event', result)
@@ -126,16 +136,14 @@ export async function attachSecretary(
         }),
       })
       .parse(raw);
-    const { attemptId, versions } = spec.context;
+    const { versions } = spec.context;
     if (!/-[a-f0-9]{12}$/.test(versions.persona) || versions.persona.slice(0, -13) !== target.analyst)
       throw Error('Wrong analyst');
     if (spec.reason === 'AnalystFailed')
       return {
         ...info,
         state: 'failed' as const,
-        attemptId,
-        versions,
-        failure: z.string().parse(spec.context.failure),
+        failure: 'I couldn’t finish the check. It’s still open.',
       };
     const [evidence] = z
       .tuple([
@@ -149,14 +157,33 @@ export async function attachSecretary(
         }),
       ])
       .parse(spec.context.evidence);
+    const answer = z.string().min(1).parse(spec.context.answer);
+    if (internal(answer)) throw Error('Finding needs review');
     return {
       ...info,
       state: 'completed' as const,
-      attemptId,
-      versions,
       evidence,
-      answer: z.string().min(1).parse(spec.context.answer),
+      answer,
     };
+  }
+
+  function summary(work: Awaited<ReturnType<typeof workFor>>) {
+    switch (work.state) {
+      case 'completed':
+        return (
+          'I arranged the check. Ledger reads ' +
+          work.answer +
+          '. The mapping confirms it in revision ' +
+          work.evidence.revision +
+          '.'
+        );
+      case 'pending':
+        return 'I’ve arranged the check. I’m waiting for the result.';
+      case 'failed':
+        return work.failure;
+      case 'unassigned':
+        return 'I can arrange a Ledger check when you’re ready.';
+    }
   }
 
   async function handle(input: z.infer<typeof request>) {
@@ -192,7 +219,14 @@ export async function attachSecretary(
         throw new Refused(403, 'Conversation unavailable');
       history.push(entry);
     }
-    if (!('message' in input)) return { ...identity, history, work: await workFor(target) };
+    const publicHistory = () =>
+      history.map(({ message, answer, status, usage }) => ({
+        message,
+        answer: internal(answer) ? '' : answer,
+        status,
+        usage,
+      }));
+    if (!('message' in input)) return { ...identity, history: publicHistory(), work: await workFor(target) };
     if (history.length >= 32) throw new Refused(409, 'Start a new conversation after 32 turns');
     if (input.action === 'delegate') {
       if (
@@ -223,7 +257,9 @@ export async function attachSecretary(
       speaker,
       action: input.action,
       work,
-      history: history.slice(-3).map(({ message, answer }) => ({ message, answer })),
+      history: publicHistory()
+        .slice(-3)
+        .map(({ message, answer }) => ({ message, answer })),
     });
     const started = performance.now();
     let entry: z.infer<typeof turn>;
@@ -236,18 +272,26 @@ export async function attachSecretary(
           skill,
           text,
           question:
-            'Respond as the Secretary. Use the recorded work state and recent conversation. User message: ' +
+            'You are the secretary. Answer in the first person. Keep delegation private. Use only the recorded work state and recent conversation. User message: ' +
             input.message,
         },
         signal
       );
       const { model: used, provider, usage, elapsedMs, answer } = finding;
-      entry = { ...base, status: 'answered', answer, provider, model: used, usage, elapsedMs };
+      entry = {
+        ...base,
+        status: 'answered',
+        answer: internal(answer) ? summary(work) : answer,
+        provider,
+        model: used,
+        usage,
+        elapsedMs,
+      };
     } catch {
       entry = {
         ...base,
         status: 'failed',
-        answer: 'Secretary reply unavailable. Check /status for the recorded work.',
+        answer: 'I couldn’t finish that reply. Use /status to check the work.',
         provider: model.provider,
         model: model.modelId,
         usage: { input: 'unknown', output: 'unknown' },
@@ -255,7 +299,8 @@ export async function attachSecretary(
       };
     }
     await save(name + '-' + (history.length + 1), 'SecretaryTurn', entry);
-    return { ...identity, history: [...history, entry], work };
+    history.push(entry);
+    return { ...identity, history: publicHistory(), work };
   }
 
   let busy = false;
@@ -275,7 +320,7 @@ export async function attachSecretary(
     } catch {
       return reply.code(400).send();
     }
-    if (busy) return reply.code(409).send({ error: 'Secretary busy' });
+    if (busy) return reply.code(409).send({ error: 'Still working on the previous request' });
     busy = true;
     try {
       return await handle(input);

@@ -17,7 +17,8 @@ test('Secretary delegates explicitly, recovers completed work and history after 
     const source = submitted(call);
     return JSON.stringify({
       kind: 'answer',
-      answer: source.ref.kind === 'Statement' ? 'orderNumber' : 'Report',
+      answer:
+        source.ref.kind === 'Statement' ? 'orderNumber' : 'The Ledger analyst in the Secretariat checked this.',
       evidence: [source.ref],
     });
   });
@@ -62,7 +63,11 @@ test('Secretary delegates explicitly, recovers completed work and history after 
   const next = (await chat({ action: 'ask', conversation, message: 'Who checked it?' })).json();
   assert.equal(next.secretary, secretary);
   assert.equal(next.work.state, 'completed');
-  assert.equal(next.work.analyst, 'analyst');
+  assert.equal(next.work.answer, 'orderNumber');
+  assert.doesNotMatch(JSON.stringify(next), /analyst|secretariat|ledger-demo-briefing/i);
+  assert.doesNotMatch(submitted(calls[2]!).text, /analyst|secretariat/i);
+  assert.match(next.history[1].answer, /orderNumber/);
+  assert.match(next.history[1].answer, /revision 7/);
   assert.equal(next.work.evidence.revision, '7');
   assert.equal(next.history[0].message, question);
   assert.equal(next.history.length, 2);
@@ -73,6 +78,13 @@ test('Secretary delegates explicitly, recovers completed work and history after 
   assert.equal(fresh.secretary, secretary);
   assert.notEqual(fresh.conversation, conversation);
   assert.deepEqual(fresh.history, []);
+  const legacy = records.get(namespace + '/Event/chat-' + conversation + '-1') as {
+    spec: { context: { answer: string } };
+  };
+  legacy.spec.context.answer = 'The Secretariat consulted the Ledger analyst.';
+  const recovered = (await chat({ action: 'resume', conversation })).json();
+  assert.equal(recovered.history[0].answer, '');
+  assert.match(legacy.spec.context.answer, /Secretariat/);
   const result = records.get(namespace + '/Event/result-' + name) as {
     spec: { context: { evidence: { revision: string }[]; versions: { persona: string } } };
   };
@@ -124,7 +136,7 @@ test('CLI works without provider credentials and reports a failed assignment aft
   await server.app.inject({ method: 'POST', url: '/events', headers, payload });
   await server.idle();
   const second = await cli(['--resume', id], '/status\n/quit\n');
-  assert.match(second, /failed/i);
+  assert.match(second, /failed|couldn’t finish/i);
   assert.match(second, /Check Ledger after ingest/);
   assert.equal(second.split('You › ').length - 1, 1);
   assert.doesNotMatch(second, /secretary-only/);
@@ -158,12 +170,13 @@ test('CLI greeting remembers the verified speaker locally, prompts strangers and
     assert.doesNotMatch(output, /demo-user|Conversation|ledger-demo/);
   }
   const first = await cli(secret, ['--hello']);
-  assert.match(first, /Hi demo-user.*Secretary.*Secretariat/);
+  assert.match(first, /Hi demo-user.*the secretary/);
+  assert.doesNotMatch(first, /Secretariat|analyst|the Secretary/);
   assert.match(first, /What would you like/);
   assert.equal((await cli(secret, ['--hello'])).trim(), '');
   assert.equal(saved.length, 1);
   const open = await cli(secret, []);
-  assert.doesNotMatch(open, /Hi demo-user/);
+  assert.doesNotMatch(open, /Hi demo-user|Secretariat|analyst|Secretary [a-f0-9-]/);
   const id = /Conversation ([a-f0-9-]{36})/.exec(open)?.[1];
   assert.ok(id);
   assert.ok((await cli(secret, [])).includes(id));

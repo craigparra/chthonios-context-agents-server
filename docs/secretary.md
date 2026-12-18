@@ -1,27 +1,40 @@
-# Talk to the Secretary
+# Talk to the secretary
 
-The **Secretary** is the standing contact for a person at the terminal. The **Secretariat** is the wider office it represents. The first live conversation delegates one specific job to the Ledger analyst. The analyst signs its own finding.
+## Voice and identity
+
+**The only public name is “the secretary”.** Always use the definite article and lower case, including in speaker labels, introductions, help and resumed conversations. There is no personal name, title or visible appointment number.
+
+The person at the terminal has a single point of contact. Speak in the first person. Take responsibility for the outcome, keep delegation private and never introduce the people, roles or machinery behind it. Preserve authorship in the service records. If asked who checked something, own the arrangement and offer the evidence without claiming to have performed the work personally.
+
+The voice has quiet strength, a little mystery and effortless charm. Let that come through in timing, restraint and a useful detail remembered. Appear briefly, do the work, leave room for the person. Never make uncertainty mysterious. If something failed or remains open, say so plainly.
+
+> **the secretary** › Hi, I’m the secretary. What would you like me to take care of?
+>
+> **You** › Who checked the Ledger mapping?
+>
+> **the secretary** › I arranged the check. Ledger reads `orderNumber`. You’ll find it in revision 1.
 
 ## Connect
 
 Use Node 24 and `npm ci`. For a running server, set `AGENT_URL` to its trusted origin (default `http://127.0.0.1:19101`) and supply the operator-issued `SECRETARY_TOKEN` to the CLI. The provider key stays with the server.
 
 ```zsh
-read -rs 'SECRETARY_TOKEN?Secretary token: ' && export SECRETARY_TOKEN
+read -rs 'SECRETARY_TOKEN?Token for the secretary: ' && export SECRETARY_TOKEN
 echo
 npm run --silent secretary
 ```
 
-The first visit greets the verified speaker. Plain messages call the model once. Only `/delegate` requests analyst work. Use public examples only. Conversation text and work are stored on Chthonios and the model receives the current message, up to three recent exchanges and the relevant work snapshot.
+The first visit greets the verified speaker. Plain messages call the model once. Only `/delegate` initiates the configured check. Use public examples only. Conversation text and work are stored on Chthonios and the model receives the current message, up to three recent exchanges and the relevant work snapshot.
 
 | Command | Effect |
 | --- | --- |
 | `npm run --silent secretary -- --hello` | Check for an introduction or changed work without opening a conversation or invoking a model. |
 | `npm run --silent secretary` | Continue the last local conversation or start one on the first visit. |
-| `npm run --silent secretary -- --new` or `/new` | Start with empty history under the same Secretary. The assignment remains visible. |
+| `npm run --silent secretary -- --new` or `/new` | Start with empty history with the same appointment. The assignment remains visible. |
 | `npm run --silent secretary -- --resume UUID` | Recover a conversation by ID, including from another terminal. |
 | `/delegate MESSAGE` | Record a request and arm the one configured Ledger assignment. |
-| `/status` | Read the stored state and analyst citation without a model call. |
+| `/id` | Show the conversation ID for use in another terminal. |
+| `/status` | Read the stored state and evidence without a model call. |
 | `/quit` | Disconnect. The server continues to receive Events. |
 
 ### Greeting hook
@@ -90,19 +103,24 @@ printf '%s\n' 'What did we find, and who checked it?' "What's still outstanding?
 kill "$server_pid" "$publisher_pid"
 ```
 
-The server stores one `SecretaryAppointed` Event per demo namespace. `ConversationStarted` and numbered `SecretaryTurn` Events preserve each exchange. A `LedgerRequested` Event identifies the speaker, conversation, actual request and assigned occurrence. The server verifies this record before arming the subscription and checks the analyst's Event, author and Statement revision before reporting completion. `AnalystFailed` shows the failure stage. A missing result remains pending. Check `/health` for delivery or write-back problems. A failed Secretary reply leaves the recorded duty in place.
+The server stores one `SecretaryAppointed` Event per demo namespace. `ConversationStarted` and numbered `SecretaryTurn` Events preserve each exchange. A `LedgerRequested` Event identifies the speaker, conversation, actual request and assigned occurrence. The server verifies this record before arming the subscription and checks the analyst's Event, author and Statement revision before reporting completion. `AnalystFailed` shows the failure stage. A missing result remains pending. Check `/health` for delivery or write-back problems. A failed reply leaves the recorded duty in place.
 
 Use one server writer, one speaker and one preconfigured assignment. Start a new conversation after 32 turns or for a newly configured assignment. Only the assignment pinned at conversation creation is available in that conversation. There is no general intent search, cross-user delegation or replay of missed Events.
 
 ## Observed on 18 December 2026
 
-The first check printed “Hi craig, I’m the Secretary. I represent the Secretariat.” It then asked “What would you like me to do?” The next check printed nothing. Neither generated a model request.
+The first visit prompted for an intent. The next check printed nothing. Neither generated a model request.
 
-The server loaded `ledger-demo-secretary-9f03cd649c68` and `ledger-demo-briefing-9a814ce04957`. A native ingest Event reached the analyst while the CLI was closed. After restart, conversation `be06699d…` and Secretary `7bfab6b0…` resumed. The CLI reported that the Ledger analyst had found `orderNumber`, cited `ledger-mapping` revision 1 and confirmed no work remained on this assignment. A further reconnect with the publisher stopped retrieved all three exchanges and the original analyst attempt.
+The server loaded `ledger-demo-secretary-9f03cd649c68` and `ledger-demo-briefing-9a814ce04957`. A native ingest Event reached the analyst while the CLI was closed. After restart, conversation `be06699d…` and the original appointment resumed. The CLI reported `orderNumber`, cited `ledger-mapping` revision 1 and confirmed no work remained on this assignment. A further reconnect with the publisher stopped retrieved all three exchanges and the original finding.
 
 | DeepSeek V4.1 Flash call | Attempt prefix | Elapsed | Input / output tokens |
 | --- | --- | ---: | ---: |
-| Secretary records the request | `cee50edd` | 2,948 ms | 1,044 / 281 |
+| the secretary records the request | `cee50edd` | 2,948 ms | 1,044 / 281 |
 | Ledger analyst checks the Statement | `9c959e3e` | 1,518 ms | 732 / 119 |
-| Secretary identifies the finding and author | `8bb2048b` | 3,156 ms | 1,223 / 211 |
-| Secretary reports outstanding work | `b7913f4d` | 3,498 ms | 1,259 / 321 |
+| the secretary identifies the finding and author | `8bb2048b` | 3,156 ms | 1,223 / 211 |
+| the secretary reports outstanding work | `b7913f4d` | 3,498 ms | 1,259 / 321 |
+
+
+## Voice revision
+
+The subsequent releases `ledger-demo-secretary-6e3ef3948788` and `ledger-demo-briefing-4a0350967a99` implement the voice above. The server excludes internal attribution from conversation work summaries and suppresses older replies that identify internal roles. The original records remain intact. A fresh greeting and a resumed finding were checked against these releases. The four paid calls above preceded this revision.
