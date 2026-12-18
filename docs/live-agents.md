@@ -92,6 +92,12 @@ Close the CLI. Complete the ingest. Let the analyst run while the terminal is cl
 
 On return, the secretary must recover the actual request, result and remaining work. If work is pending or failed, say so. The first delegation can use the same preconfigured analyst and assignment path as step 2. General commissioning can wait.
 
+## 4. Arrival and orientation
+
+The [greeting hook](secretary.md#greeting-hook) now distinguishes project and global installations. In a repository the secretary makes an appearance at every session start. When nothing needs attention, leave a little room for a new intent. At home, keep quiet after the introduction unless something changes.
+
+The next live check is to connect the hook to a host CLI, pass the installation scope and resolve the signed-in person. Find their existing intents in Chthonios and surface one item needing attention. Verify that returning after dealing with it produces the invitation in the project and silence globally. The current hook sees only the configured Ledger assignment.
+
 ## Delivery order and cost
 
 Choose a low-cost profile for routine work. OpenCode Go and Claude are examples of separately configured options. Changing providers should require no changes to the worker, persona or skills. Keep the secretary’s identity and work across a model change. Record provider usage per attempt and keep the default test suite offline. Make paid runs deliberate and small.

@@ -6,14 +6,23 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const usage = 'Usage: npm run --silent secretary -- [--hello | --new | --resume CONVERSATION]';
+const usage = 'Usage: npm run --silent secretary -- [--hello [--scope project|global] | --new | --resume CONVERSATION]';
 const identify = 'Hi, I’m the secretary. Who are you? Sign in by setting SECRETARY_TOKEN for your account.';
 const clean = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 async function main() {
   const { values } = parseArgs({
-    options: { hello: { type: 'boolean' }, new: { type: 'boolean' }, resume: { type: 'string' } },
+    options: {
+      hello: { type: 'boolean' },
+      scope: { type: 'string' },
+      new: { type: 'boolean' },
+      resume: { type: 'string' },
+    },
   });
-  if (Object.keys(values).length > 1 || (values.resume && !z.uuid().safeParse(values.resume).success))
+  if (
+    [values.hello, values.new, values.resume].filter((v) => v !== undefined).length > 1 ||
+    (values.resume !== undefined && !z.uuid().safeParse(values.resume).success) ||
+    (values.scope !== undefined && (!values.hello || !['project', 'global'].includes(values.scope)))
+  )
     throw Error(usage);
   const token = process.env.SECRETARY_TOKEN;
   if (!token) throw Error(identify);
@@ -75,16 +84,21 @@ async function main() {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
   }
   let notice = hello.event + '/' + hello.state;
-  if (!previous) console.log('Hi ' + clean(hello.speaker) + ', I’m the secretary.');
-  if (!previous || previous.notice !== notice) {
-    if (hello.state === 'unassigned') {
-      if (!previous) console.log('What would you like me to take care of?');
-    } else console.log('Ledger check · ' + clean(hello.state) + ' · Open the conversation for details.');
+  const speaker = clean(hello.speaker).replace(/^[a-z](?=[a-z]*$)/, (initial) => initial.toUpperCase());
+  const project = values.scope === 'project';
+  const changed = previous?.notice !== notice;
+  if (!previous) console.log('Hi ' + speaker + ', I’m the secretary.');
+  if (hello.state !== 'unassigned' && (changed || (project && hello.state !== 'completed'))) {
+    console.log('Ledger check · ' + clean(hello.state) + ' · Open the conversation for details.');
+  } else if (!previous) {
+    console.log('What would you like me to take care of?');
+  } else if (project) {
+    console.log('Hi ' + speaker + '. Unless you have something in mind, I’ll take my leave.');
   }
   const remember = (conversation?: string) =>
     writeFile(path, JSON.stringify({ conversation, notice }), { mode: 0o600 });
   if (values.hello) {
-    if (previous?.notice !== notice) await remember(previous?.conversation);
+    if (changed) await remember(previous?.conversation);
     return;
   }
   if (!values.new && !conversation) conversation = previous?.conversation;

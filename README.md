@@ -13,7 +13,9 @@ npm run --silent secretary -- --hello
 npm run --silent secretary
 ```
 
-The greeting remembers your last visit. Use `/delegate` to request the configured Ledger check, `/status` to inspect it and `/quit` to disconnect. Reopening the CLI restores the conversation. The [live demonstration](docs/secretary.md#observed-on-18-december-2026) recovered the analyst’s finding after a server restart.
+The [greeting hook](docs/secretary.md#greeting-hook) remembers your last visit. Use `--hello --scope project` for a brief invitation on quiet project arrivals. Plain `--hello` stays quiet after the first visit until something changes.
+
+Use `/delegate` to request the configured Ledger check, `/status` to inspect it and `/quit` to disconnect. Reopening the CLI restores the conversation. The [live demonstration](docs/secretary.md#observed-on-18-december-2026) recovered the finding after a server restart.
 
 ## Ask an analyst about one input
 

@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { once } from 'node:events';
 import { config, token, headers, payload, fixture, namespace, name } from './live-fixture.ts';
 import { endpoint, submitted } from './live-http.ts';
@@ -100,6 +103,48 @@ test('Secretary delegates explicitly, recovers completed work and history after 
   assert.equal(calls.length, 3);
 });
 
+test('a project arrival offers a fresh start after the completion notice has been seen', async (t) => {
+  const { store } = fixture();
+  const { routine, calls } = await endpoint(t, (call) =>
+    JSON.stringify({ kind: 'answer', answer: 'orderNumber', evidence: [submitted(call).ref] })
+  );
+  const server = await triggered(
+    { ...assignment, secretary: { ...assignment.secretary, speaker: 'craig' } },
+    token,
+    store,
+    store,
+    (id) => resolveProfile(routine, { ROUTINE_KEY: 'test' }, id),
+    { token: secret, store }
+  );
+  t.after(() => server.app.close());
+  const home = await mkdtemp(tmpdir() + '/secretary-');
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const base = await server.app.listen({ host: '127.0.0.1', port: 0 });
+  const chat = (body: object) =>
+    server.app.inject({
+      method: 'POST',
+      url: '/secretary',
+      headers: { authorization: 'Bearer ' + secret },
+      payload: body,
+    });
+  const { conversation } = (await chat({ action: 'new' })).json();
+  await chat({ action: 'delegate', conversation, message: question });
+  await server.app.inject({ method: 'POST', url: '/events', headers, payload });
+  await server.idle();
+  const hello = async (scope: string) => {
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ['src/live/secretary-cli.ts', '--hello', '--scope', scope],
+      { env: { HOME: home, SECRETARY_TOKEN: secret, AGENT_URL: base } }
+    );
+    return stdout.trim();
+  };
+  assert.match(await hello('project'), /^Hi Craig, I’m the secretary\.\nLedger check · completed/);
+  assert.equal(await hello('project'), 'Hi Craig. Unless you have something in mind, I’ll take my leave.');
+  assert.equal(await hello('global'), '');
+  assert.equal(calls.length, 2);
+});
+
 test('CLI works without provider credentials and reports a failed assignment after reconnection', async (t) => {
   const { store, records } = fixture();
   const { routine } = await endpoint(t, (call) =>
@@ -114,8 +159,7 @@ test('CLI works without provider credentials and reports a failed assignment aft
     { token: secret, store }
   );
   t.after(() => server.app.close());
-  const { mkdtemp, rm } = await import('node:fs/promises');
-  const home = await mkdtemp((await import('node:os')).tmpdir() + '/secretary-');
+  const home = await mkdtemp(tmpdir() + '/secretary-');
   t.after(() => rm(home, { recursive: true, force: true }));
   const base = await server.app.listen({ host: '127.0.0.1', port: 0 });
   async function cli(args: string[], input: string) {
@@ -132,9 +176,14 @@ test('CLI works without provider credentials and reports a failed assignment aft
   const first = await cli(['--new'], '/delegate ' + question + '\n/quit\n');
   const id = /Conversation ([a-f0-9-]{36})/.exec(first)?.[1];
   assert.ok(id);
+  const project = ['--hello', '--scope', 'project'];
+  assert.match(await cli(project, ''), /Ledger check · pending/);
   records.delete(namespace + '/Statement/mapping');
   await server.app.inject({ method: 'POST', url: '/events', headers, payload });
   await server.idle();
+  assert.match(await cli(project, ''), /Ledger check · failed/);
+  assert.match(await cli(project, ''), /Ledger check · failed/);
+  assert.equal(await cli(['--hello', '--scope', 'global'], ''), '');
   const second = await cli(['--resume', id], '/status\n/quit\n');
   assert.match(second, /failed|couldn’t finish/i);
   assert.match(second, /Check Ledger after ingest/);
@@ -143,8 +192,7 @@ test('CLI works without provider credentials and reports a failed assignment aft
 });
 
 test('CLI greeting remembers the verified speaker locally, prompts strangers and spends no tokens', async (t) => {
-  const { mkdtemp, rm } = await import('node:fs/promises');
-  const home = await mkdtemp((await import('node:os')).tmpdir() + '/secretary-');
+  const home = await mkdtemp(tmpdir() + '/secretary-');
   t.after(() => rm(home, { recursive: true, force: true }));
   const { store, saved } = fixture();
   const server = await triggered(assignment, token, store, store, () => assert.fail('greeting called a model'), {
@@ -174,11 +222,20 @@ test('CLI greeting remembers the verified speaker locally, prompts strangers and
   assert.doesNotMatch(first, /Secretariat|analyst|the Secretary/);
   assert.match(first, /What would you like/);
   assert.equal((await cli(secret, ['--hello'])).trim(), '');
+  const project = ['--hello', '--scope', 'project'];
+  const invitation = 'Hi demo-user. Unless you have something in mind, I’ll take my leave.';
+  assert.equal((await cli(secret, project)).trim(), invitation);
+  assert.equal((await cli(secret, project)).trim(), invitation);
+  assert.equal(await cli(secret, ['--hello', '--scope', 'global']), '');
+  assert.match(await cli(secret, ['--scope', 'project']), /Usage/);
+  assert.match(await cli(secret, ['--hello', '--scope', 'unknown']), /Usage/);
   assert.equal(saved.length, 1);
   const open = await cli(secret, []);
   assert.doesNotMatch(open, /Hi demo-user|Secretariat|analyst|Secretary [a-f0-9-]/);
   const id = /Conversation ([a-f0-9-]{36})/.exec(open)?.[1];
   assert.ok(id);
+  assert.ok((await cli(secret, [])).includes(id));
+  assert.equal((await cli(secret, project)).trim(), invitation);
   assert.ok((await cli(secret, [])).includes(id));
   assert.ok(!(await cli(secret, ['--new'])).includes(id));
 });

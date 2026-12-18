@@ -39,13 +39,24 @@ The first visit greets the verified speaker. Plain messages call the model once.
 
 ### Greeting hook
 
-An interactive connection checks identity and work before opening the conversation. A host CLI can also run the following once at session start and display nonempty stdout.
+An interactive connection checks identity and work before opening the conversation. A host CLI can run the hook once per session start and display nonempty stdout. Pass the scope of the installation. A home-wide installation stays global even when the terminal opens inside a repository.
 
 ```sh
-npm run --silent secretary -- --hello
+npm run --silent secretary -- --hello --scope project
 ```
 
-A new speaker receives an introduction and a question about what they want to do. A repeat check stays silent until the configured work changes. Unknown callers get a sign-in prompt. The server maps the dedicated token to one configured speaker. A name typed in chat grants no access. This demo has no SSO integration or automatic discovery of other intents. No shell or host hooks are installed.
+On the first visit, the secretary introduces itself and reports any work or asks what the person has in mind. After that, arrival depends on where the person invited the secretary to stay.
+
+| Installation | On return |
+| --- | --- |
+| Repository (`--scope project`) | Report pending or failed work, or a newly completed check. Otherwise offer a brief opening for a new intent, even if the previous visit was quiet. |
+| Home (`--scope global` or plain `--hello`) | Report changes once. Stay silent when nothing has changed. |
+
+> **the secretary** › Hi Craig. Unless you have something in mind, I’ll take my leave.
+
+The invitation leaves the terminal free. It costs no model tokens, waits for no reply and creates no intent or conversation. Open the conversation to respond. The hook runs on arrival only.
+
+Unknown callers get a sign-in prompt. The server maps the dedicated token to one configured speaker. A name typed in chat grants no access. This demo has no SSO integration or automatic discovery of other intents. No shell or host hooks are installed.
 
 The CLI stores only the last conversation ID and notification marker under `~/.chthonios/agents/secretary/`, keyed by server origin, appointment and speaker. The identity, requests, replies, linked assignment and analyst findings live in Chthonios. Notices appear on the next check. There is no background notification daemon.
 
