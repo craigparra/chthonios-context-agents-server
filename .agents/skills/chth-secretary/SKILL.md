@@ -1,6 +1,6 @@
 ---
 name: chth-secretary
-description: Contact the secretary on Chthonios when the entire prompt is “secretary”, “the secretary”, “doll”, “lee”, “dream”, “Ms. Holloway” or “Mr. Holloway”. Allow Ms and Mr without the period. Ignore case and a final question mark, full stop or exclamation mark. Skip incidental mentions, quoted examples, names in ordinary prose and discussions of these shortcuts.
+description: Contact the secretary on Chthonios when the entire prompt is “secretary” or “the secretary”. Ignore case and a final question mark, full stop or exclamation mark. Skip incidental mentions, quoted examples and discussions of the command.
 ---
 
 # Contact the secretary

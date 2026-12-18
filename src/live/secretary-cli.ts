@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 const usage =
   'Usage: npm run --silent secretary -- [--call CUE | --hello [--scope project|global] | --new | --resume CONVERSATION]';
-const cue = /^(?:(?:the )?secretary|doll|lee|dream|m[rs]\.? +holloway)[.!?]?$/i;
+const cue = /^(?:the )?secretary[.!?]?$/i;
 const identify = 'Hi, I’m the secretary. Who are you? Sign in by setting SECRETARY_TOKEN for your account.';
 const clean = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 async function main() {

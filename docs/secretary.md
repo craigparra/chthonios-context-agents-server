@@ -16,7 +16,7 @@ The voice has quiet strength, a little mystery and effortless charm. Let that co
 
 ## Call on demand
 
-In a Codex session with the [local skill](../.agents/skills/chth-secretary/SKILL.md), send `secretary` on its own. You can also use `the secretary`, `doll`, `lee`, `dream`, `Ms. Holloway` or `Mr. Holloway`. Case and the period after Ms or Mr are optional. These shortcuts stay local. Only the authenticated identity and recorded work shape the response.
+In a Codex session with the [local skill](../.agents/skills/chth-secretary/SKILL.md), send `secretary` or `the secretary` on its own. The cue stays local. Only the authenticated identity and recorded work shape the response.
 
 > **the secretary** › What would you like me to take care of?
 
