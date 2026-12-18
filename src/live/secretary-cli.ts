@@ -1,0 +1,157 @@
+import { createInterface } from 'node:readline';
+import { parseArgs } from 'node:util';
+import { z } from 'zod';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+const usage = 'Usage: npm run --silent secretary -- [--hello | --new | --resume CONVERSATION]';
+const identify = 'Hi, I’m the Secretary. Who are you? Sign in by setting SECRETARY_TOKEN for your account.';
+const clean = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
+async function main() {
+  const { values } = parseArgs({
+    options: { hello: { type: 'boolean' }, new: { type: 'boolean' }, resume: { type: 'string' } },
+  });
+  if (Object.keys(values).length > 1 || (values.resume && !z.uuid().safeParse(values.resume).success))
+    throw Error(usage);
+  const token = process.env.SECRETARY_TOKEN;
+  if (!token) throw Error(identify);
+  const base = new URL(process.env.AGENT_URL ?? 'http://127.0.0.1:19101');
+  if (
+    base.username ||
+    base.password ||
+    base.pathname !== '/' ||
+    base.search ||
+    base.hash ||
+    !(
+      base.protocol === 'https:' ||
+      (base.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(base.hostname))
+    )
+  )
+    throw Error('Set AGENT_URL to the trusted agent server origin');
+  let conversation = values.resume;
+  async function request(action: string, message?: string) {
+    const res = await fetch(new URL('/secretary', base), {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(90000),
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action,
+        conversation: action === 'new' || action === 'hello' ? undefined : conversation,
+        message,
+      }),
+    });
+    if (res.status === 401) throw Error(identify);
+    if (!res.ok)
+      throw Error(
+        'Secretary HTTP ' +
+          res.status +
+          ' — ' +
+          ({
+            400: 'Check the message (1–1024 bytes)',
+            401: 'Check SECRETARY_TOKEN',
+            403: 'Conversation unavailable',
+            409: 'Assignment unavailable, conversation full or Secretary busy',
+            503: 'Cannot verify records. Use /status before retrying.',
+          }[res.status] ?? 'Request failed')
+      );
+    return res.json();
+  }
+  // Resolve identity before consulting local memory. No keys or messages on disk.
+  const hello = await request('hello');
+  const id = createHash('sha256')
+    .update(JSON.stringify([base.origin, hello.secretary, hello.speaker]))
+    .digest('hex');
+  const dir = join(homedir(), '.chthonios', 'agents', 'secretary');
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const path = join(dir, id + '.json');
+  const memory = z.object({ conversation: z.uuid().optional(), notice: z.string() });
+  let previous: z.infer<typeof memory> | undefined;
+  try {
+    previous = memory.parse(JSON.parse(await readFile(path, 'utf8')));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+  }
+  let notice = hello.event + '/' + hello.state;
+  if (!previous) console.log('Hi ' + clean(hello.speaker) + ', I’m the Secretary. I represent the Secretariat.');
+  if (!previous || previous.notice !== notice) {
+    if (hello.state === 'unassigned') {
+      if (!previous) console.log('What would you like me to do?');
+    } else console.log('Ledger check · ' + clean(hello.state) + ' · Open the conversation for details.');
+  }
+  const remember = (conversation?: string) =>
+    writeFile(path, JSON.stringify({ conversation, notice }), { mode: 0o600 });
+  if (values.hello) {
+    if (previous?.notice !== notice) await remember(previous?.conversation);
+    return;
+  }
+  if (!values.new && !conversation) conversation = previous?.conversation;
+  let shownState: string | undefined;
+  async function post(action: string, message?: string, onlyStatus = false) {
+    const view = await request(action, message);
+    if (view.secretary !== hello.secretary || view.speaker !== hello.speaker) throw Error('Identity changed');
+    conversation = z.uuid().parse(view.conversation);
+    if (view.work.event === hello.event) notice = hello.event + '/' + view.work.state;
+    await remember(conversation);
+    if (!onlyStatus && !message)
+      console.log('Conversation ' + conversation + ' · Secretary ' + clean(view.secretary));
+    for (const turn of onlyStatus ? [] : message ? view.history.slice(-1) : view.history) {
+      if (!message) console.log('You › ' + clean(turn.message));
+      console.log('Secretary › ' + clean(turn.answer));
+      if (message && turn.status === 'failed') process.exitCode = 1;
+    }
+    const w = view.work;
+    if (message && shownState === w.state && w.state !== 'failed') return;
+    shownState = w.state;
+    console.log('Work · ' + clean(w.state) + (w.request ? ' · ' + clean(w.request) : ''));
+    if (w.state === 'completed')
+      console.log(
+        clean(w.analyst) +
+          ' › ' +
+          clean(w.answer) +
+          ' · ' +
+          clean(w.evidence.name) +
+          ' revision ' +
+          clean(w.evidence.revision) +
+          ' · attempt ' +
+          clean(w.attemptId)
+      );
+    if (w.state === 'failed') console.log('Failure · ' + clean(w.failure));
+  }
+  await post(conversation ? 'resume' : 'new');
+  const interactive = !!process.stdin.isTTY;
+  const input = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+    terminal: interactive,
+    prompt: 'You › ',
+  });
+  try {
+    if (interactive)
+      console.log('/delegate MESSAGE  /status  /new  /quit   ·   Plain messages ask the Secretary.');
+    if (interactive) input.prompt();
+    for await (const line of input) {
+      const text = line.trim();
+      if (text === '/quit') break;
+      if (text === '/status') await post('resume', undefined, true);
+      else if (text === '/new') await post('new');
+      else if (text.startsWith('/delegate ')) await post('delegate', text.slice(10));
+      else if (text.startsWith('/')) console.log('Use /delegate MESSAGE, /status, /new or /quit');
+      else if (text) await post('ask', text);
+      if (interactive) input.prompt();
+    }
+  } finally {
+    input.close();
+  }
+}
+try {
+  await main();
+} catch (e) {
+  const safe =
+    e instanceof Error &&
+    /^(Hi, I’m the Secretary|Usage:|Set SECRETARY_TOKEN|Set AGENT_URL|Secretary HTTP )/.test(e.message);
+  console.error(safe ? e.message : 'Check the server connection. ' + usage);
+  process.exitCode = 1;
+}

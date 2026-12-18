@@ -7,10 +7,12 @@ import { homedir } from 'node:os';
 const client = new Client({ baseUrl: 'http://127.0.0.1:8080/iac', headers: {} }, { followRedirects: false });
 const store = new KitStore(client, { cacheDir: homedir() + '/.cache/chthonios-mcp', command: 'chth-ctx' });
 const items = [];
-for (const [dir, kind] of [
+const sources = [
   ['analyst', 'PersonaProfile'],
   ['research', 'Skill'],
-]) {
+];
+if (process.argv.includes('--secretary')) sources.push(['secretary', 'PersonaProfile'], ['briefing', 'Skill']);
+for (const [dir, kind] of sources) {
   const name = 'ledger-demo-' + dir;
   const options = {
     name,

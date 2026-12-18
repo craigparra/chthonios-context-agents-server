@@ -1,105 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createHash } from 'node:crypto';
 import { endpoint, submitted } from './live-http.ts';
-import { triggered, settings } from '../src/live/triggered.ts';
-import { loadItem, type Store } from '../src/live/chthonios.ts';
+import { triggered } from '../src/live/triggered.ts';
+import { loadItem } from '../src/live/chthonios.ts';
 import { resolveProfile } from '../src/live/provider.ts';
 
-const sha = (value: string) => createHash('sha256').update(value).digest('hex');
-const kit = 'kit.chthonios.org/v1';
-const apiVersion = 'iac.chthonios.org/v1';
-const namespace = 'ledger-demo';
-const name = 'ingest-one';
-const config = settings.parse({
-  namespace,
-  event: name,
-  statement: 'mapping',
-  revision: '7',
-  persona: 'analyst',
-  skill: 'research',
-  source: 'urn:ledger-demo',
-  profile: 'routine',
-});
-const token = 'sender-credential';
-const headers = {
-  authorization: 'Bearer ' + token,
-  'ce-specversion': '1.0',
-  'ce-id': 'one',
-  'ce-source': config.source,
-  'ce-type': 'org.chthonios.iac.v1.Event',
-  'ce-verb': 'create',
-  'content-type': 'application/json',
-};
-const annotations = {
-  'context.chthonios.org/protocol': '1',
-  'context.chthonios.org/process': 'ingest',
-  'context.chthonios.org/transition': 'completed',
-  'iac.chthonios.org/revision': 1,
-};
-const payload = {
-  apiVersion,
-  kind: 'Event',
-  metadata: { namespace, name, annotations },
-  spec: { reason: 'IngestCompleted', context: { statement: 'mapping', revision: '7' } },
-};
-
-function fixture() {
-  const records = new Map<string, unknown>();
-  const saved: unknown[] = [];
-  const store: Store = {
-    async get(ns, kind, key) {
-      return records.get([ns, kind, key].join('/'));
-    },
-    async document(key) {
-      return String(records.get(key));
-    },
-    async create(record) {
-      saved.push(record);
-      records.set(namespace + '/Event/result-' + name, record);
-    },
-  };
-  function add(item: string, kind: string, main: string) {
-    const text = 'Hosted ' + item;
-    const files = [{ path: main, sha256: sha(text) }];
-    const contentHash = sha(JSON.stringify({ description: item, files, main }));
-    const version = item + '-' + contentHash.slice(0, 12);
-    const document = version + '--' + main;
-    const ref = (kind: string, name: string) => ({ apiVersion: kit, namespace: 'context-kit', kind, name });
-    const put = (kind: string, name: string, spec: object) =>
-      records.set('context-kit/' + kind + '/' + name, {
-        apiVersion: kit,
-        kind,
-        metadata: { name, namespace: 'context-kit' },
-        spec,
-      });
-    put(kind, item, {});
-    put('Release', item, { kit: { releases: ref('Version', version) } });
-    put('Version', version, {
-      dcterms: { description: { value: item }, isVersionOf: ref(kind, item) },
-      kit: { main, contentHash, manifest: JSON.stringify({ files: [{ ...files[0], document }] }) },
-    });
-    records.set(document, text);
-    return document;
-  }
-  const doc = add('analyst', 'PersonaProfile', 'PERSONA.md');
-  add('research', 'Skill', 'SKILL.md');
-  records.set(namespace + '/Event/' + name, payload);
-  records.set(namespace + '/Statement/mapping', {
-    apiVersion: 'context.chthonios.org/v1',
-    kind: 'Statement',
-    metadata: {
-      namespace,
-      name: 'mapping',
-      annotations: {
-        'iac.chthonios.org/revision': 7,
-        'context.chthonios.org/evidence': 'const ledgerId = order.orderNumber',
-      },
-    },
-    spec: { object: { value: 'mapping' } },
-  });
-  return { records, store, saved, doc };
-}
+import { config, token, headers, payload, fixture, namespace, name } from './live-fixture.ts';
 
 test('missing release and tampered kit doc fail before listening', async () => {
   const { records, store, doc } = fixture();

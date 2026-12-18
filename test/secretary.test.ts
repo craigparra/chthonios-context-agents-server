@@ -1,0 +1,198 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { config, token, headers, payload, fixture, namespace, name } from './live-fixture.ts';
+import { endpoint, submitted } from './live-http.ts';
+import { triggered } from '../src/live/triggered.ts';
+import { resolveProfile } from '../src/live/provider.ts';
+
+const secret = 'secretary-only';
+const assignment = { ...config, secretary: { persona: 'secretary', skill: 'briefing', speaker: 'demo-user' } };
+const question = 'Check Ledger after ingest.';
+
+test('Secretary delegates explicitly, recovers completed work and history after both processes restart', async (t) => {
+  const { store, records } = fixture();
+  const { routine, calls } = await endpoint(t, (call) => {
+    const source = submitted(call);
+    return JSON.stringify({
+      kind: 'answer',
+      answer: source.ref.kind === 'Statement' ? 'orderNumber' : 'Report',
+      evidence: [source.ref],
+    });
+  });
+  const start = (speaker = 'demo-user') =>
+    triggered(
+      { ...assignment, secretary: { ...assignment.secretary, speaker } },
+      token,
+      store,
+      store,
+      (id) => resolveProfile(routine, { ROUTINE_KEY: 'unused' }, id),
+      { token: secret, store }
+    );
+  let server = await start();
+  t.after(() => server.app.close());
+  const chat = (body: object, key = secret) =>
+    server.app.inject({
+      method: 'POST',
+      url: '/secretary',
+      headers: { authorization: 'Bearer ' + key },
+      payload: body,
+    });
+  const send = () => server.app.inject({ method: 'POST', url: '/events', headers, payload });
+  assert.equal((await chat({ action: 'new' }, token)).statusCode, 401);
+  assert.equal((await chat({ action: 'new', speaker: 'other' })).statusCode, 400);
+  const { conversation, secretary } = (await chat({ action: 'new' })).json();
+  assert.ok(conversation && secretary);
+  assert.equal((await send()).statusCode, 202);
+  await server.idle();
+  assert.equal(calls.length, 0);
+  const first = (await chat({ action: 'delegate', conversation, message: question })).json();
+  assert.equal(first.work.state, 'pending');
+  assert.match(calls[0]!.body, /Hosted secretary/);
+  assert.match(calls[0]!.body, /Hosted briefing/);
+  assert.equal((await chat({ action: 'delegate', conversation, message: question })).statusCode, 409);
+  await server.app.close();
+  server = await start();
+  await send();
+  await server.idle();
+  assert.equal(calls.length, 2);
+  await server.app.close();
+  server = await start();
+  const next = (await chat({ action: 'ask', conversation, message: 'Who checked it?' })).json();
+  assert.equal(next.secretary, secretary);
+  assert.equal(next.work.state, 'completed');
+  assert.equal(next.work.analyst, 'analyst');
+  assert.equal(next.work.evidence.revision, '7');
+  assert.equal(next.history[0].message, question);
+  assert.equal(next.history.length, 2);
+  assert.match(calls[2]!.body, /orderNumber/);
+  assert.match(calls[2]!.body, /Check Ledger after ingest/);
+  assert.equal(next.history[1].usage.input, 'unknown');
+  const fresh = (await chat({ action: 'new' })).json();
+  assert.equal(fresh.secretary, secretary);
+  assert.notEqual(fresh.conversation, conversation);
+  assert.deepEqual(fresh.history, []);
+  const result = records.get(namespace + '/Event/result-' + name) as {
+    spec: { context: { evidence: { revision: string }[]; versions: { persona: string } } };
+  };
+  const actual = result.spec.context.versions.persona;
+  result.spec.context.versions.persona = 'analyst-other-123456789abc';
+  assert.equal((await chat({ action: 'resume', conversation })).statusCode, 503);
+  result.spec.context.versions.persona = actual;
+  result.spec.context.evidence[0]!.revision = 'wrong';
+  assert.equal((await chat({ action: 'resume', conversation })).statusCode, 503);
+  await server.app.close();
+  server = await start('someone-else');
+  assert.equal((await chat({ action: 'resume', conversation })).statusCode, 403);
+  assert.equal(calls.length, 3);
+});
+
+test('CLI works without provider credentials and reports a failed assignment after reconnection', async (t) => {
+  const { store, records } = fixture();
+  const { routine } = await endpoint(t, (call) =>
+    JSON.stringify({ kind: 'answer', answer: 'Waiting', evidence: [submitted(call).ref] })
+  );
+  const server = await triggered(
+    assignment,
+    token,
+    store,
+    store,
+    (id) => resolveProfile(routine, { ROUTINE_KEY: 'test' }, id),
+    { token: secret, store }
+  );
+  t.after(() => server.app.close());
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const home = await mkdtemp((await import('node:os')).tmpdir() + '/secretary-');
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const base = await server.app.listen({ host: '127.0.0.1', port: 0 });
+  async function cli(args: string[], input: string) {
+    const proc = spawn(process.execPath, ['src/live/secretary-cli.ts', ...args], {
+      env: { HOME: home, SECRETARY_TOKEN: secret, AGENT_URL: base },
+    });
+    let output = '';
+    proc.stdout.on('data', (d) => (output += d));
+    proc.stderr.on('data', (d) => (output += d));
+    proc.stdin.end(input);
+    assert.equal((await once(proc, 'close'))[0], 0, output);
+    return output;
+  }
+  const first = await cli(['--new'], '/delegate ' + question + '\n/quit\n');
+  const id = /Conversation ([a-f0-9-]{36})/.exec(first)?.[1];
+  assert.ok(id);
+  records.delete(namespace + '/Statement/mapping');
+  await server.app.inject({ method: 'POST', url: '/events', headers, payload });
+  await server.idle();
+  const second = await cli(['--resume', id], '/status\n/quit\n');
+  assert.match(second, /failed/i);
+  assert.match(second, /Check Ledger after ingest/);
+  assert.equal(second.split('You › ').length - 1, 1);
+  assert.doesNotMatch(second, /secretary-only/);
+});
+
+test('CLI greeting remembers the verified speaker locally, prompts strangers and spends no tokens', async (t) => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const home = await mkdtemp((await import('node:os')).tmpdir() + '/secretary-');
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const { store, saved } = fixture();
+  const server = await triggered(assignment, token, store, store, () => assert.fail('greeting called a model'), {
+    token: secret,
+    store,
+  });
+  t.after(() => server.app.close());
+  const base = await server.app.listen({ host: '127.0.0.1', port: 0 });
+  async function cli(credential: string, args: string[]) {
+    const proc = spawn(process.execPath, ['src/live/secretary-cli.ts', ...args], {
+      env: { HOME: home, SECRETARY_TOKEN: credential, AGENT_URL: base },
+    });
+    let output = '';
+    proc.stdout.on('data', (d) => (output += d));
+    proc.stderr.on('data', (d) => (output += d));
+    proc.stdin.end('/quit\n');
+    await once(proc, 'close');
+    return output;
+  }
+  for (const credential of ['', 'wrong']) {
+    const output = await cli(credential, ['--hello']);
+    assert.match(output, /Who are you/);
+    assert.doesNotMatch(output, /demo-user|Conversation|ledger-demo/);
+  }
+  const first = await cli(secret, ['--hello']);
+  assert.match(first, /Hi demo-user.*Secretary.*Secretariat/);
+  assert.match(first, /What would you like/);
+  assert.equal((await cli(secret, ['--hello'])).trim(), '');
+  assert.equal(saved.length, 1);
+  const open = await cli(secret, []);
+  assert.doesNotMatch(open, /Hi demo-user/);
+  const id = /Conversation ([a-f0-9-]{36})/.exec(open)?.[1];
+  assert.ok(id);
+  assert.ok((await cli(secret, [])).includes(id));
+  assert.ok(!(await cli(secret, ['--new'])).includes(id));
+});
+
+test('ordinary chat cannot delegate, even if the user asks the model to do so', async (t) => {
+  const { store, records } = fixture();
+  const { routine, calls } = await endpoint(t, () => 'invalid');
+  const model = (id: string) => resolveProfile(routine, { ROUTINE_KEY: 'test' }, id);
+  await assert.rejects(triggered(assignment, token, store, store, model, { token, store }), /Separate Secretary/);
+  const server = await triggered(assignment, token, store, store, model, { token: secret, store });
+  t.after(() => server.app.close());
+  const chat = async (body: object) =>
+    (
+      await server.app.inject({
+        method: 'POST',
+        url: '/secretary',
+        headers: { authorization: 'Bearer ' + secret },
+        payload: body,
+      })
+    ).json();
+  const { conversation } = await chat({ action: 'new' });
+  const reply = await chat({ action: 'ask', conversation, message: 'Please assign this job' });
+  assert.equal(reply.work.state, 'unassigned');
+  assert.equal(reply.history[0].status, 'failed');
+  assert.equal(records.has(namespace + '/Event/duty-' + name), false);
+  await server.app.inject({ method: 'POST', url: '/events', headers, payload });
+  await server.idle();
+  assert.equal(calls.length, 1);
+  assert.equal((await chat({ action: 'resume', conversation })).history[0].status, 'failed');
+});

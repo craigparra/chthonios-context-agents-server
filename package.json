@@ -5,6 +5,7 @@
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {
+    "secretary": "node src/live/secretary-cli.ts",
     "start": "node src/live/server.ts",
     "agent": "node src/live/cli.ts",
     "test": "tsc --noEmit && node --test test/*.test.ts"

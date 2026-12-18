@@ -21,7 +21,13 @@ async function start() {
   model('preflight');
   const store = connect(config.base, CHTHONIOS_AUTHORIZATION);
   const publisher = config.publisher ? connect(config.publisher, CHTHONIOS_PUBLISHER_AUTHORIZATION) : store;
-  const { app, versions } = await triggered(config, AGENT_SENDER_TOKEN, store, publisher, model);
+  const access = config.secretary
+    ? {
+        token: process.env.SECRETARY_TOKEN ?? '',
+        store: connect(config.base, process.env.CHTHONIOS_SPEAKER_AUTHORIZATION),
+      }
+    : undefined;
+  const { app, versions } = await triggered(config, AGENT_SENDER_TOKEN, store, publisher, model, access);
   const url = await app.listen({ host: '127.0.0.1', port: config.port });
   console.log(JSON.stringify({ url, versions, event: config.event }));
   const close = () => {
@@ -37,7 +43,7 @@ try {
 } catch (error) {
   const message =
     error instanceof Error &&
-    /^(Missing or invalid (persona|skill) release|Missing or invalid provider credential|Missing model profile|Supply a settings file, CHTHONIOS_AGENT_PROFILES and AGENT_SENDER_TOKEN)$/.test(
+    /^(Missing or invalid (persona|skill) release|Missing or invalid provider credential|Missing model profile|Separate Secretary credential required|Supply a settings file, CHTHONIOS_AGENT_PROFILES and AGENT_SENDER_TOKEN)$/.test(
       error.message
     )
       ? error.message

@@ -1,6 +1,6 @@
 # Phase 3.3f — Run a live agent and talk to the Secretary
 
-**18 December 2026.** The supervised analyst passed [both live Ledger checks](#live-results) through OpenCode Go. The triggered analyst has also run against live services. The interactive Secretary is next.
+**18 December 2026.** The supervised analyst passed [both live Ledger checks](#live-results) through OpenCode Go. The triggered analyst has also run against live services. The [interactive Secretary](secretary.md) has resumed a real conversation after a server restart.
 
 ## 1. Make the first live call
 
@@ -74,7 +74,7 @@ The [triggered analyst demonstration](triggered-analyst.md) ran twice on 18 Dece
 
 The **Secretary** is the standing agent a person addresses through an interactive CLI. Its service-hosted persona guides how it works. Its identity, conversation history and outstanding requests survive the CLI process. The **Secretariat** is the wider office behind it. It can coordinate other specialists, carry duties across panels and report decisions made by different people and agents.
 
-Give the CLI a way to connect to the deployed server, continue a conversation and start a fresh one with the same Secretary. The server resolves the speaker and relevant work, loads the Secretary’s persona and skills, and uses the same live model path. Persist the conversation and links to work in Chthonios. Keep the speaker’s permissions and the analyst’s authorship intact.
+The [Secretary runbook](secretary.md) covers the greeting hook, login, conversation recovery and live delegation. The operator can start a new conversation with the same Secretary or continue by ID. A dedicated CLI token identifies the speaker. The Chthonios kit supplies the persona and briefing skill.
 
 **Try this conversation** once the Secretary is running. The replies illustrate the intended behaviour.
 

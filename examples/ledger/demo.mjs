@@ -5,6 +5,15 @@ import { settings } from '../../src/live/triggered.ts';
 
 const [task, file, field] = process.argv.slice(2);
 const c = settings.parse(JSON.parse(await readFile(new URL('agent.json', import.meta.url), 'utf8')));
+if (process.argv.includes('--secretary')) {
+  c.namespace = 'ledger-secretary-demo';
+  c.secretary = {
+    speaker: process.env.LEDGER_SPEAKER || 'operator',
+    persona: 'ledger-demo-secretary',
+    skill: 'ledger-demo-briefing',
+  };
+  settings.parse(c);
+}
 const { namespace, statement, base, publisher } = c;
 const data = connect(base),
   events = connect(publisher);

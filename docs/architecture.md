@@ -1,12 +1,12 @@
 # How the Secretariat remembers a Ledger review
 
-**Next delivery** — [Run a live agent and talk to the Secretary](live-agents.md). The first step is a real provider call through the AI SDK. The workflow below describes the longer-term system and the parts already exercised offline.
+**Live demonstration** — [Talk to the Secretary](secretary.md). One Ledger assignment has run through native event delivery, supervised model execution and conversation recovery. The workflow below describes the wider system and its offline rehearsals.
 
 ## The Secretary and the Secretariat
 
 Ask the **Secretary** in your terminal to check Ledger after the next ingest. The Secretary is a persistent standing agent with its own persona and conversation history. The CLI connects to it. Opening another terminal or switching models leaves the appointment intact.
 
-The **Secretariat** is the office the Secretary represents. The office can keep a duty open while an analyst investigates and the person who requested the work is offline. When the Secretary reports the outcome it identifies the analyst, the evidence and any decision still owed. The existing rehearsals use one standing coordinator called Secretariat to exercise the office’s responsibilities. They do not yet provide the interactive Secretary.
+The **Secretariat** is the office the Secretary represents. The office can keep a duty open while an analyst investigates and the person who requested the work is offline. When the Secretary reports the outcome it identifies the analyst, the evidence and any decision still owed. The existing rehearsals use one standing coordinator called Secretariat to exercise the office’s responsibilities. The live CLI keeps the Secretary distinct from this wider office.
 
 ## The Ledger review
 

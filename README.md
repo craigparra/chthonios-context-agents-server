@@ -1,8 +1,19 @@
 # Chthonios Agent Server
 
-The agent server coordinates agents that can take responsibility for work across sessions. The **Secretary** is the standing agent you will talk to in the CLI. It represents the **Secretariat**, the office that coordinates work across panels. A temporary analyst has a narrower assignment, such as checking how Ledger uses an order number. A worker process can exit while the appointment and its obligations remain.
+The agent server coordinates agents that can take responsibility for work across sessions. The **Secretary** is the standing agent you talk to in the CLI. It represents the **Secretariat**, the office that coordinates work across panels. A temporary analyst has a narrower assignment, such as checking how Ledger uses an order number. A worker process can exit while the appointment and its obligations remain.
 
 **Status** — [Development prototype](VERSION). Identity, supervised execution, memory formation, bounded retrieval, class memory, preservation and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests use an in-memory Chthonios service, synthetic principals and local provider fixtures. The [triggered analyst](docs/triggered-analyst.md) also runs against live Chthonios services. There is no published release.
+
+## Talk to the Secretary
+
+With an agent server configured for the [Secretary demo](docs/secretary.md) and your `SECRETARY_TOKEN` exported, run the following from this checkout.
+
+```sh
+npm run --silent secretary -- --hello
+npm run --silent secretary
+```
+
+The greeting remembers your last visit. Use `/delegate` to request the configured Ledger check, `/status` to inspect it and `/quit` to disconnect. Reopening the CLI restores the conversation. The [live demonstration](docs/secretary.md#observed-on-18-december-2026) recovered the analyst’s finding after a server restart.
 
 ## Ask an analyst about one input
 
@@ -15,7 +26,7 @@ printf '%s\n' 'const ledgerId = order.orderNumber' |
   npm run --silent agent -- --live --profile routine --question 'Which field does Ledger read?'
 ```
 
-Look for `orderNumber` and a citation to this input. Change `--profile` to switch connections. For HTTP delivery, use `npm start -- /path/to/assignment.json` after [preparing an assignment](docs/triggered-analyst.md#repeat-the-demonstration). The [interactive Secretary](docs/live-agents.md#3-talk-to-the-secretary) follows.
+Look for `orderNumber` and a citation to this input. Change `--profile` to switch connections. For HTTP delivery, use `npm start -- /path/to/assignment.json` after [preparing an assignment](docs/triggered-analyst.md#repeat-the-demonstration).
 
 ## Run the prototype
 

@@ -7,7 +7,10 @@ import { core, identifier, loadItem, readStatement, resource, type Store } from 
 import type { LanguageModelV4 } from './provider.ts';
 import { runOnce } from './run.ts';
 
+import { attachSecretary, secretarySettings, type Access } from './secretary.ts';
+
 export const settings = z.strictObject({
+  secretary: secretarySettings.optional(),
   namespace: identifier,
   event: identifier,
   statement: identifier,
@@ -113,7 +116,8 @@ export async function triggered(
   token: string,
   store: Store,
   publisher: Store,
-  resolve: (id: string) => LanguageModelV4
+  resolve: (id: string) => LanguageModelV4,
+  access?: Access
 ) {
   if (!token.trim()) throw Error('Missing sender credential');
   const auth = Buffer.from('Bearer ' + token);
@@ -134,7 +138,7 @@ export async function triggered(
   const versions = { persona: persona.ref.revision, skill: skill.ref.revision };
   const result = 'result-' + c.event;
   const previous = await store.get(c.namespace, kind, result);
-  let state = previous ? 'recorded' : 'waiting';
+  let state = previous ? 'recorded' : c.secretary ? 'unassigned' : 'waiting';
   let pending = Promise.resolve();
   const counts = { invalid: 0, unmatched: 0, duplicates: 0, attempts: 0 };
   const stop = new AbortController();
@@ -237,6 +241,12 @@ export async function triggered(
     },
     65536
   );
+  if (c.secretary) {
+    if (!access?.token.trim() || access.token === token) throw Error('Separate Secretary credential required');
+    await attachSecretary(app, c, access, resolve, stop.signal, () => {
+      if (state === 'unassigned') state = 'waiting';
+    });
+  }
   app.get('/health', async () => ({ state, versions, counts, event: c.event, result }));
   app.addHook('onClose', async () => {
     stop.abort();
