@@ -1,7 +1,13 @@
 {
-  "name": "chthonios-agent-server",
+  "name": "chthonios-context-agents-server",
   "version": "0.1.0-dev.0",
   "private": true,
+  "license": "MIT",
+  "description": "Chthonios Context Agents Server runs event-driven agents over Chthonios Context.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/craigparra/chthonios-context-agents-server.git"
+  },
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {

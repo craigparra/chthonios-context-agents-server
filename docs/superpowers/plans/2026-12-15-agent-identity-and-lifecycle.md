@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work in `chthonios-agent-server`. Keep the real service untouched. Use no credentials, adjacent pack files or live vocabulary.
+- Work in `chthonios-context-agents-server`. Keep the real service untouched. Use no credentials, adjacent pack files or live vocabulary.
 - Scope by stable server context and canonical class reference with `apiVersion`, namespace, kind and name. Preserve the prototype’s key encoding until live canonicalisation is verified.
 - A standing class has at most one lifetime instance, including archived appointments. Panel, worker, revision, model and principal never enter its key.
 - Keep one class graph and one graph per instance. Preserve ownership, historical attribution and programme boundaries. Use keyed lookups rather than reading a graph’s entire history.

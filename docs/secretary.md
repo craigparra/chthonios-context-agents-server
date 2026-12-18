@@ -167,7 +167,7 @@ The [adapter](../src/live/session-start.ts) accepts a Codex SessionStart event o
   "matcher": "^(startup|resume)$",
   "hooks": [{
     "type": "command",
-    "command": "/path/to/node /path/to/chthonios-agent-server/src/live/session-start.ts project",
+    "command": "/path/to/node /path/to/chthonios-context-agents-server/src/live/session-start.ts project",
     "timeout": 4
   }]
 }

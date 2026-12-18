@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work in `chthonios-agent-server` from the plan commit. Preserve the 309 baseline tests and the existing `finding-with-evidence` result.
+- Work in `chthonios-context-agents-server` from the plan commit. Preserve the 309 baseline tests and the existing `finding-with-evidence` result.
 - Use test principals, a controlled clock and one in-memory service surviving replacement of clients and workers. No live writes, network services, new dependencies, pack file reads or changes to adjacent repositories.
 - Load the profile through the service fixture. Preserve context, API version, kind, namespace where applicable, spelling, independent identity and exact revision. Recheck present authority for each effect and disclosure.
 - Keep private decisions, text and evidence out of general journals and diagnostics. No authority derives from a receipt, reference, publication, prior result or historical grant.

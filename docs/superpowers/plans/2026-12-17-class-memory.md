@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Execute in `chthonios-agent-server`. Preserve the 3.3b and 3.3c rehearsals, HTTP dispatch, best-effort notifications and all clients without lesson actions.
+- Execute in `chthonios-context-agents-server`. Preserve the 3.3b and 3.3c rehearsals, HTTP dispatch, best-effort notifications and all clients without lesson actions.
 - Supervise three temporary analysts of one class and one standing Curator. Use scripted models and controlled independent decisions. One service per branch survives worker and client replacement.
 - Separate Orders and Billing duties, private instance graphs, shared lesson identity, class adoption, endorsement, disclosure, obligation, satisfaction, certification and disposition.
 - Use current authority at every effect. Keep actor, authority, graph, precise source identities, revisions and evidence behind consequential work. Never infer permission from a reference or delivery.

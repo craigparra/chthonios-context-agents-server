@@ -6,7 +6,7 @@ The [approved vocabulary design](../../../../chthonios-context/docs/superpowers/
 
 ## Agreed direction
 
-**Delivery order.** The general memory ontology and generated schemas are now in `chthonios-context`. Next, exercise formation and reconciliation against that contract in `chthonios-agent-server` using a controlled service. The [commitment ontology work](../../../../chthonios-context/docs/superpowers/notes/2026-12-16-commitment-vocabulary.md) proceeds in parallel. Both designs use the [shared contract and comparison scenarios](../../commitments-and-custody.md#shared-contract-for-the-two-workstreams). Verify the live adapter separately.
+**Delivery order.** The general memory ontology and generated schemas are now in `chthonios-context`. Next, exercise formation and reconciliation against that contract in `chthonios-context-agents-server` using a controlled service. The [commitment ontology work](../../../../chthonios-context/docs/superpowers/notes/2026-12-16-commitment-vocabulary.md) proceeds in parallel. Both designs use the [shared contract and comparison scenarios](../../commitments-and-custody.md#shared-contract-for-the-two-workstreams). Verify the live adapter separately.
 
 Use a general memory vocabulary. Keep agent-specific semantics in a separate agent vocabulary where needed. Chthonios Context owns vocabulary, concept schemes and the schemas for new kinds. The agent server discovers them through the service. The vocabulary namespace defines terms. Class and instance memory graphs retain their own ownership and access scope.
 

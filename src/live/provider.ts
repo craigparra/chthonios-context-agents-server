@@ -32,7 +32,7 @@ export function resolveProfile(profile: Profile, env: NodeJS.ProcessEnv, attempt
   // generateText overrides the driver's user-agent. Identify this client on the wire.
   const send: typeof fetch = (input, init) => {
     const headers = new Headers(init?.headers);
-    headers.set('user-agent', 'chthonios-agent-server/0.1 ' + (headers.get('user-agent') ?? ''));
+    headers.set('user-agent', 'chthonios-context-agents-server/0.1 ' + (headers.get('user-agent') ?? ''));
     if (sessionHeader) headers.set(sessionHeader, attemptId);
     return fetch(input, { ...init, headers, redirect: 'error' });
   };

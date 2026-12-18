@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work in `chthonios-agent-server` on a feature branch based on `2af6d64`. Preserve existing working-copy drafts and all 71 Phase 3.1 tests.
+- Work in `chthonios-context-agents-server` on a feature branch based on `2af6d64`. Preserve existing working-copy drafts and all 71 Phase 3.1 tests.
 - One actual child process per newly admitted attempt. Use a fixed trusted entry point, one private channel and one outstanding request. No arbitrary execution, inherited credentials or service profiles.
 - One start, ordered actions, at most one finish. One open or unresolved attempt per commission. No automatic retries. A failed launch consumes its attempt.
 - Use nonnegative safe integer budget units. Charge each ancestor once. Keep reported measurements distinct from reservations and conservative charges.

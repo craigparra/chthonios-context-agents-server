@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Execute offline in `chthonios-agent-server`. Keep the existing formation, retrieval, lesson, worker and dispatch contracts working. No new dependencies, live services, pack reads or adjacent repositories at runtime.
+- Execute offline in `chthonios-context-agents-server`. Keep the existing formation, retrieval, lesson, worker and dispatch contracts working. No new dependencies, live services, pack reads or adjacent repositories at runtime.
 - Use one controlled service per history with replaceable clients, clock, grants and competing mutations. Use controlled attributed judgements and exercise real policy, access, evidence and transaction checks.
 - Before commitment protect every material item for its required period. One operation publishes the decision, custody and work. Notifications are hints.
 - Bound traversal, bytes, pages and work. Recheck current authority at each effect and disclosure. Never substitute revision 8 for 7 or infer historical coverage from current access.

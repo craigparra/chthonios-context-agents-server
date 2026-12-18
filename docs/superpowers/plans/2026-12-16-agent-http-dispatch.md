@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work in an isolated feature worktree of `chthonios-agent-server` based on the plan commit. Preserve all existing drafts and the 210 offline tests.
+- Work in an isolated feature worktree of `chthonios-context-agents-server` based on the plan commit. Preserve all existing drafts and the 210 offline tests.
 - One CloudEvents 1.0 binary-mode publication per `POST /events`. Native JSON body, transport metadata in headers. Empty 202 after local validation and before matching or service work.
 - Use the existing TypeScript settings, explicit `.ts` imports, type-only imports and `npm test`. Use controlled data, loopback HTTP and no live services, credentials, models, broker or Kubernetes.
 - Match only declarative exact conditions. Every effect requires current authority. Never mix server contexts, appointments, programmes, mandates, commissions or budgets.

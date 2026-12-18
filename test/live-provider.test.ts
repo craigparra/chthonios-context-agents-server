@@ -21,7 +21,7 @@ test('same model, different connection and selected key', async t => {
   assert.equal(calls[0]!.headers['x-opencode-session'], 'attempt-1');
   assert.equal(calls[1]!.headers['x-opencode-session'], undefined);
   for (const call of calls) {
-    assert.match(call.headers['user-agent']!, /chthonios-agent-server/);
+    assert.match(call.headers['user-agent']!, /chthonios-context-agents-server/);
     assert.doesNotMatch(call.body, /secret/);
   }
 });

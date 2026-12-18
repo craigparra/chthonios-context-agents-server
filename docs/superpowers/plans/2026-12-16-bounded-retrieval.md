@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Execute in `chthonios-agent-server`. Preserve all 420 existing tests, ordinary pinned reads, `finding-with-evidence`, 3.3b formation, HTTP dispatch and its empty 202.
+- Execute in `chthonios-context-agents-server`. Preserve all 420 existing tests, ordinary pinned reads, `finding-with-evidence`, 3.3b formation, HTTP dispatch and its empty 202.
 - Use one in-memory service, controlled time, scripted providers and real supervised children. No new dependencies, live credentials, external inference, pack reads or adjacent repository changes.
 - Require explicit terms, class and every grant policy plus a configured adapter for retrieval. Recheck authority at each effect, disclosure, generation and decision. A reference, prior grant or receipt cannot confer permission.
 - Keep restricted text, hidden activity, internal scope revisions and private decisions out of general journals, prompts for unauthorised recipients and errors. Return detached views. Never hold a transaction across an await.

@@ -1,4 +1,6 @@
-# Chthonios Agent Server
+# Chthonios Context Agents Server
+
+Chthonios Context Agents Server runs agents on top of [Chthonios Context](https://github.com/craigparra/chthonios-context). Context defines the knowledge model. [Chthonios](https://github.com/craigparra/chthonios) stores the resources, enforces access and publishes changes.
 
 Your contact in the CLI is [the secretary](docs/secretary.md#voice-and-identity). Conversations and outstanding requests survive the terminal session. Ask for a check, leave and come back to the finding and its evidence.
 
@@ -70,7 +72,7 @@ Delivery is best effort. An accepted publication can be lost. A replacement clie
 | Chthonios service | Store resources and memory graphs, identify principals, enforce access and publish resource changes. |
 | `chthonios-context` | Define the vocabulary, kinds and schemas exposed by the service. |
 | `chthonios-context-agents` | Provide the kit, skills, MCP tools and offline measurement workflows. |
-| `chthonios-agent-server` | Manage appointments, dispatch events, supervise execution and check mandates and budgets. |
+| `chthonios-context-agents-server` | Manage appointments, dispatch events, supervise execution and check mandates and budgets. |
 
 ## Roadmap and design
 
@@ -89,3 +91,7 @@ Broader restart and scale checks follow the first live demonstrations. The proto
 - [Launch 2 coordination discussion](docs/launch-2-agent-coordination.md) · historical reference for rules, routes and Knative
 
 With the toolkit checked out alongside this repository, see the [Phase 3 roadmap](../chthonios-context-agents/docs/chthonios-vision.md#the-agent-server) and [logical resource model](../chthonios-context-agents/docs/superpowers/specs/2026-12-15-agent-resource-model.md).
+
+## Licence
+
+[MIT](LICENSE) © 2026 Craig Parravicini.
