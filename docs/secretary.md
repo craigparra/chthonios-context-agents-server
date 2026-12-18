@@ -34,7 +34,7 @@ echo
 npm run --silent secretary
 ```
 
-The first visit greets the verified speaker. Plain messages call the model once. Only `/delegate` initiates the configured check. Use public examples only. Conversation text and work are stored on Chthonios and the model receives the current message, up to three recent exchanges and the relevant work snapshot.
+The first visit greets the verified speaker. Plain messages call the model once and can initiate one configured Ledger check. Use public examples only. Conversation text and work are stored on Chthonios and the model receives the current message, up to three recent exchanges and the relevant work snapshot.
 
 | Command | Effect |
 | --- | --- |
@@ -42,10 +42,47 @@ The first visit greets the verified speaker. Plain messages call the model once.
 | `npm run --silent secretary` | Continue the last local conversation or start one on the first visit. |
 | `npm run --silent secretary -- --new` or `/new` | Start with empty history with the same appointment. The assignment remains visible. |
 | `npm run --silent secretary -- --resume UUID` | Recover a conversation by ID, including from another terminal. |
-| `/delegate MESSAGE` | Record a request and arm the one configured Ledger assignment. |
+| `npm run --silent secretary -- --message` | Send one line from stdin to the current conversation and print only the latest answer. |
+| `/delegate MESSAGE` | Explicitly arm the configured Ledger assignment. Retained for older clients and scripts. |
 | `/id` | Show the conversation ID for use in another terminal. |
 | `/status` | Read the stored state and evidence without a model call. |
 | `/quit` | Disconnect. The server continues to receive Events. |
+
+## Natural commissioning
+
+On 19 December 2026 the following conversation ran against the released briefing `ledger-demo-briefing-d8a90fe64e1e`. Both the question and the refusal left the listener unassigned.
+
+> **You** › Keep an eye on Ledger.
+>
+> **the secretary** › Shall I check which field Ledger reads after the next Orders ingest?
+>
+> **You** › No thanks.
+>
+> **the secretary** › I’ll leave it there.
+>
+> **You** › After the next Orders ingest, check which field Ledger reads.
+>
+> **the secretary** › I’ve arranged the check. I’m waiting for the result.
+
+The listener wrote one verified request. With the terminal closed, a native ingest Event triggered one check. On return the recorded answer was `invoiceReference` in `ledger-mapping`, revision 1. DeepSeek V4.1 Flash used four calls in total.
+
+| Turn | Attempt prefix | Input / output tokens |
+| --- | --- | --- |
+| Clarification | `7bbcc980` | 1,204 / 220 |
+| Refusal | `479693f2` | 1,231 / 195 |
+| Direct instruction | `ecbe8dc8` | 1,268 / 203 |
+| Triggered check | `8b3d85c9` | 740 / 152 |
+
+The server checks the model's choice against the current message and the configured check. State the field check and the Orders ingest in the same request. Less familiar wording may need clarification. A direct yes to the immediately preceding clarification can accept it after reconnecting to that same conversation. A refusal or another message ends the offer. Declining a proposal leaves existing work unchanged. The demo cannot cancel an accepted check or schedule another occurrence on the same assignment.
+
+For an addressed follow-up in Codex, the skill passes a single public message through stdin. The equivalent terminal command is
+
+```sh
+printf '%s\n' 'After the next Orders ingest, check which field Ledger reads.' |
+  npm run --silent secretary -- --message
+```
+
+This can incur one charge now and one when the Event arrives. Only the latest answer is printed. If delivery is uncertain, reconnect and use `/status` before trying again.
 
 ### Directory sign-in
 
@@ -167,7 +204,7 @@ The next steps can incur four model charges. The first CLI exits before the inge
 ```sh
 npm run --silent secretary -- --hello
 npm run --silent secretary -- --hello
-printf '%s\n' '/delegate Tell me when the next Orders ingest finishes and check which field Ledger reads.' '/quit' |
+printf '%s\n' 'After the next Orders ingest, check which field Ledger reads.' '/quit' |
   npm run --silent secretary -- --new
 curl -fsS http://127.0.0.1:19101/health
 node examples/ledger/demo.mjs complete "$work/job.json" --secretary

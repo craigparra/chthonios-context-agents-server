@@ -19,7 +19,7 @@ npm run --silent secretary
 
 The [greeting hook](docs/secretary.md#greeting-hook) remembers your last visit. Use `--hello --scope project` for a brief invitation on quiet project arrivals. Plain `--hello` stays quiet after the first visit until something changes.
 
-Use `/delegate` to request the configured Ledger check, `/status` to inspect it and `/quit` to disconnect. Reopening the CLI restores the conversation. The [live demonstration](docs/secretary.md#observed-on-18-december-2026) recovered the finding after a server restart.
+Try “After the next Orders ingest, check which field Ledger reads.” A clear instruction can schedule one paid check. For an ambiguous request the secretary asks one short question. Use `/status` to inspect the work and `/quit` to disconnect. Reopening the CLI restores the conversation. See the [live demonstration](docs/secretary.md#natural-commissioning).
 
 ## Ask an analyst about one input
 

@@ -100,7 +100,11 @@ Two fresh Codex sessions selected the skill implicitly. With no new work, `the s
 
 The [directory rehearsal](secretary.md#directory-sign-in) separately verified a real Chthonios development login through `/user/me`. It surfaced a shared request, omitted another person's request and recognised closure. No agent model was invoked. Deployment still uses one authorised speaker per listener. Directory mode requires a current user-service access token.
 
-**Next, 3.3f.5** will let a person commission work in ordinary language. For now `/delegate` remains the explicit action.
+## 5. Commission a check in ordinary language
+
+**3.3f.5 passed on 19 December 2026.** The [live conversation](secretary.md#natural-commissioning) clarified an ambiguous request, respected a refusal and recorded a later direct instruction. One native ingest Event triggered one check with the terminal closed. The CLI recovered `invoiceReference` from revision 1.
+
+The listener supports one configured task. It checks the current wording alongside the model's decision before recording a duty. Each conversation turn can incur a model charge. The greeting and status commands remain free of model calls. Multiple concurrent assignments are the next step.
 
 ## Delivery order and cost
 
