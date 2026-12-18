@@ -12,6 +12,7 @@ export const identifier = z
   .max(60);
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 export interface Store {
+  requests?(namespace: string): Promise<unknown[]>;
   get(namespace: string, kind: string, name: string): Promise<unknown>;
   document(name: string): Promise<string>;
   create(record: object): Promise<void>;
@@ -35,7 +36,10 @@ export function connect(url: string, authorization?: string): Store {
       redirect: 'error',
       signal: AbortSignal.timeout(10000),
       method: body ? 'POST' : 'GET',
-      headers: { ...(authorization && { authorization }), ...(body && { 'content-type': 'application/json' }) },
+      headers: {
+        ...(authorization && { authorization }),
+        ...(body && { 'content-type': 'application/json' }),
+      },
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!body && response.status === 404) return undefined;
@@ -43,6 +47,19 @@ export function connect(url: string, authorization?: string): Store {
     return new TextDecoder('utf8', { fatal: true, ignoreBOM: true }).decode(await response.arrayBuffer());
   }
   return {
+    async requests(ns) {
+      const query = new URLSearchParams({ apiVersion: core, where: 'reason=LedgerRequested', limit: '16' });
+      const text = await request('/namespaces/' + encodeURIComponent(ns) + '/Event?' + query);
+      if (!text) throw Error('No request list');
+      const page = z
+        .object({
+          metadata: z.object({ count: z.int().nonnegative() }),
+          spec: z.object({ items: z.array(z.unknown()).max(16) }),
+        })
+        .parse(parseUnique(text));
+      if (page.metadata.count !== page.spec.items.length) throw Error('Incomplete request list');
+      return page.spec.items;
+    },
     async get(ns, kind, name) {
       const api = kind === 'Event' ? core : kind === 'Statement' ? ctx : kit;
       const text = await request(
@@ -175,7 +192,8 @@ export async function readStatement(store: Store, ns: string, name: string, revi
     .extend({ spec: z.object({ object: z.unknown() }) })
     .parse(await store.get(ns, 'Statement', name));
   const annotations = item.metadata.annotations;
-  if (String(annotations?.['iac.chthonios.org/revision']) !== revision) throw Error('Statement revision changed');
+  if (String(annotations?.['iac.chthonios.org/revision']) !== revision)
+    throw Error('Statement revision changed');
   const evidence = z.string().min(1).parse(annotations?.['context.chthonios.org/evidence']);
   return material('initial', { ...ref(ns, ctx, 'Statement', name), revision }, evidence);
 }

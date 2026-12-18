@@ -56,9 +56,28 @@ On the first visit, the secretary introduces itself and reports any work or asks
 
 The invitation leaves the terminal free. It costs no model tokens, waits for no reply and creates no intent or conversation. Open the conversation to respond. The hook runs on arrival only.
 
-Unknown callers get a sign-in prompt. The server maps the dedicated token to one configured speaker. A name typed in chat grants no access. This demo has no SSO integration or automatic discovery of other intents. No shell or host hooks are installed.
+Unknown callers get a sign-in prompt. The server maps the dedicated token to one configured speaker. A name typed in chat grants no access. There is no SSO integration yet.
 
-The CLI stores only the last conversation ID and notification marker under `~/.chthonios/agents/secretary/`, keyed by server origin, appointment and speaker. The identity, requests, replies, linked assignment and analyst findings live in Chthonios. Notices appear on the next check. There is no background notification daemon.
+The CLI stores only the last conversation ID and notification markers under `~/.chthonios/agents/secretary/`, keyed by server origin, appointment and speaker. The identity, requests, replies, linked assignment and findings live in Chthonios. Notices appear on the next check. There is no background notification daemon.
+
+### Codex session start
+
+The [adapter](../src/live/session-start.ts) accepts a Codex SessionStart event on stdin. Register it in the trusted project's `.codex/hooks.json` with the following group under `hooks.SessionStart`, preserving any existing groups. Replace both paths with absolute paths. Supply `SECRETARY_TOKEN` and the trusted `AGENT_URL` through the local environment or a private launcher. Keep credentials out of the checkout.
+
+```json
+{
+  "matcher": "^(startup|resume)$",
+  "hooks": [{
+    "type": "command",
+    "command": "/path/to/node /path/to/chthonios-agent-server/src/live/session-start.ts project",
+    "timeout": 4
+  }]
+}
+```
+
+Review the registration in `/hooks`. A [Codex system message](https://developers.openai.com/codex/hooks/) displays the greeting. The adapter ignores compaction, returns quietly if the listener is offline and stops waiting after 2.5 seconds. It never forwards the host transcript or injects work records into model instructions.
+
+For now an intent is a recorded Ledger request. The server uses the speaker's Chthonios connection to list Events with `where=reason=LedgerRequested` in the configured namespace. It checks the speaker, appointment and original conversation before offering one earlier pending or failed request. Use `--resume` with the supplied conversation ID. An incomplete list, including more than 16 requests, yields an unavailable notice. The hook never commissions work.
 
 ## Repeat the live demonstration
 

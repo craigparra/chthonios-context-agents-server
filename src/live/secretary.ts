@@ -8,7 +8,11 @@ import { runOnce } from './run.ts';
 import type { LanguageModelV4 } from './provider.ts';
 import type { settings } from './triggered.ts';
 
-export const secretarySettings = z.strictObject({ speaker: identifier, persona: identifier, skill: identifier });
+export const secretarySettings = z.strictObject({
+  speaker: identifier,
+  persona: identifier,
+  skill: identifier,
+});
 export type Access = { token: string; store: Store };
 const message = z
   .string()
@@ -108,7 +112,11 @@ export async function attachSecretary(
     const raw = await read('duty-' + target.event, 'LedgerRequested');
     if (!raw) return;
     const item = duty.parse(raw);
-    if (item.speaker !== speaker || item.secretary !== secretary || !isDeepStrictEqual(item.assignment, target))
+    if (
+      item.speaker !== speaker ||
+      item.secretary !== secretary ||
+      !isDeepStrictEqual(item.assignment, target)
+    )
       throw new Refused(403, 'Work unavailable');
     return item;
   }
@@ -186,10 +194,35 @@ export async function attachSecretary(
     }
   }
 
+  async function earlierRequest() {
+    if (!store.requests) return;
+    for (const record of await store.requests(namespace)) {
+      const event = z.object({ spec: z.object({ context: duty }) }).parse(record);
+      const item = event.spec.context;
+      const target = item.assignment;
+      if (item.speaker !== speaker || item.secretary !== secretary || target.event === assignment.event)
+        continue;
+      resource(namespace, core, 'Event', 'duty-' + target.event).parse(record);
+      const start = await read('chat-' + item.conversation, 'ConversationStarted');
+      if (
+        !start ||
+        start.speaker !== speaker ||
+        start.secretary !== secretary ||
+        start.conversation !== item.conversation ||
+        !isDeepStrictEqual(start.assignment, target)
+      )
+        continue;
+      if (!isDeepStrictEqual(await lookup(target), item)) continue;
+      const { state } = await workFor(target);
+      if (state === 'pending' || state === 'failed') return { conversation: item.conversation, state };
+    }
+  }
+
   async function handle(input: z.infer<typeof request>) {
     if (input.action === 'hello') {
       const work = await workFor(assignment);
-      return { ...actor, event: assignment.event, state: work.state };
+      const earlier = await earlierRequest().catch(() => ({ state: 'unavailable' }));
+      return { ...actor, event: assignment.event, state: work.state, earlier };
     }
     const conversation = input.action === 'new' ? randomUUID() : input.conversation;
     const identity = { ...actor, conversation };

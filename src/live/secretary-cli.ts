@@ -6,7 +6,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const usage = 'Usage: npm run --silent secretary -- [--hello [--scope project|global] | --new | --resume CONVERSATION]';
+const usage =
+  'Usage: npm run --silent secretary -- [--hello [--scope project|global] | --new | --resume CONVERSATION]';
 const identify = 'Hi, I’m the secretary. Who are you? Sign in by setting SECRETARY_TOKEN for your account.';
 const clean = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 async function main() {
@@ -76,7 +77,11 @@ async function main() {
   const dir = join(homedir(), '.chthonios', 'agents', 'secretary');
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, id + '.json');
-  const memory = z.object({ conversation: z.uuid().optional(), notice: z.string() });
+  const memory = z.object({
+    conversation: z.uuid().optional(),
+    notice: z.string(),
+    earlier: z.string().optional(),
+  });
   let previous: z.infer<typeof memory> | undefined;
   try {
     previous = memory.parse(JSON.parse(await readFile(path, 'utf8')));
@@ -87,18 +92,38 @@ async function main() {
   const speaker = clean(hello.speaker).replace(/^[a-z](?=[a-z]*$)/, (initial) => initial.toUpperCase());
   const project = values.scope === 'project';
   const changed = previous?.notice !== notice;
+  const earlier = z
+    .union([
+      z.object({ state: z.enum(['pending', 'failed']), conversation: z.uuid() }),
+      z.object({ state: z.literal('unavailable') }),
+    ])
+    .optional()
+    .parse(hello.earlier);
+  const marker = earlier && createHash('sha256').update(JSON.stringify(earlier)).digest('hex');
+  const newEarlier = previous?.earlier !== marker;
   if (!previous) console.log('Hi ' + speaker + ', I’m the secretary.');
   if (hello.state !== 'unassigned' && (changed || (project && hello.state !== 'completed'))) {
     console.log('Ledger check · ' + clean(hello.state) + ' · Open the conversation for details.');
-  } else if (!previous) {
+  } else if (!previous && !earlier) {
     console.log('What would you like me to take care of?');
-  } else if (project) {
+  } else if (project && !earlier) {
     console.log('Hi ' + speaker + '. Unless you have something in mind, I’ll take my leave.');
   }
+  if (earlier && (project || newEarlier)) {
+    console.log(
+      earlier.state === 'unavailable'
+        ? 'I couldn’t check earlier requests.'
+        : (earlier.state === 'pending'
+            ? 'An earlier Ledger check is pending'
+            : 'An earlier Ledger check failed') +
+            '. Reopen it with --resume ' +
+            earlier.conversation
+    );
+  }
   const remember = (conversation?: string) =>
-    writeFile(path, JSON.stringify({ conversation, notice }), { mode: 0o600 });
+    writeFile(path, JSON.stringify({ conversation, notice, earlier: marker }), { mode: 0o600 });
   if (values.hello) {
-    if (changed) await remember(previous?.conversation);
+    if (changed || newEarlier) await remember(previous?.conversation);
     return;
   }
   if (!values.new && !conversation) conversation = previous?.conversation;
@@ -164,7 +189,9 @@ try {
 } catch (e) {
   const safe =
     e instanceof Error &&
-    /^(Hi, I’m the secretary|Usage:|Set SECRETARY_TOKEN|Set AGENT_URL|Request failed with HTTP )/.test(e.message);
+    /^(Hi, I’m the secretary|Usage:|Set SECRETARY_TOKEN|Set AGENT_URL|Request failed with HTTP )/.test(
+      e.message
+    );
   console.error(safe ? e.message : 'Check the server connection. ' + usage);
   process.exitCode = 1;
 }

@@ -96,7 +96,7 @@ On return, the secretary must recover the actual request, result and remaining w
 
 The [greeting hook](secretary.md#greeting-hook) now distinguishes project and global installations. In a repository the secretary makes an appearance at every session start. When nothing needs attention, leave a little room for a new intent. At home, keep quiet after the introduction unless something changes.
 
-The next live check is to connect the hook to a host CLI, pass the installation scope and resolve the signed-in person. Find their existing intents in Chthonios and surface one item needing attention. Verify that returning after dealing with it produces the invitation in the project and silence globally. The current hook sees only the configured Ledger assignment.
+The [Codex hook](secretary.md#codex-session-start) uses the authenticated demo speaker and checks earlier Ledger requests in Chthonios. The registered command ran against the live service on 18 December 2026. The one recorded request had completed. Startup and resume returned the invitation and compaction returned nothing. An earlier pending request and a different speaker were tested offline. The next live check is a fresh trusted Codex session with outstanding work. Broader intent discovery and SSO remain open.
 
 ## Delivery order and cost
 

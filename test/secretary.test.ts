@@ -11,7 +11,10 @@ import { triggered } from '../src/live/triggered.ts';
 import { resolveProfile } from '../src/live/provider.ts';
 
 const secret = 'secretary-only';
-const assignment = { ...config, secretary: { persona: 'secretary', skill: 'briefing', speaker: 'demo-user' } };
+const assignment = {
+  ...config,
+  secretary: { persona: 'secretary', skill: 'briefing', speaker: 'demo-user' },
+};
 const question = 'Check Ledger after ingest.';
 
 test('Secretary delegates explicitly, recovers completed work and history after both processes restart', async (t) => {
@@ -21,7 +24,9 @@ test('Secretary delegates explicitly, recovers completed work and history after 
     return JSON.stringify({
       kind: 'answer',
       answer:
-        source.ref.kind === 'Statement' ? 'orderNumber' : 'The Ledger analyst in the Secretariat checked this.',
+        source.ref.kind === 'Statement'
+          ? 'orderNumber'
+          : 'The Ledger analyst in the Secretariat checked this.',
       evidence: [source.ref],
     });
   });
@@ -195,10 +200,17 @@ test('CLI greeting remembers the verified speaker locally, prompts strangers and
   const home = await mkdtemp(tmpdir() + '/secretary-');
   t.after(() => rm(home, { recursive: true, force: true }));
   const { store, saved } = fixture();
-  const server = await triggered(assignment, token, store, store, () => assert.fail('greeting called a model'), {
-    token: secret,
+  const server = await triggered(
+    assignment,
+    token,
     store,
-  });
+    store,
+    () => assert.fail('greeting called a model'),
+    {
+      token: secret,
+      store,
+    }
+  );
   t.after(() => server.app.close());
   const base = await server.app.listen({ host: '127.0.0.1', port: 0 });
   async function cli(credential: string, args: string[]) {
@@ -244,7 +256,10 @@ test('ordinary chat cannot delegate, even if the user asks the model to do so', 
   const { store, records } = fixture();
   const { routine, calls } = await endpoint(t, () => 'invalid');
   const model = (id: string) => resolveProfile(routine, { ROUTINE_KEY: 'test' }, id);
-  await assert.rejects(triggered(assignment, token, store, store, model, { token, store }), /Separate Secretary/);
+  await assert.rejects(
+    triggered(assignment, token, store, store, model, { token, store }),
+    /Separate Secretary/
+  );
   const server = await triggered(assignment, token, store, store, model, { token: secret, store });
   t.after(() => server.app.close());
   const chat = async (body: object) =>
@@ -265,4 +280,93 @@ test('ordinary chat cannot delegate, even if the user asks the model to do so', 
   await server.idle();
   assert.equal(calls.length, 1);
   assert.equal((await chat({ action: 'resume', conversation })).history[0].status, 'failed');
+});
+
+test('arrival finds an older open request only for its verified speaker and appointment', async (t) => {
+  const { store, records } = fixture();
+  const prior = { ...assignment, event: 'earlier' };
+  const { routine } = await endpoint(t, (call) =>
+    JSON.stringify({ kind: 'answer', answer: 'Waiting', evidence: [submitted(call).ref] })
+  );
+  const start = (config: typeof assignment) =>
+    triggered(config, token, store, store, (id) => resolveProfile(routine, { ROUTINE_KEY: 'test' }, id), {
+      token: secret,
+      store,
+    });
+  let server = await start(prior);
+  t.after(() => server.app.close());
+  const chat = async (body: object) =>
+    (
+      await server.app.inject({
+        method: 'POST',
+        url: '/secretary',
+        headers: { authorization: 'Bearer ' + secret },
+        payload: body,
+      })
+    ).json();
+  const { conversation } = await chat({ action: 'new' });
+  await chat({ action: 'delegate', conversation, message: question });
+  await server.app.close();
+  const record = records.get(namespace + '/Event/duty-earlier') as { spec: { context: { speaker: string } } };
+  assert.ok(record);
+  Object.assign(store, { requests: async () => [record] });
+  server = await start(assignment);
+  const hello = await chat({ action: 'hello' });
+  assert.deepEqual(hello.earlier, { conversation, state: 'pending' });
+  assert.ok(!JSON.stringify(hello).includes(question));
+  record.spec.context.speaker = 'other';
+  assert.equal((await chat({ action: 'hello' })).earlier, undefined);
+  record.spec.context.speaker = 'demo-user';
+  const original = records.get(namespace + '/Event/chat-' + conversation) as {
+    spec: { context: { speaker: string } };
+  };
+  original.spec.context.speaker = 'other';
+  assert.equal((await chat({ action: 'hello' })).earlier, undefined);
+});
+
+test('Codex startup shows an earlier intent, ignores compaction and fails quietly offline', async (t) => {
+  const { createServer } = await import('node:http');
+  const home = await mkdtemp(tmpdir() + '/secretary-');
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const conversation = 'a676bdf5-9b19-40ba-b651-96b04977ddcc';
+  let requests = 0;
+  const server = createServer((req, res) => {
+    requests++;
+    assert.equal(req.headers.authorization, 'Bearer ' + secret);
+    res.end(
+      JSON.stringify({
+        speaker: 'craig',
+        secretary: 'demo',
+        event: 'now',
+        state: 'unassigned',
+        earlier: { state: 'pending', conversation },
+      })
+    );
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.close();
+  });
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
+  async function run(source: string, scope = 'project') {
+    const proc = spawn(process.execPath, ['src/live/session-start.ts', scope], {
+      env: { HOME: home, SECRETARY_TOKEN: secret, AGENT_URL: base },
+    });
+    let output = '';
+    proc.stdout.on('data', (d) => (output += d));
+    proc.stdin.end(JSON.stringify({ hook_event_name: 'SessionStart', source, session_id: 'demo' }));
+    assert.equal((await once(proc, 'close'))[0], 0);
+    return JSON.parse(output);
+  }
+  assert.deepEqual(await run('compact'), {});
+  assert.equal(requests, 0);
+  const start = await run('startup');
+  assert.match(start.systemMessage, /Hi Craig/);
+  assert.match(start.systemMessage, /pending/);
+  assert.match(start.systemMessage, new RegExp('--resume ' + conversation));
+  assert.doesNotMatch(start.systemMessage, /leave|secretary-only/);
+  assert.deepEqual(await run('resume', 'global'), {});
+  server.close();
+  assert.deepEqual(await run('resume'), {});
 });
