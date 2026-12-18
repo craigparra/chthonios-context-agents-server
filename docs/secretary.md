@@ -84,6 +84,8 @@ printf '%s\n' 'After the next Orders ingest, check which field Ledger reads.' |
 
 This can incur one charge now and one when the Event arrives. Only the latest answer is printed. If delivery is uncertain, reconnect and use `/status` before trying again.
 
+One-line requests keep their own conversation per Codex thread. In a terminal outside Codex, use the interactive CLI or set a distinct `SECRETARY_SESSION` per conversation. A terminal session ID is used when available. With no stable session ID, each one-line request starts afresh. Use `--message --new` to start over. A conversation has room for 32 turns. If there is no room for a follow-up, the secretary suggests a new conversation instead of asking a question you cannot answer.
+
 ### Directory sign-in
 
 The listener serves one configured person. To use an existing Chthonios login, set `directory` to a trusted, single-realm [user service](../../chthonios/docs/api-user.md) origin and `speaker` to that person's exact directory subject. For example, the development server's `secretary` settings can be

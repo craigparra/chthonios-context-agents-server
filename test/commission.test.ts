@@ -175,9 +175,9 @@ async function terminal(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), 'commission-'));
   t.after(() => rm(home, { recursive: true, force: true }));
   const base = await s.listen();
-  const cli = async (text: string, args = ['--message']) => {
+  const cli = async (text: string, args = ['--message'], thread = 'codex-a') => {
     const child = spawn(process.execPath, ['src/live/secretary-cli.ts', ...args], {
-      env: { HOME: home, SECRETARY_TOKEN: key, AGENT_URL: base },
+      env: { HOME: home, SECRETARY_TOKEN: key, AGENT_URL: base, CODEX_THREAD_ID: thread },
     });
     let output = '';
     child.stdout.on('data', (data) => (output += data));
@@ -218,4 +218,79 @@ test('ordinary CLI conversation arms the configured check without a slash comman
   assert.equal(reply.status, 0);
   assert.match(reply.output, /arranged|ingest/);
   assert.ok(s.records.has(dutyKey));
+});
+
+test('a full conversation cannot leave an unanswerable question on its final turn', async (t) => {
+  const s = await setup(t);
+  s.model('READ_ONLY');
+  await s.ask('What is pending?');
+  const first = namespace + '/Event/chat-' + s.conversation + '-';
+  for (let i = 2; i <= 31; i++) {
+    const row = structuredClone(s.records.get(first + '1')) as { metadata: { name: string } };
+    row.metadata.name = 'chat-' + s.conversation + '-' + i;
+    s.records.set(first + i, row);
+  }
+  s.model('LEDGER_CLARIFY');
+  const reply = (await s.ask(vague)).json();
+  assert.match(reply.history.at(-1).answer, /new conversation/);
+  assert.doesNotMatch(reply.history.at(-1).answer, /Shall I/);
+  assert.equal(s.records.has(dutyKey), false);
+});
+
+test('one-shot replies leave unseen intent notifications for the next arrival', async (t) => {
+  const { cli, s } = await terminal(t);
+  const id = 'review';
+  Object.assign(s.store, {
+    events: async (ns: string, reason: string) =>
+      reason !== 'IntentOpened'
+        ? []
+        : [
+            {
+              apiVersion: 'iac.chthonios.org/v1',
+              kind: 'Event',
+              metadata: {
+                name: 'open-' + id,
+                namespace: ns,
+                annotations: {
+                  'context.chthonios.org/protocol': '1',
+                  'context.chthonios.org/process': 'intent',
+                  'context.chthonios.org/participants': [secretary.speaker],
+                  'context.chthonios.org/intent': id,
+                  'context.chthonios.org/transition': 'opened',
+                },
+              },
+              spec: { reason: 'IntentOpened', note: 'Unseen release review' },
+            },
+          ],
+  });
+  s.model('READ_ONLY');
+  const reply = await cli('What is pending?');
+  assert.doesNotMatch(reply.output, /Unseen release review/);
+  assert.match((await cli('', ['--hello'])).output, /Unseen release review/);
+  assert.equal((await cli('', ['--hello'])).output, '');
+});
+
+test('one-shot yes follows the originating Codex thread when another terminal asks its own question', async (t) => {
+  const { cli, s } = await terminal(t);
+  s.model('LEDGER_CLARIFY');
+  assert.match((await cli(vague)).output, /Shall I/);
+  assert.match((await cli('Monitor Ledger.', ['--message'], 'codex-b')).output, /Shall I/);
+  s.model('LEDGER_CHECK');
+  await cli('Yes', ['--message'], 'codex-c');
+  assert.equal(s.records.has(dutyKey), false);
+  await cli('Yes');
+  const duty = s.records.get(dutyKey) as { spec: { context: { request: string } } };
+  assert.equal(duty.spec.context.request, vague);
+});
+
+test('one-shot reset and calls without a session cannot inherit a clarification', async (t) => {
+  const { cli, s } = await terminal(t);
+  for (const thread of ['codex-a', '']) {
+    s.model('LEDGER_CLARIFY');
+    assert.match((await cli(vague, ['--message'], thread)).output, /Shall I/);
+    s.model('LEDGER_CHECK');
+    const args = thread ? ['--message', '--new'] : ['--message'];
+    assert.equal((await cli('yes', args, thread)).status, 0);
+    assert.equal(s.records.has(dutyKey), false);
+  }
 });

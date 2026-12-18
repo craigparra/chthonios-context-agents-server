@@ -30,3 +30,5 @@ MESSAGE
 ```
 
 Use the actual user message in place of the example. This sends a model turn and can arrange one later check. Only use public demo data and authorised provider calls. A short yes applies only if the immediately preceding reply in this chat asked about the Ledger check. Do not forward a reply to some other question. Give the returned answer directly. On uncertain delivery check status before any retry. For other context graph tasks use `$chth-ctx-skills` when available.
+
+One-line requests are scoped to this Codex thread. If the person requests a fresh conversation, use `--message --new` with their new instruction. Never carry a previous confirmation across that boundary.

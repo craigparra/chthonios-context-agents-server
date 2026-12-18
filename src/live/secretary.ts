@@ -435,8 +435,12 @@ export async function attachSecretary(
       entry.answer = summary(work);
     } else if (decision?.kind === 'clarify') {
       if (!isDeepStrictEqual(target, assignment)) throw new Refused(409, 'Assignment unavailable');
-      entry.proposal = true;
-      entry.answer = clarification;
+      if (history.length === 31) {
+        entry.answer = 'Please start a new conversation to arrange the check.';
+      } else {
+        entry.proposal = true;
+        entry.answer = clarification;
+      }
     } else if (decision?.kind === 'reply') {
       entry.answer = decision.text;
     }

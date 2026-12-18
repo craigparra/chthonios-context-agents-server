@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const usage =
-  'Usage: npm run --silent secretary -- [--message | --call CUE | --hello [--scope project|global] | --new | --resume CONVERSATION]';
+  'Usage: npm run --silent secretary -- [--message [--new] | --call CUE | --hello [--scope project|global] | --new | --resume CONVERSATION]';
 const cue = /^(?:the )?secretary[.!?]?$/i;
 const identify = 'Hi, I’m the secretary. Who are you? Sign in by setting SECRETARY_TOKEN for your account.';
 const clean = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
@@ -54,7 +54,7 @@ async function main() {
     },
   });
   if (
-    [values.message, values.call, values.hello, values.new, values.resume].filter((v) => v !== undefined)
+    [values.message ?? values.new, values.call, values.hello, values.resume].filter((v) => v !== undefined)
       .length > 1 ||
     (values.call !== undefined && !cue.test(values.call.trim())) ||
     (values.resume !== undefined && !z.uuid().safeParse(values.resume).success) ||
@@ -108,9 +108,16 @@ async function main() {
   }
   // Resolve identity before consulting local memory. No keys or messages on disk.
   const hello = await request('hello');
-  const id = createHash('sha256')
-    .update(JSON.stringify([base.origin, hello.secretary, hello.speaker]))
-    .digest('hex');
+  // A short answer belongs to the invoking thread. Never borrow the last
+  // conversation or consume arrival notices from another terminal.
+  const scope =
+    process.env.CODEX_THREAD_ID ||
+    process.env.CODEX_SESSION_ID ||
+    process.env.SECRETARY_SESSION ||
+    process.env.TERM_SESSION_ID;
+  const identity = [base.origin, hello.secretary, hello.speaker];
+  if (line) identity.push('message', scope);
+  const id = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
   const dir = join(homedir(), '.chthonios', 'agents', 'secretary');
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, id + '.json');
@@ -178,7 +185,7 @@ async function main() {
     if (changed || newEarlier || newIntent) await remember(previous?.conversation);
     return;
   }
-  if (!values.new && !conversation) conversation = previous?.conversation;
+  if (!values.new && !conversation && (!line || scope)) conversation = previous?.conversation;
   const interactive = !!process.stdin.isTTY;
   let shownState: string | undefined;
   async function post(action: string, message?: string, onlyStatus = false) {
@@ -186,7 +193,7 @@ async function main() {
     if (view.secretary !== hello.secretary || view.speaker !== hello.speaker) throw Error('Identity changed');
     conversation = z.uuid().parse(view.conversation);
     if (view.work.event === hello.event) notice = hello.event + '/' + view.work.state;
-    await remember(conversation);
+    if (!line || scope) await remember(conversation);
     if (line) {
       if (message) {
         const reply = view.history.at(-1);
