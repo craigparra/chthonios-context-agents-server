@@ -16,11 +16,11 @@ The voice has quiet strength, a little mystery and effortless charm. Let that co
 
 ## Call on demand
 
-In a Codex session with the [local skill](../.agents/skills/chth-secretary/SKILL.md), send `secretary` or `the secretary` on its own. The cue stays local. Only the authenticated identity and recorded work shape the response.
+In a Codex session with the [local skill](../.agents/skills/chth-ctx-secretary/SKILL.md), send `secretary` or `the secretary` on its own. The cue stays local. Only the authenticated identity and recorded work shape the response.
 
 > **the secretary** › What would you like me to take care of?
 
-Codex chooses skills for plain text. Select `$chth-secretary` explicitly if a cue goes unrecognised. The skill uses a private launcher at `~/.chthonios/agents/bin/secretary` if present. With the environment below configured, the equivalent command from this checkout is `npm run --silent secretary -- --call secretary`. It checks for work without generating a model turn or opening a conversation.
+Codex chooses skills for plain text. Select `$chth-ctx-secretary` explicitly if a cue goes unrecognised. The skill uses a private launcher at `~/.chthonios/agents/bin/secretary` if present. With the environment below configured, the equivalent command from this checkout is `npm run --silent secretary -- --call secretary`. It checks for work without generating a model turn or opening a conversation.
 
 *Prefer a greeting on arrival?* You can [install and trust a session hook](#codex-session-start) in a chosen project.
 

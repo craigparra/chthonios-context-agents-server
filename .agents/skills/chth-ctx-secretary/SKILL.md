@@ -1,6 +1,6 @@
 ---
-name: chth-secretary
-description: Contact the secretary on Chthonios when the entire prompt is “secretary” or “the secretary”. Ignore case and a final question mark, full stop or exclamation mark. Skip incidental mentions, quoted examples and discussions of the command.
+name: chth-ctx-secretary
+description: Contact the secretary for the Chthonios context application when the entire prompt is “secretary” or “the secretary”. Ignore case and a final question mark, full stop or exclamation mark. Skip incidental mentions, quoted examples and discussions of the command.
 ---
 
 # Contact the secretary
