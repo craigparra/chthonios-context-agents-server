@@ -6,9 +6,11 @@ The first useful demonstration should answer a question someone actually has. Af
 
 ## 1. Make the first live call
 
+[3.3f.1 implementation plan](superpowers/plans/2026-12-18-first-live-agent.md) · One command, one supervised worker, one live generation.
+
 When the current Context work finishes, start here. A provider key and a small input are enough to try the model independently of further vocabulary work.
 
-- Give the agent server a runnable entry point with an explicit live mode. Wire a real provider into [modelAdapter](../src/execution/model.ts) and its AI SDK `generateText` call. Use the existing decision parser and worker loop. Start with a low-cost open-weight model through OpenCode Go. Confirm the configured model ID, provider interface and response format against an actual request.
+- Give the agent server a runnable entry point with an explicit live mode. Wire a real provider into [modelAdapter](../src/execution/model.ts) and its AI SDK `generateText` call. Use the existing decision parser and worker loop. Select a provider and model by profile. Keep provider-specific setup in the parent process. OpenCode Go is the first proposed example. Confirm the configured model ID, provider interface and response format against an actual request.
 - Supply the key to the server process at runtime. Keep provider credentials separate from Chthonios credentials. Keep both out of prompts, resource bodies, CLI history and logs.
 - Give the worker a fresh, harmless input and a question. Print the validated answer, attempt ID, provider and model, elapsed time and reported token usage. Mark unavailable usage as unknown. Show a useful failure for a missing key, incompatible response or timeout. Never substitute a scripted reply or silently retry on a more expensive model.
 
@@ -48,7 +50,7 @@ The Secretary must recover the actual request, result and remaining work. If wor
 
 ## Delivery order and cost
 
-Use OpenCode Go for routine work. Make Claude an explicit alternative for harder reasoning when separately configured. Keep the Secretary’s identity and work across a model change. Record provider usage per attempt and keep the default test suite offline. Make paid runs deliberate and small.
+Choose a low-cost profile for routine work. OpenCode Go and Claude are examples of separately configured options. Changing providers should require no changes to the worker, persona or skills. Keep the Secretary’s identity and work across a model change. Record provider usage per attempt and keep the default test suite offline. Make paid runs deliberate and small.
 
 Finish each step with a repeatable live demonstration and document the actual command, required configuration, observed result and limitations. Keep changes to the service, vocabulary and policy limited to concrete gaps that prevent the demonstration. Use the existing offline rehearsals to catch regressions.
 

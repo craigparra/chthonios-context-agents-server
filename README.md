@@ -6,7 +6,7 @@ The agent server coordinates agents that can take responsibility for work across
 
 ## Next delivery — a live agent you can use
 
-Follow the [3.3f delivery plan](docs/live-agents.md). Start with a real AI SDK request using an OpenCode Go key. Deploy the server, trigger an analyst from an ingest Event, and inspect the answer it produced with a persona and skill fetched from Chthonios. Then ask the Secretary to arrange the same check and return to the conversation after closing the CLI.
+Follow the [3.3f delivery plan](docs/live-agents.md). Start with [one live AI SDK request](docs/superpowers/plans/2026-12-18-first-live-agent.md) using a provider and model selected by configuration. Deploy the server, trigger an analyst from an ingest Event, and inspect the answer it produced with a persona and skill fetched from Chthonios. Then ask the Secretary to arrange the same check and return to the conversation after closing the CLI.
 
 The commands below run the offline prototype. Live provider access, the deployment entry point and the interactive Secretary are the next deliverables.
 
