@@ -4,7 +4,23 @@
 
 ## What makes a task
 
-A task is a released kit Skill named `task-<name>`. It holds one `SKILL.md` and requires exactly one PersonaProfile, the agent that does the work. The server loads both when a request arrives, so releasing a skill adds a task without a restart. [`examples/tasks/ledger-field`](../examples/tasks/ledger-field/SKILL.md) is the first one.
+A task is a released kit Skill named `task-<name>`. It holds one `SKILL.md` and requires exactly one PersonaProfile, the agent that does the work. The server loads both when a request arrives, so releasing a skill adds a task without a restart.
+
+| Example | Does |
+| --- | --- |
+| [`ledger-field`](../examples/tasks/ledger-field/SKILL.md) | Finds the order field Ledger reads |
+| [`evidence-check`](../examples/tasks/evidence-check/SKILL.md), with the persona [`evidence-checker`](../examples/tasks/evidence-checker/PERSONA.md) | Judges whether any Statement's evidence supports its claim |
+
+The agent receives the Statement's current claim and evidence as JSON.
+
+```json
+{
+  "claim": { "subject": "ledger-demo:g-ledger", "predicate": "dcterms:description", "object": "Ledger reads the order number" },
+  "evidence": "const ledgerId = order.orderNumber"
+}
+```
+
+References are shown as `<namespace>:<name>`. Labels aren't looked up, so a claim made of opaque names is hard to judge.
 
 ## Configure
 

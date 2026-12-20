@@ -2,7 +2,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { eventApp } from '../dispatch/http.ts';
 import { nativeType, type Publication, type Source } from '../dispatch/publication.ts';
-import { core, identifier, loadTask, readStatement, resource, type Store } from './chthonios.ts';
+import { core, identifier, loadTask, readClaim, resource, type Store } from './chthonios.ts';
 import type { LanguageModelV4 } from './provider.ts';
 import { runOnce } from './run.ts';
 
@@ -103,7 +103,7 @@ export function taskServer(
       const { namespace, name } = wanted.statement;
       if (!c.corpora.includes(namespace)) throw new Failure('statement namespace');
       const { persona, skill } = await stage('task release', () => loadTask(store, wanted.task));
-      const source = await stage('statement evidence', () => readStatement(store, namespace, name));
+      const source = await stage('statement evidence', () => readClaim(store, namespace, name));
       spend();
       const finding = await stage('model or citation', () =>
         runOnce(

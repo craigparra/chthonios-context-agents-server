@@ -1,6 +1,6 @@
 # Run the whole stack
 
-Chthonios, eval and the agents server from published images, with the [Ledger task](../examples/tasks/ledger-field/SKILL.md) ready to request.
+Chthonios, eval and the agents server from published images, with two [tasks](../docs/named-tasks.md#what-makes-a-task) ready to request.
 
 ```text
 your CLI session ──> Chthonios :18080 ──> agents
@@ -29,11 +29,11 @@ npx @chthonios/context@0.1.6 install --server http://localhost:18080/iac --eval 
 node deploy/setup.mjs
 ```
 
-`setup.mjs` creates the namespaces, one Statement, and the policy that sends new Events in `context-requests` to the agents server.
+`setup.mjs` creates the namespaces, two Statements, and the policy that sends new Events in `context-requests` to the agents server.
 
-## 3. Release the task
+## 3. Release the tasks
 
-Seed the packaged skills, then publish the persona and the task. Each `publish` prints a version. Release that version.
+Seed the packaged skills, then publish each persona and its task. Each `publish` prints a version. Release that version.
 
 ```sh
 export CHTHONIOS_MCP_CONFIG="$PWD/deploy/mcp.json"
@@ -43,6 +43,10 @@ kit publish examples/ledger/analyst --name ledger-analyst --type PersonaProfile 
 kit release ledger-analyst-<hash> --reason "Reviewed"
 kit publish examples/tasks/ledger-field --name task-ledger-field --requires PersonaProfile/ledger-analyst --change "First version"
 kit release task-ledger-field-<hash> --reason "Reviewed"
+kit publish examples/tasks/evidence-checker --name evidence-checker --type PersonaProfile --change "First version"
+kit release evidence-checker-<hash> --reason "Reviewed"
+kit publish examples/tasks/evidence-check --name task-evidence-check --requires PersonaProfile/evidence-checker --change "First version"
+kit release task-evidence-check-<hash> --reason "Reviewed"
 ```
 
 ## 4. Ask the secretary
@@ -55,6 +59,8 @@ claude
 ```
 
 > Secretary, please check which field Ledger reads.
+
+> Secretary, does the evidence for `ledger-fields` hold up?
 
 Each request makes one paid model call. [The secretary](../../chthonios-context-agents/docs/secretary.md) explains signing in and adding tasks.
 
@@ -85,3 +91,7 @@ On 20 December 2026 the published images ran three requests through MCP, each co
 | First | `orderNumber` | 1 | 3.4 s |
 | After the mapping changed | `invoiceReference` | 2 | 3.1 s |
 | By a signed-in person, who saw only that request | `invoiceReference` | 2 | not noted |
+
+The evidence check then ran once from a local build of this version. `ledger-fields` claims that Ledger reads the order number and the invoice date, with only `const ledgerId = order.orderNumber` as evidence. The answer took 4.2 seconds.
+
+> partly supported: The passage shows reading the order number (`order.orderNumber`) but says nothing about the invoice date.

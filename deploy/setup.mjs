@@ -11,6 +11,25 @@ const rules = [{ apiGroups: ['iac.chthonios.org'], resources: ['Event'], verbs: 
 const evidence = 'const ledgerId = order.orderNumber';
 
 const namespace = (name) => ({ apiVersion: core, kind: 'Namespace', metadata: { name }, spec: {} });
+const statement = (name, value, evidence) => ({
+  apiVersion: 'context.chthonios.org/v1',
+  kind: 'Statement',
+  metadata: {
+    namespace: corpus,
+    name,
+    annotations: {
+      'context.chthonios.org/evidence': evidence,
+      'context.chthonios.org/claim': name,
+      'iac.chthonios.org/parent-resource': [prov, corpus, 'Entity', graph.name].join('/'),
+    },
+  },
+  spec: {
+    subject: graph,
+    predicate: { apiVersion: 'rdf.chthonios.org/v1', kind: 'Property', namespace: 'dcterms', name: 'description' },
+    object: { value },
+    context: graph,
+  },
+});
 const resources = [
   namespace(requests),
   namespace(corpus),
@@ -41,25 +60,9 @@ const resources = [
     metadata: { namespace: corpus, name: graph.name },
     spec: { dcterms: { title: { value: 'Ledger mapping demonstration', language: 'en' } } },
   },
-  {
-    apiVersion: 'context.chthonios.org/v1',
-    kind: 'Statement',
-    metadata: {
-      namespace: corpus,
-      name: 'ledger-mapping',
-      annotations: {
-        'context.chthonios.org/evidence': evidence,
-        'context.chthonios.org/claim': 'ledger-field',
-        'iac.chthonios.org/parent-resource': [prov, corpus, 'Entity', graph.name].join('/'),
-      },
-    },
-    spec: {
-      subject: graph,
-      predicate: { apiVersion: 'rdf.chthonios.org/v1', kind: 'Property', namespace: 'dcterms', name: 'description' },
-      object: { value: evidence },
-      context: graph,
-    },
-  },
+  statement('ledger-mapping', evidence, evidence),
+  // Claims more than its evidence shows, for the evidence check.
+  statement('ledger-fields', 'Ledger reads the order number and the invoice date', evidence),
 ];
 
 for (const body of resources) {

@@ -54,6 +54,28 @@ test('a request names a released task, whose own agent works on the current Stat
   assert.doesNotMatch(calls[0]!.body, /SECRET WORDING/);
 });
 
+test('the agent receives the claim beside its evidence, as data', async (t) => {
+  const { calls, records, server, send, result } = await setup(t);
+  const mapping = records.get(namespace + '/Statement/mapping') as { spec: object };
+  const ref = (ns: string, name: string) => ({ apiVersion: 'x/v1', kind: 'Entity', namespace: ns, name });
+  for (const [object, expected] of [
+    [{ value: 'Reads "orderNumber"', language: 'en' }, 'Reads "orderNumber"'],
+    [ref('ledger', 'order-number'), 'ledger:order-number'],
+    ['plain', 'plain'],
+    [{ amount: 3 }, { amount: 3 }],
+  ] as const) {
+    mapping.spec = { subject: ref('ledger', 'reader'), predicate: ref('dcterms', 'description'), object };
+    const body = request();
+    await send(body);
+    await server.idle();
+    assert.equal(result(body)!.spec.reason, 'TaskCompleted');
+    assert.deepEqual(JSON.parse(submitted(calls.at(-1)!).text), {
+      claim: { subject: 'ledger:reader', predicate: 'dcterms:description', object: expected },
+      evidence: 'const ledgerId = order.orderNumber',
+    });
+  }
+});
+
 test('releasing another task makes it available without a restart', async (t) => {
   const { records, server, send, result } = await setup(t);
   const early = request('newcomer');

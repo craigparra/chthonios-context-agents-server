@@ -197,13 +197,32 @@ export async function loadTask(store: Store, task: string) {
   return { skill, persona: await loadItem(store, 'PersonaProfile', agent) };
 }
 
-export async function readStatement(store: Store, ns: string, name: string, revision?: string) {
+async function statement(store: Store, ns: string, name: string, revision?: string) {
   const item = resource(ns, ctx, 'Statement', name)
-    .extend({ spec: z.object({ object: z.unknown() }) })
+    .extend({ spec: z.object({ subject: z.unknown(), predicate: z.unknown(), object: z.unknown() }).partial({ subject: true, predicate: true }) })
     .parse(await store.get(ns, 'Statement', name));
   const annotations = item.metadata.annotations;
   const current = String(annotations?.['iac.chthonios.org/revision']);
   if (revision ? current !== revision : !/^[1-9][0-9]*$/.test(current)) throw Error('Statement revision changed');
   const evidence = z.string().min(1).parse(annotations?.['context.chthonios.org/evidence']);
-  return material('initial', { ...ref(ns, ctx, 'Statement', name), revision: current }, evidence);
+  return { spec: item.spec, evidence, ref: { ...ref(ns, ctx, 'Statement', name), revision: current } };
+}
+
+export async function readStatement(store: Store, ns: string, name: string, revision?: string) {
+  const { evidence, ref } = await statement(store, ns, name, revision);
+  return material('initial', ref, evidence);
+}
+
+// A reference becomes <namespace>:<name> and a literal its value.
+function term(value: unknown) {
+  const { namespace, name, value: literal } = (value ?? {}) as Record<string, unknown>;
+  if (typeof name === 'string') return typeof namespace === 'string' ? namespace + ':' + name : name;
+  return literal ?? value;
+}
+
+// The current claim beside its evidence, as labelled data.
+export async function readClaim(store: Store, ns: string, name: string) {
+  const { spec, evidence, ref } = await statement(store, ns, name);
+  const claim = { subject: term(spec.subject), predicate: term(spec.predicate), object: term(spec.object) };
+  return material('initial', ref, JSON.stringify({ claim, evidence }, null, 2));
 }
