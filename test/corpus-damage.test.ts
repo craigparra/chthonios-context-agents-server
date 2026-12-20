@@ -68,3 +68,20 @@ test('a budget that covers two cases runs two, and says the third was left unrun
   assert.equal(results[2]!.unrun, true);
   assert.equal(calls, 4);
 });
+
+test('a judge counts only where it accepted the unchanged graph, so an old gap is not taken for new damage', async () => {
+  const set: Case[] = [
+    { kind: 'baseline', about: 'unchanged', claim: 's02-c01', unit: 'u6-de25', edits: [] },
+    { kind: 'exception', about: 'x', claim: 's02-c01', unit: 'u6-de25', edits: [] },
+    { kind: 'correct', about: 'y', claim: 's02-c01', unit: 'u6-de25', edits: [] },
+  ];
+  // The unchanged unit is already judged incomplete, so the complete judge's verdicts on this unit don't count.
+  const answers: Record<string, string[]> = { faithful: ['entailed', 'overstated', 'entailed'], complete: ['incomplete', 'incomplete', 'incomplete'] };
+  const results = await measure(await snapshot(), member, set, {
+    judge: async (which) => ({ verdict: answers[which]!.shift()!, cost: 0 }), worst: () => 0, budget: Infinity, parallel: 1,
+  });
+  const rows = score(results, { damageCaughtPerKind: 0.9, correctRejectedAtMost: 0.1 });
+  assert.deepEqual(rows.exception, { cases: 1, caught: 1, faithful: 1, complete: 0, unsure: 0, failed: 0, pass: true });
+  assert.equal(rows.correct!.caught, 0);
+  assert.deepEqual(rows.baseline, { cases: 1, caught: 0, faithful: 0, complete: 1, unsure: 0, failed: 0, pass: true });
+});

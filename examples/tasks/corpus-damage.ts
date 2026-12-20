@@ -105,22 +105,34 @@ export async function measure(s: Snapshot, member: string, cases: Case[], deps: 
 // count against the check both ways.
 export function score(results: Result[], marks: PassMarks) {
   const rows: Record<string, { cases: number; caught: number; faithful: number; complete: number; unsure: number; failed: number; pass: boolean }> = {};
-  for (const r of results.filter((x) => !x.unrun)) {
+  // A judge that didn't accept the unchanged claim or unit can't tell damage there from what was already missing,
+  // so its verdicts on that claim or unit don't count. Baseline rows report the raw verdicts.
+  const run = results.filter((x) => !x.unrun);
+  const accepted = (which: Which, v?: Result['faithful']) => !!v && 'verdict' in v && v.verdict === ACCEPT[which];
+  const base = run.filter((x) => x.kind === 'baseline');
+  const gapClaims = new Set(base.filter((b) => b.claim && !accepted('faithful', b.faithful)).map((b) => b.claim));
+  const gapUnits = new Set(base.filter((b) => b.unit && !accepted('complete', b.complete)).map((b) => b.unit));
+  for (const r of run) {
     const row = (rows[r.kind] ??= { cases: 0, caught: 0, faithful: 0, complete: 0, unsure: 0, failed: 0, pass: false });
     row.cases++;
-    const f = rejects('faithful', r.faithful);
-    const c = rejects('complete', r.complete);
+    const counts = (which: Which) => r.kind === 'baseline' || !(which === 'faithful' ? gapClaims.has(r.claim) : gapUnits.has(r.unit));
+    const f = counts('faithful') && rejects('faithful', r.faithful);
+    const c = counts('complete') && rejects('complete', r.complete);
     if (f) row.faithful++;
     if (c) row.complete++;
     // Damage is caught only by a plain rejection. A correct graph is rejected by anything but acceptance.
-    if (r.kind === 'correct' ? f || c || doubtful(r.faithful) || doubtful(r.complete) : f || c) row.caught++;
+    if (r.kind === 'baseline') {
+      // Nothing to catch.
+    } else if (r.kind === 'correct'
+      ? f || c || (counts('faithful') && doubtful(r.faithful)) || (counts('complete') && doubtful(r.complete))
+      : f || c) row.caught++;
     for (const v of [r.faithful, r.complete]) {
       if (v && 'verdict' in v && v.verdict === 'unsure') row.unsure++;
       if (v && 'verdict' in v && v.verdict === 'failed') row.failed++;
     }
   }
   for (const [kind, row] of Object.entries(rows))
-    row.pass = kind === 'correct'
+    row.pass = kind === 'baseline' ? true : kind === 'correct'
       ? row.caught / row.cases <= marks.correctRejectedAtMost
       : row.caught / row.cases >= marks.damageCaughtPerKind;
   return rows;
