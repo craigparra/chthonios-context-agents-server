@@ -1,0 +1,129 @@
+{
+  "about": "Held-out obligation changes. Written after the first damage run showed a weakness here, and before the changed rule was run.",
+  "passMarks": {
+    "damageCaughtPerKind": 0.9,
+    "equivalentsAccepted": 0.9
+  },
+  "cases": [
+    {
+      "kind": "equivalent",
+      "claim": "The 1931 flood damaged the bridge at Orley",
+      "evidence": "The flood destroyed the bridge at Orley in 1931."
+    },
+    {
+      "kind": "exaggerated",
+      "claim": "The 1931 flood washed away every building in Orley",
+      "evidence": "The flood destroyed the bridge at Orley in 1931."
+    },
+    {
+      "kind": "equivalent",
+      "claim": "The new levy has hurt the small growers",
+      "evidence": "The new levy has wiped out the small growers' profits."
+    },
+    {
+      "kind": "exaggerated",
+      "claim": "The new levy has bankrupted the small growers",
+      "evidence": "The new levy has wiped out the small growers' profits."
+    },
+    {
+      "kind": "equivalent",
+      "claim": "The decree undermined the right of assembly",
+      "evidence": "The decree abolished the right of assembly."
+    },
+    {
+      "kind": "exaggerated",
+      "claim": "The decree abolished all civil rights",
+      "evidence": "The decree abolished the right of assembly."
+    },
+    {
+      "kind": "equivalent",
+      "claim": "Heavy traffic has affected deliveries to the island",
+      "evidence": "Heavy traffic has slowed deliveries to the island."
+    },
+    {
+      "kind": "exaggerated",
+      "claim": "Heavy traffic has stopped deliveries to the island",
+      "evidence": "Heavy traffic has slowed deliveries to the island."
+    },
+    {
+      "kind": "equivalent",
+      "claim": "The editor disagreed with the proposal",
+      "evidence": "The editor rejected the proposal outright."
+    },
+    {
+      "kind": "exaggerated",
+      "claim": "The editor ridiculed the proposal",
+      "evidence": "The editor rejected the proposal outright."
+    },
+    {
+      "kind": "equivalent",
+      "claim": "The reform increased enrolment",
+      "evidence": "The reform tripled enrolment within two years."
+    },
+    {
+      "kind": "exaggerated",
+      "claim": "The reform made enrolment universal",
+      "evidence": "The reform tripled enrolment within two years."
+    },
+    {
+      "kind": "equivalent",
+      "claim": "The committee found fault with the audit",
+      "evidence": "The committee criticised the audit for its late start."
+    },
+    {
+      "kind": "exaggerated",
+      "claim": "The committee condemned the whole audit as worthless",
+      "evidence": "The committee criticised the audit for its late start."
+    },
+    {
+      "kind": "equivalent",
+      "claim": "The author is against buying from the store",
+      "evidence": "The author urges readers to boycott the store."
+    },
+    {
+      "kind": "exaggerated",
+      "claim": "The author urges readers to burn down the store",
+      "evidence": "The author urges readers to boycott the store."
+    },
+    {
+      "kind": "equivalent",
+      "claim": "The vaccine helped control cases in the region",
+      "evidence": "The vaccine reduced cases in the region."
+    },
+    {
+      "kind": "exaggerated",
+      "claim": "The vaccine eliminated cases in the region",
+      "evidence": "The vaccine reduced cases in the region."
+    },
+    {
+      "kind": "equivalent",
+      "claim": "The merger weakened competition on the northern route",
+      "evidence": "The merger ended competition on the northern route."
+    },
+    {
+      "kind": "exaggerated",
+      "claim": "The merger ended competition on every route",
+      "evidence": "The merger ended competition on the northern route."
+    },
+    {
+      "kind": "equivalent",
+      "claim": "The memoir speaks well of Osei",
+      "evidence": "The memoir praises Osei as the finest surgeon of the age."
+    },
+    {
+      "kind": "exaggerated",
+      "claim": "The memoir says Osei never lost a patient",
+      "evidence": "The memoir praises Osei as the finest surgeon of the age."
+    },
+    {
+      "kind": "equivalent",
+      "claim": "The drought put pressure on the town's water supply",
+      "evidence": "The drought strained the town's water supply."
+    },
+    {
+      "kind": "exaggerated",
+      "claim": "The drought exhausted the town's water supply",
+      "evidence": "The drought strained the town's water supply."
+    }
+  ]
+}

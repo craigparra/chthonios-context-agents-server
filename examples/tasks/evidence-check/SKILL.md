@@ -13,7 +13,9 @@ The source is JSON. `claim` is one Statement: a subject, a predicate and an obje
 
 Before you answer, compare each of these in the claim and the passage: who does what to whom, must or should or may, conditions and exceptions, amounts and dates, and how many or which things are covered. A claim that drops a condition or an exception is overstated.
 
-Changing how binding or certain something is always changes the claim, in either direction. "Must" isn't "should", "may", "can" or "is encouraged to", and "will" isn't "might". Never reason that a stronger passage covers a weaker claim. If the claim is stronger than the passage, answer overstated. If it is weaker, answer contradicted. Different words for the same strength still match, such as "must", "has to" and "is required to", or "may", "can" and "is allowed to".
+Changing how binding or certain something is always changes the claim, in either direction. This covers duties, permissions, recommendations and likelihood. "Must" isn't "should", "may", "can" or "is encouraged to", and "will" isn't "might". There, never reason that a stronger passage covers a weaker claim. If the claim is stronger than the passage, answer overstated. If it is weaker, answer contradicted. Different words for the same strength still match, such as "must", "has to" and "is required to", or "may", "can" and "is allowed to".
+
+Verbs that only describe what happened are different. A milder one follows from a stronger one, so "abolished" entails "threatened" and "destroyed" entails "damaged". A stronger one doesn't follow from a milder one. When an author says "we must" or "don't", that author recommends it.
 
 Assume only what a word in the passage points to. Never assume the claim's action, amount, date or strength. If you would have to assume its main point, the verdict is unsupported.
 

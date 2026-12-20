@@ -26,6 +26,8 @@ The first verdict accepts and the others reject. Each answer must begin with one
 - If all runs reject, it is the commonest reason.
 - If they split on accepting, it is `unsure`.
 
+An unusable reply, such as one that runs out of room, is tried once more within the daily limit. That run then carries `retried` with the reason. If the second reply is unusable too, the task fails. Tasks without verdicts get the same second try.
+
 Repeats show whether the model is steady. They aren't independent evidence, because one model can repeat the same mistake.
 
 ### What the agent sees
@@ -97,12 +99,16 @@ Measured on 20 December 2026 with `deepseek-v4.1-flash`, three runs for each cla
 | Faithful rewording accepted | 20 of 20 | 20 of 20 |
 | Dropped exception | 9 of 10 | 10 of 10 |
 | Changed obligation or certainty | **5 of 10** | 10 of 10 |
-| Wrong amount or date | 10 of 10 | 9 of 10 |
+| Wrong amount or date | 10 of 10 | 10 of 10 |
 | Widened scope | 10 of 10 | 10 of 10 |
 | Swapped parties | **6 of 10** | 10 of 10 |
 | Added detail | 10 of 10 | 10 of 10 |
 
-The rule and the vote were changed after the first run. [New passages](../examples/tasks/evidence-damage-strength.json) about obligation and certainty then scored 16 of 16 on damage and 16 of 16 on rewordings. All these passages are short and clear.
+The rule and the vote were changed after the first run. [New passages](../examples/tasks/evidence-damage-strength.json) about obligation and certainty then scored 16 of 16 on damage and 16 of 16 on rewordings.
+
+That rule was too strict about ordinary verbs. It rejected "threatened" when the passage said "abolished". [Cases about the force of verbs](../examples/tasks/evidence-damage-force.json), written before the fix, went from 8 of 12 to 12 of 12 for milder wording. Exaggerated verbs stayed at 12 of 12. The other sets above were then run again and still passed.
+
+All these passages are short and clear.
 
 ### A real graph
 
@@ -110,15 +116,12 @@ The rule and the vote were changed after the first run. [New passages](../exampl
 
 | Verdict | Real | Mismatched |
 | --- | ---: | ---: |
-| Entailed | 52 | 0 |
+| Entailed | 58 | 0 |
 | Unsure | 14 | 1 |
 | Overstated, unsupported or contradicted | 8 | 79 |
-| Failed | 6 | 0 |
+| Failed | 0 | 0 |
 
-Nobody has marked these independently, so the table shows what the check said, not how often it was right. It has two known faults.
-
-- **It can run out of room.** All six failures had a run whose hidden reasoning used the whole reply limit. One failed run fails the check.
-- **It can be too literal about strength.** One run in three rejected "threatens" because the passage said "abolition".
+Nobody has marked these independently, so the table shows what the check said, not how often it was right. Verdicts near the line can change from one check to the next.
 
 Many of the unsure claims quote a passage too short to say who or what it is about.
 

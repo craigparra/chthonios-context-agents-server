@@ -162,15 +162,21 @@ test('several requests run side by side within the concurrency, waiting and dail
   assert.equal((await health()).counts.attempts, 2);
 });
 
-test('an unusable model answer is recorded as a failure, with no second attempt', async (t) => {
-  const { calls, server, send, result } = await setup(t, {}, () => 'nonsense');
+test('an unusable model answer is tried once more, then recorded as a failure', async (t) => {
+  const { calls, server, send, result } = await setup(t, { daily: 3 }, () => 'nonsense');
   const body = request();
   await send(body);
   await server.idle();
   assert.equal(result(body)!.spec.context.failure, 'model or citation');
   assert.equal(result(body)!.spec.context.detail, 'Expected a valid answer decision');
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   assert.equal(JSON.parse(calls[0]!.body).max_tokens, 4096); // leaves room for hidden reasoning
+  // One call is left, so the next failure keeps its own reason and isn't retried.
+  const last = request();
+  await send(last);
+  await server.idle();
+  assert.equal(result(last)!.spec.context.detail, 'Expected a valid answer decision');
+  assert.equal(calls.length, 3);
 });
 
 const judged = '---\nname: task-judge\nverdicts: entailed, overstated, unsupported\nruns: 3\n---\n';
@@ -214,6 +220,23 @@ test('a task with verdicts runs three times and is unsure only when the runs spl
   // One call is left of thirteen, so a task that needs three starts none.
   assert.equal((await ask('entailed: a')).context.failure, 'daily limit');
   assert.equal(calls.length, 12);
+});
+
+test('a run that fails once is replaced, and says so', async (t) => {
+  let replies = 0;
+  const { calls, records, server, send, result } = await setup(t, {}, (call) =>
+    replies++ ? JSON.stringify({ kind: 'answer', answer: 'entailed: yes', evidence: [submitted(call).ref] }) : 'nonsense'
+  );
+  add(records, 'task-judge', 'Skill', 'SKILL.md', 'PersonaProfile/analyst', judged);
+  const body = request('judge');
+  await send(body);
+  await server.idle();
+  const { verdict, votes, runs } = result(body)!.spec.context;
+  assert.deepEqual([verdict, votes, calls.length], ['entailed', { entailed: 3 }, 4]);
+  assert.deepEqual(
+    runs.map((r: { retried?: string }) => r.retried).filter(Boolean),
+    ['Expected a valid answer decision']
+  );
 });
 
 test('an answer outside the declared verdicts is a failure', async (t) => {

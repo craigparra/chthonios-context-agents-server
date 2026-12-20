@@ -27,7 +27,7 @@ const input = z.object({
 });
 
 const question = 'Carry out the task in the supplied skill. Cite only the Statement.';
-type Judged = Finding & { verdict?: string };
+type Judged = Finding & { verdict?: string; retried?: string };
 
 // The answer must open with a declared verdict. Longer names win, so "not supported" is never read as "supported".
 function verdictOf(answer: string, verdicts: string[]) {
@@ -48,7 +48,9 @@ function tally(findings: Judged[], verdicts: string[]) {
     (a, b) => b[1] - a[1] || verdicts.indexOf(a[0]) - verdicts.indexOf(b[0])
   );
   const unsure = ranked.length > 1 && votes[verdicts[0]!] !== undefined;
-  const runs = findings.map(({ attemptId, answer, verdict, elapsedMs, usage }) => ({ attemptId, verdict, answer, elapsedMs, usage }));
+  const runs = findings.map(({ attemptId, answer, verdict, elapsedMs, usage, retried }) => ({
+    attemptId, verdict, answer, elapsedMs, usage, ...(retried && { retried }),
+  }));
   const { provider, model, evidence } = findings[0]!;
   const said = ranked.map(([v, n], i) => (i ? n + ' said ' : n + ' of ' + findings.length + ' runs said ') + v).join(', ');
   const reasons = ranked.map(([v]) => findings.find((f) => f.verdict === v)!.answer).join(' / ');
@@ -92,11 +94,15 @@ export function taskServer(
   const running = new Set<Promise<void>>();
   let recent: number[] = [];
 
-  function spend(runs: number) {
+  function affordable(runs: number) {
     const now = Date.now();
     recent = recent.filter((time) => now - time < 86_400_000);
-    if (recent.length + runs > c.daily) throw new Failure('daily limit');
-    recent.push(...Array<number>(runs).fill(now));
+    return recent.length + runs <= c.daily;
+  }
+
+  function spend(runs: number) {
+    if (!affordable(runs)) throw new Failure('daily limit');
+    recent.push(...Array<number>(runs).fill(Date.now()));
     counts.attempts += runs;
   }
 
@@ -141,9 +147,18 @@ export function taskServer(
       const findings = await stage('model or citation', () =>
         Promise.all(
           Array.from({ length: runs }, async (_, i) => {
-            const id = i ? randomUUID() : attemptId;
-            const finding = await runOnce(resolve(id), { attemptId: id, persona, skill, source, question }, stop.signal);
-            return { ...finding, verdict: verdicts.length ? verdictOf(finding.answer, verdicts) : undefined };
+            const attempt = async (id: string) => {
+              const finding = await runOnce(resolve(id), { attemptId: id, persona, skill, source, question }, stop.signal);
+              return { ...finding, verdict: verdicts.length ? verdictOf(finding.answer, verdicts) : undefined };
+            };
+            try {
+              return await attempt(i ? randomUUID() : attemptId);
+            } catch (error) {
+              // An unusable reply says nothing about the claim, so ask once more.
+              if (!(error instanceof AttemptError) || stop.signal.aborted || !affordable(1)) throw error;
+              spend(1);
+              return { ...(await attempt(randomUUID())), retried: error.message };
+            }
           })
         )
       );
