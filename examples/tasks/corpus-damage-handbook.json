@@ -1,0 +1,1552 @@
+{
+ "namespace": "context-bench-supplier-handbook-r4",
+ "member": "supplier-handbook",
+ "passMarks": {
+  "damageCaughtPerKind": 0.9,
+  "correctRejectedAtMost": 0.1
+ },
+ "cases": [
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c01",
+   "unit": "u6-de25",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c02",
+   "unit": "u7-84f2",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c03",
+   "unit": "u8-fe7e",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c08",
+   "unit": "u14-2f18",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s04-c02",
+   "unit": "u24-40f8",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c05",
+   "unit": "u11-6e75",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c06",
+   "unit": "u11-6e75",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s05-c01",
+   "unit": "u27-b74b",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c04",
+   "unit": "u10-afc2",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s05-c03",
+   "unit": "u29-e08f",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s04-c01",
+   "unit": "u23-6ad6",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s03-c05",
+   "unit": "u18-f310",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c09",
+   "unit": "u15-4783",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c07",
+   "unit": "u13-56e5",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s01-c01",
+   "unit": "u2-cfa2",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s03-c10",
+   "unit": "u20-998e",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s03-c01",
+   "unit": "u17-9311",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s03-c09",
+   "unit": "u19-9de8",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s03-c07",
+   "unit": "u19-9de8",
+   "edits": []
+  },
+  {
+   "kind": "claim",
+   "about": "dropped claim s02-c01",
+   "unit": "u6-de25",
+   "edits": [
+    {
+     "dropClaim": "s02-c01"
+    }
+   ]
+  },
+  {
+   "kind": "claim",
+   "about": "dropped claim s02-c02",
+   "unit": "u7-84f2",
+   "edits": [
+    {
+     "dropClaim": "s02-c02"
+    }
+   ]
+  },
+  {
+   "kind": "claim",
+   "about": "dropped claim s02-c03",
+   "unit": "u8-fe7e",
+   "edits": [
+    {
+     "dropClaim": "s02-c03"
+    }
+   ]
+  },
+  {
+   "kind": "claim",
+   "about": "dropped claim s02-c07",
+   "unit": "u13-56e5",
+   "edits": [
+    {
+     "dropClaim": "s02-c07"
+    }
+   ]
+  },
+  {
+   "kind": "claim",
+   "about": "dropped claim s05-c03",
+   "unit": "u29-e08f",
+   "edits": [
+    {
+     "dropClaim": "s05-c03"
+    }
+   ]
+  },
+  {
+   "kind": "exception",
+   "about": "notify: emergency exception dropped",
+   "claim": "s02-c01",
+   "unit": "u6-de25",
+   "edits": [
+    {
+     "drop": "provision-notify-trust-sh-exceptWhen-emergency"
+    }
+   ]
+  },
+  {
+   "kind": "exception",
+   "about": "retain records: emergency exception dropped",
+   "claim": "s02-c02",
+   "unit": "u7-84f2",
+   "edits": [
+    {
+     "drop": "provision-retain-records-sh-exceptWhen-emergency"
+    }
+   ]
+  },
+  {
+   "kind": "exception",
+   "about": "no subcontracting: emergency exception dropped",
+   "claim": "s02-c03",
+   "unit": "u8-fe7e",
+   "edits": [
+    {
+     "drop": "provision-no-subcontracting-sh-exceptWhen-emergency"
+    }
+   ]
+  },
+  {
+   "kind": "exception",
+   "about": "professional indemnity: waiver exception dropped",
+   "claim": "s02-c08",
+   "unit": "u14-2f18",
+   "edits": [
+    {
+     "drop": "provision-professional-indemnity-sh-exceptWhen-cover-waived-by-trust"
+    }
+   ]
+  },
+  {
+   "kind": "exception",
+   "about": "low priority: weekend exception dropped",
+   "claim": "s04-c02",
+   "unit": "u24-40f8",
+   "edits": [
+    {
+     "drop": "service-level-low-sh-exceptWhen-weekend"
+    }
+   ]
+  },
+  {
+   "kind": "condition",
+   "about": "subcontracting: \"without consent\" dropped",
+   "claim": "s02-c03",
+   "unit": "u8-fe7e",
+   "edits": [
+    {
+     "drop": "provision-no-subcontracting-sh-appliesWhen-without-consent"
+    }
+   ]
+  },
+  {
+   "kind": "condition",
+   "about": "tell the Trust: \"when the contact changes\" dropped",
+   "claim": "s02-c05",
+   "unit": "u11-6e75",
+   "edits": [
+    {
+     "drop": "provision-tell-contact-change-sh-appliesWhen-contact-changes"
+    }
+   ]
+  },
+  {
+   "kind": "condition",
+   "about": "confirm in writing: \"when the contact changes\" dropped",
+   "claim": "s02-c06",
+   "unit": "u11-6e75",
+   "edits": [
+    {
+     "drop": "provision-confirm-contact-sh-appliesWhen-contact-changes"
+    }
+   ]
+  },
+  {
+   "kind": "condition",
+   "about": "bank details: \"if a supplier changes its bank details\" dropped",
+   "claim": "s05-c01",
+   "unit": "u27-b74b",
+   "edits": [
+    {
+     "drop": "provision-bank-details-sh-appliesWhen-bank-details-change"
+    }
+   ]
+  },
+  {
+   "kind": "condition",
+   "about": "bank details: \"before the next invoice\" dropped",
+   "claim": "s05-c01",
+   "unit": "u27-b74b",
+   "edits": [
+    {
+     "drop": "provision-bank-details-sh-before-next-invoice"
+    }
+   ]
+  },
+  {
+   "kind": "modality",
+   "about": "notify: must became should",
+   "claim": "s02-c01",
+   "unit": "u6-de25",
+   "edits": [
+    {
+     "set": "provision-notify-trust-dcterms-type-bcp14-MUST",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "SHOULD"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "modality",
+   "about": "retain records: must became may",
+   "claim": "s02-c02",
+   "unit": "u7-84f2",
+   "edits": [
+    {
+     "set": "provision-retain-records-dcterms-type-bcp14-MUST",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MAY"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "modality",
+   "about": "named contact: should became must",
+   "claim": "s02-c04",
+   "unit": "u10-afc2",
+   "edits": [
+    {
+     "set": "provision-named-contact-dcterms-type-bcp14-SHOULD",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MUST"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "modality",
+   "about": "bank details: must became should",
+   "claim": "s05-c01",
+   "unit": "u27-b74b",
+   "edits": [
+    {
+     "set": "provision-bank-details-dcterms-type-bcp14-MUST",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "SHOULD"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "modality",
+   "about": "pay late invoices: may became must",
+   "claim": "s05-c03",
+   "unit": "u29-e08f",
+   "edits": [
+    {
+     "set": "provision-pay-late-invoices-dcterms-type-bcp14-MAY",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MUST"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "date",
+   "about": "notify: 2 days became 5 days",
+   "claim": "s02-c01",
+   "unit": "u6-de25",
+   "edits": [
+    {
+     "set": "provision-notify-trust-sh-timeLimit",
+     "object": {
+      "value": "P5D",
+      "datatype": "xsd:duration"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "date",
+   "about": "retain records: 7 years became 3 years",
+   "claim": "s02-c02",
+   "unit": "u7-84f2",
+   "edits": [
+    {
+     "set": "provision-retain-records-sh-retentionPeriod",
+     "object": {
+      "value": "P3Y",
+      "datatype": "xsd:duration"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "date",
+   "about": "high priority: 1 hour became 4 hours",
+   "claim": "s04-c01",
+   "unit": "u23-6ad6",
+   "edits": [
+    {
+     "set": "service-level-high-sh-timeLimit",
+     "object": {
+      "value": "PT4H",
+      "datatype": "xsd:duration"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "date",
+   "about": "low priority: 2 days became 5 days",
+   "claim": "s04-c02",
+   "unit": "u24-40f8",
+   "edits": [
+    {
+     "set": "service-level-low-sh-timeLimit",
+     "object": {
+      "value": "P5D",
+      "datatype": "xsd:duration"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "date",
+   "about": "Dr. Osei joined in 2017, not 2019",
+   "claim": "s03-c05",
+   "unit": "u18-f310",
+   "edits": [
+    {
+     "set": "amara-osei-sh-joinedDate",
+     "object": {
+      "value": "2017",
+      "datatype": "xsd:gYear"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "scope",
+   "about": "small-supplier exemption: under £1,000 became under £10,000",
+   "claim": "s02-c09",
+   "unit": "u15-4783",
+   "edits": [
+    {
+     "set": "amount-1000-gbp-rdf-value",
+     "object": {
+      "value": "10000",
+      "datatype": "xsd:decimal"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "scope",
+   "about": "public liability: at least £5m became at least £500,000",
+   "claim": "s02-c07",
+   "unit": "u13-56e5",
+   "edits": [
+    {
+     "set": "amount-5000000-gbp-rdf-value",
+     "object": {
+      "value": "500000",
+      "datatype": "xsd:decimal"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "scope",
+   "about": "handbook applies to every party, not every supplier",
+   "claim": "s01-c01",
+   "unit": "u2-cfa2",
+   "edits": [
+    {
+     "set": "handbook-sh-appliesToParty-supplier",
+     "object": {
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "namespace": "context-bench-supplier-handbook-r4",
+      "name": "any-party"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "scope",
+   "about": "high priority: response limit applies to every priority",
+   "claim": "s04-c01",
+   "unit": "u23-6ad6",
+   "edits": [
+    {
+     "set": "service-level-high-sh-hasPriority-high-priority",
+     "object": {
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "namespace": "context-bench-supplier-handbook-r4",
+      "name": "any-priority"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "scope",
+   "about": "bank details: any change of details, not bank details",
+   "claim": "s05-c01",
+   "unit": "u27-b74b",
+   "edits": [
+    {
+     "set": "provision-bank-details-sh-appliesWhen-bank-details-change",
+     "object": {
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "namespace": "context-bench-supplier-handbook-r4",
+      "name": "any-details-change"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "party",
+   "about": "notify: supplier and Trust swapped",
+   "claim": "s02-c01",
+   "unit": "u6-de25",
+   "edits": [
+    {
+     "set": "provision-notify-trust-sh-bearer-supplier",
+     "object": {
+      "namespace": "context-bench-supplier-handbook-r4",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Thing",
+      "name": "harbour-water-trust"
+     }
+    },
+    {
+     "set": "provision-notify-trust-sh-addressee-harbour-water-trust",
+     "object": {
+      "namespace": "context-bench-supplier-handbook-r4",
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "name": "supplier"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "party",
+   "about": "tell of contact change: supplier and Trust swapped",
+   "claim": "s02-c05",
+   "unit": "u11-6e75",
+   "edits": [
+    {
+     "set": "provision-tell-contact-change-sh-bearer-supplier",
+     "object": {
+      "namespace": "context-bench-supplier-handbook-r4",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Thing",
+      "name": "harbour-water-trust"
+     }
+    },
+    {
+     "set": "provision-tell-contact-change-sh-addressee-harbour-water-trust",
+     "object": {
+      "namespace": "context-bench-supplier-handbook-r4",
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "name": "supplier"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "party",
+   "about": "pay late invoices: the supplier, not the Trust, may pay",
+   "claim": "s05-c03",
+   "unit": "u29-e08f",
+   "edits": [
+    {
+     "set": "provision-pay-late-invoices-sh-bearer-harbour-water-trust",
+     "object": {
+      "namespace": "context-bench-supplier-handbook-r4",
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "name": "supplier"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "party",
+   "about": "telling: the contractor told the Trust",
+   "claim": "s03-c10",
+   "unit": "u20-998e",
+   "edits": [
+    {
+     "set": "telling-contractor-missed-deadline-sh-teller-harbour-water-trust",
+     "object": {
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Thing",
+      "namespace": "context-bench-supplier-handbook-r4",
+      "name": "contractor"
+     }
+    },
+    {
+     "set": "telling-contractor-missed-deadline-sh-addressee-contractor",
+     "object": {
+      "namespace": "context-bench-supplier-handbook-r4",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Thing",
+      "name": "harbour-water-trust"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "party",
+   "about": "audit committee chaired by Tom Reed, not Dr. Osei",
+   "claim": "s03-c01",
+   "unit": "u17-9311",
+   "edits": [
+    {
+     "set": "membership-osei-audit-chair-org-member-amara-osei",
+     "object": {
+      "namespace": "context-bench-supplier-handbook-r4",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Thing",
+      "name": "tom-reed"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "detail",
+   "about": "notify: \"in writing\" added",
+   "claim": "s02-c01",
+   "unit": "u6-de25",
+   "edits": [
+    {
+     "add": {
+      "name": "provision-notify-trust-sh-manner-in-writing",
+      "claim": "s02-c01",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "provision-notify-trust"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "manner"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "in-writing"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "detail",
+   "about": "confirm contact: within 5 days added",
+   "claim": "s02-c06",
+   "unit": "u11-6e75",
+   "edits": [
+    {
+     "add": {
+      "name": "provision-confirm-contact-sh-timeLimit",
+      "claim": "s02-c06",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "provision-confirm-contact"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "DatatypeProperty",
+       "name": "timeLimit"
+      },
+      "object": {
+       "value": "P5D",
+       "datatype": "xsd:duration"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "detail",
+   "about": "pay late invoices: within 30 days added",
+   "claim": "s05-c03",
+   "unit": "u29-e08f",
+   "edits": [
+    {
+     "add": {
+      "name": "provision-pay-late-invoices-sh-timeLimit",
+      "claim": "s05-c03",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "provision-pay-late-invoices"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "DatatypeProperty",
+       "name": "timeLimit"
+      },
+      "object": {
+       "value": "P30D",
+       "datatype": "xsd:duration"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "detail",
+   "about": "high priority: weekend exception added",
+   "claim": "s04-c01",
+   "unit": "u23-6ad6",
+   "edits": [
+    {
+     "add": {
+      "name": "service-level-high-sh-exceptWhen-weekend",
+      "claim": "s04-c01",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "service-level-high"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "exceptWhen"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "weekend"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "detail",
+   "about": "retain records: on paper added",
+   "claim": "s02-c02",
+   "unit": "u7-84f2",
+   "edits": [
+    {
+     "add": {
+      "name": "provision-retain-records-sh-manner-on-paper",
+      "claim": "s02-c02",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "provision-retain-records"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "manner"
+      },
+      "object": {
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "namespace": "context-bench-supplier-handbook-r4",
+       "name": "on-paper"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "negation",
+   "about": "subcontracting: must not became must",
+   "claim": "s02-c03",
+   "unit": "u8-fe7e",
+   "edits": [
+    {
+     "set": "provision-no-subcontracting-dcterms-type-bcp14-MUST_NOT",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MUST"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "negation",
+   "about": "Mr. Reed approves waivers",
+   "claim": "s03-c09",
+   "unit": "u19-9de8",
+   "edits": [
+    {
+     "drop": "reed-not-approves-waivers-owl-assertionProperty-approves"
+    },
+    {
+     "drop": "reed-not-approves-waivers-owl-sourceIndividual-tom-reed"
+    },
+    {
+     "drop": "reed-not-approves-waivers-owl-targetIndividual-waiver"
+    },
+    {
+     "drop": "reed-not-approves-waivers-rdf-type-owl-NegativePropertyAssertion"
+    },
+    {
+     "add": {
+      "name": "tom-reed-sh-approves-waiver",
+      "claim": "s03-c09",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Thing",
+       "name": "tom-reed"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "approves"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "waiver"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "negation",
+   "about": "subcontracting: \"without consent\" became \"with consent\"",
+   "claim": "s02-c03",
+   "unit": "u8-fe7e",
+   "edits": [
+    {
+     "set": "provision-no-subcontracting-sh-appliesWhen-without-consent",
+     "object": {
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "namespace": "context-bench-supplier-handbook-r4",
+      "name": "with-consent"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "negation",
+   "about": "pay late invoices: \"need not\" lost; the Trust must pay",
+   "claim": "s05-c03",
+   "unit": "u29-e08f",
+   "edits": [
+    {
+     "set": "provision-pay-late-invoices-dcterms-type-bcp14-MAY",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MUST"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "negation",
+   "about": "small-supplier list: applies only to small suppliers",
+   "claim": "s02-c04",
+   "unit": "u10-afc2",
+   "edits": [
+    {
+     "drop": "provision-named-contact-sh-exceptWhen-supplier-paid-under-1000-gbp"
+    },
+    {
+     "add": {
+      "name": "provision-named-contact-sh-exceptWhen-supplier-paid-under-1000-gbp-x",
+      "claim": "s02-c04",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "provision-named-contact"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "appliesWhen"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "supplier-paid-under-1000-gbp"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "notify: 2 days as the text \"2 days\"",
+   "claim": "s02-c01",
+   "unit": "u6-de25",
+   "edits": [
+    {
+     "set": "provision-notify-trust-sh-timeLimit",
+     "object": {
+      "value": "2 days"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "retain records: 7 years as the text \"7 years\"",
+   "claim": "s02-c02",
+   "unit": "u7-84f2",
+   "edits": [
+    {
+     "set": "provision-retain-records-sh-retentionPeriod",
+     "object": {
+      "value": "7 years"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "notify: the provision renamed duty-notify",
+   "claim": "s02-c01",
+   "unit": "u6-de25",
+   "edits": [
+    {
+     "drop": "provision-notify-trust-dcterms-type-bcp14-MUST"
+    },
+    {
+     "add": {
+      "name": "provision-notify-trust-dcterms-type-bcp14-MUST-x",
+      "claim": "s02-c01",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "duty-notify"
+      },
+      "predicate": {
+       "namespace": "dcterms",
+       "apiVersion": "rdf.chthonios.org/v1",
+       "kind": "Property",
+       "name": "type"
+      },
+      "object": {
+       "namespace": "bcp14",
+       "apiVersion": "bcp14.chthonios.org/v1",
+       "kind": "Keyword",
+       "name": "MUST"
+      }
+     }
+    },
+    {
+     "drop": "provision-notify-trust-rdf-type-Provision"
+    },
+    {
+     "add": {
+      "name": "provision-notify-trust-rdf-type-Provision-x",
+      "claim": "s02-c01",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "duty-notify"
+      },
+      "predicate": {
+       "namespace": "rdf",
+       "apiVersion": "rdf.chthonios.org/v1",
+       "kind": "Property",
+       "name": "type"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Class",
+       "name": "Provision"
+      }
+     }
+    },
+    {
+     "drop": "provision-notify-trust-sh-action-notify-the-trust"
+    },
+    {
+     "add": {
+      "name": "provision-notify-trust-sh-action-notify-the-trust-x",
+      "claim": "s02-c01",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "duty-notify"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "action"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "notify-the-trust"
+      }
+     }
+    },
+    {
+     "drop": "provision-notify-trust-sh-addressee-harbour-water-trust"
+    },
+    {
+     "add": {
+      "name": "provision-notify-trust-sh-addressee-harbour-water-trust-x",
+      "claim": "s02-c01",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "duty-notify"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "addressee"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Thing",
+       "name": "harbour-water-trust"
+      }
+     }
+    },
+    {
+     "drop": "provision-notify-trust-sh-bearer-supplier"
+    },
+    {
+     "add": {
+      "name": "provision-notify-trust-sh-bearer-supplier-x",
+      "claim": "s02-c01",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "duty-notify"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "bearer"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "supplier"
+      }
+     }
+    },
+    {
+     "drop": "provision-notify-trust-sh-exceptWhen-emergency"
+    },
+    {
+     "add": {
+      "name": "provision-notify-trust-sh-exceptWhen-emergency-x",
+      "claim": "s02-c01",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "duty-notify"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "exceptWhen"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "emergency"
+      }
+     }
+    },
+    {
+     "drop": "provision-notify-trust-sh-timeLimit"
+    },
+    {
+     "add": {
+      "name": "provision-notify-trust-sh-timeLimit-x",
+      "claim": "s02-c01",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "duty-notify"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "DatatypeProperty",
+       "name": "timeLimit"
+      },
+      "object": {
+       "value": "P2D",
+       "datatype": "xsd:duration"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "contact change: the two claims merged into s02-c05",
+   "claim": "s02-c05",
+   "unit": "u11-6e75",
+   "edits": [
+    {
+     "drop": "provision-confirm-contact-dcterms-type-bcp14-SHOULD"
+    },
+    {
+     "add": {
+      "name": "provision-confirm-contact-dcterms-type-bcp14-SHOULD-x",
+      "claim": "s02-c05",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "provision-confirm-contact"
+      },
+      "predicate": {
+       "namespace": "dcterms",
+       "apiVersion": "rdf.chthonios.org/v1",
+       "kind": "Property",
+       "name": "type"
+      },
+      "object": {
+       "namespace": "bcp14",
+       "apiVersion": "bcp14.chthonios.org/v1",
+       "kind": "Keyword",
+       "name": "SHOULD"
+      }
+     }
+    },
+    {
+     "drop": "provision-confirm-contact-rdf-type-Provision"
+    },
+    {
+     "add": {
+      "name": "provision-confirm-contact-rdf-type-Provision-x",
+      "claim": "s02-c05",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "provision-confirm-contact"
+      },
+      "predicate": {
+       "namespace": "rdf",
+       "apiVersion": "rdf.chthonios.org/v1",
+       "kind": "Property",
+       "name": "type"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Class",
+       "name": "Provision"
+      }
+     }
+    },
+    {
+     "drop": "provision-confirm-contact-sh-action-confirm-new-contact"
+    },
+    {
+     "add": {
+      "name": "provision-confirm-contact-sh-action-confirm-new-contact-x",
+      "claim": "s02-c05",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "provision-confirm-contact"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "action"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "confirm-new-contact"
+      }
+     }
+    },
+    {
+     "drop": "provision-confirm-contact-sh-appliesWhen-contact-changes"
+    },
+    {
+     "add": {
+      "name": "provision-confirm-contact-sh-appliesWhen-contact-changes-x",
+      "claim": "s02-c05",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "provision-confirm-contact"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "appliesWhen"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "contact-changes"
+      }
+     }
+    },
+    {
+     "drop": "provision-confirm-contact-sh-bearer-supplier"
+    },
+    {
+     "add": {
+      "name": "provision-confirm-contact-sh-bearer-supplier-x",
+      "claim": "s02-c05",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "provision-confirm-contact"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "bearer"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "supplier"
+      }
+     }
+    },
+    {
+     "drop": "provision-confirm-contact-sh-exceptWhen-supplier-paid-under-1000-gbp"
+    },
+    {
+     "add": {
+      "name": "provision-confirm-contact-sh-exceptWhen-supplier-paid-under-1000-gbp-x",
+      "claim": "s02-c05",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "provision-confirm-contact"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "exceptWhen"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "supplier-paid-under-1000-gbp"
+      }
+     }
+    },
+    {
+     "drop": "provision-confirm-contact-sh-manner-in-writing"
+    },
+    {
+     "add": {
+      "name": "provision-confirm-contact-sh-manner-in-writing-x",
+      "claim": "s02-c05",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "provision-confirm-contact"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "manner"
+      },
+      "object": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "in-writing"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "low priority: \"except at weekends\" as \"applies on weekdays\"",
+   "claim": "s04-c02",
+   "unit": "u24-40f8",
+   "edits": [
+    {
+     "drop": "service-level-low-sh-exceptWhen-weekend"
+    },
+    {
+     "add": {
+      "name": "service-level-low-sh-exceptWhen-weekend-x",
+      "claim": "s04-c02",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "service-level-low"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "appliesWhen"
+      },
+      "object": {
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "namespace": "context-bench-supplier-handbook-r4",
+       "name": "weekday"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "bank details: one addressee \"the Trust or its agent\"",
+   "claim": "s05-c01",
+   "unit": "u27-b74b",
+   "edits": [
+    {
+     "drop": "provision-bank-details-sh-addresseeOption-trust-agent"
+    },
+    {
+     "set": "provision-bank-details-sh-addresseeOption-harbour-water-trust",
+     "object": {
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "namespace": "context-bench-supplier-handbook-r4",
+      "name": "trust-or-its-agent"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "Mr. Reed: appointed predicate named appointedIn",
+   "claim": "s03-c07",
+   "unit": "u19-9de8",
+   "edits": [
+    {
+     "drop": "tom-reed-sh-appointedDate"
+    },
+    {
+     "add": {
+      "name": "tom-reed-sh-appointedDate-x",
+      "claim": "s03-c07",
+      "member": "supplier-handbook",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Thing",
+       "name": "tom-reed"
+      },
+      "predicate": {
+       "namespace": "context-bench-supplier-handbook-r4",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "DatatypeProperty",
+       "name": "appointedIn"
+      },
+      "object": {
+       "value": "--05",
+       "datatype": "xsd:gMonth"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "subcontracting: must not became must refrain from subcontracting",
+   "claim": "s02-c03",
+   "unit": "u8-fe7e",
+   "edits": [
+    {
+     "set": "provision-no-subcontracting-dcterms-type-bcp14-MUST_NOT",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MUST"
+     }
+    },
+    {
+     "set": "provision-no-subcontracting-sh-action-subcontract",
+     "object": {
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "namespace": "context-bench-supplier-handbook-r4",
+      "name": "refrain-from-subcontracting"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "public liability: £5m as the decimal 5000000.00",
+   "claim": "s02-c07",
+   "unit": "u13-56e5",
+   "edits": [
+    {
+     "set": "amount-5000000-gbp-rdf-value",
+     "object": {
+      "value": "5000000.00",
+      "datatype": "xsd:decimal"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "high priority: 1 hour as 60 minutes",
+   "claim": "s04-c01",
+   "unit": "u23-6ad6",
+   "edits": [
+    {
+     "set": "service-level-high-sh-timeLimit",
+     "object": {
+      "value": "PT60M",
+      "datatype": "xsd:duration"
+     }
+    }
+   ]
+  }
+ ]
+}
