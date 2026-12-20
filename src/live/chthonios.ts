@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { parseUnique } from '../json.ts';
 import type { Material } from '../execution/context.ts';
+import type { CorpusReader } from './claims.ts';
 
 export const core = 'iac.chthonios.org/v1';
 const kit = 'kit.chthonios.org/v1';
@@ -17,7 +18,7 @@ export interface Store {
   create(record: object): Promise<void>;
 }
 
-export function connect(url: string, authorization?: string): Store {
+export function connect(url: string, authorization?: string): Store & CorpusReader {
   const base = new URL(url);
   // Plain HTTP relies on the host or cluster network for protection (docs/container.md).
   if (
@@ -28,7 +29,7 @@ export function connect(url: string, authorization?: string): Store {
     !['https:', 'http:'].includes(base.protocol)
   )
     throw Error('Invalid service URL');
-  async function request(path: string, body?: object) {
+  async function fetchPath(path: string, body?: object) {
     const response = await fetch(url.replace(/\/$/, '') + path, {
       redirect: 'error',
       signal: AbortSignal.timeout(10000),
@@ -41,8 +42,14 @@ export function connect(url: string, authorization?: string): Store {
     });
     if (!body && response.status === 404) return undefined;
     if (!response.ok) throw Error('Chthonios ' + path + ' HTTP ' + response.status);
-    return new TextDecoder('utf8', { fatal: true, ignoreBOM: true }).decode(await response.arrayBuffer());
+    return new Uint8Array(await response.arrayBuffer());
   }
+  async function request(path: string, body?: object) {
+    const bytes = await fetchPath(path, body);
+    return bytes && new TextDecoder('utf8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  }
+  const at = (ns: string, kind: string, name?: string) =>
+    '/namespaces/' + [ns, kind, ...(name === undefined ? [] : [name])].map(encodeURIComponent).join('/');
   return {
     async get(ns, kind, name) {
       const api = kind === 'Event' ? core : kind === 'Statement' ? ctx : kit;
@@ -61,6 +68,26 @@ export function connect(url: string, authorization?: string): Store {
     },
     async create(body) {
       await request('/resources', body);
+    },
+    async read(apiVersion, ns, kind, name) {
+      const text = await request(at(ns, kind, name) + '?apiVersion=' + encodeURIComponent(apiVersion));
+      return text === undefined ? undefined : parseUnique(text);
+    },
+    // Follows the pages to the end.
+    async list(apiVersion, ns, kind) {
+      const items: unknown[] = [];
+      for (let offset = 0; ; offset += 100) {
+        const text = await request(
+          at(ns, kind) + '?apiVersion=' + encodeURIComponent(apiVersion) + '&offset=' + offset + '&limit=100'
+        );
+        if (text === undefined) return items;
+        const page = parseUnique(text) as { metadata?: { continue?: boolean }; spec?: { items?: unknown[] } };
+        items.push(...(page.spec?.items ?? []));
+        if (!page.metadata?.continue || !page.spec?.items?.length) return items;
+      }
+    },
+    async file(ns, name) {
+      return fetchPath('/documents/' + encodeURIComponent(ns) + '/' + name.split('/').map(encodeURIComponent).join('/'));
     },
   };
 }
