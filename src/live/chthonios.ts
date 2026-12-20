@@ -97,8 +97,12 @@ function material(
   };
 }
 
-// This demo accepts the kit's single-document format only. No scripts or dependencies.
+// Accepts the kit's single-document format only. No scripts.
 export async function loadItem(store: Store, kind: 'PersonaProfile' | 'Skill', name: string) {
+  return (await loadRelease(store, kind, name)).material;
+}
+
+async function loadRelease(store: Store, kind: 'PersonaProfile' | 'Skill', name: string) {
   const ns = 'context-kit';
   const main = kind === 'PersonaProfile' ? 'PERSONA.md' : 'SKILL.md';
   const link = (kind: string, name: z.ZodString | z.ZodLiteral<string>) =>
@@ -134,6 +138,7 @@ export async function loadItem(store: Store, kind: 'PersonaProfile' | 'Skill', n
             sequence: z.number().optional(),
             change: z.string().optional(),
             revises: z.unknown().optional(),
+            requires: z.unknown().optional(),
           })
           .strict(),
       }),
@@ -153,31 +158,52 @@ export async function loadItem(store: Store, kind: 'PersonaProfile' | 'Skill', n
       ]),
     })
     .parse(parseUnique(spec.kit.manifest));
+  const requires = [spec.kit.requires ?? []]
+    .flat()
+    .map((item) => {
+      const { kind, name } = z
+        .object({ apiVersion: z.literal(kit), namespace: z.literal(ns), kind: z.string(), name: identifier })
+        .parse(item);
+      return kind + '/' + name;
+    })
+    .sort();
   const hash = sha(
     JSON.stringify({
       description: spec.dcterms.description.value,
       files: [{ path: main, sha256: file.sha256 }],
       main,
+      ...(requires.length && { requires }),
     })
   );
   if (spec.kit.contentHash !== hash || version !== name + '-' + hash.slice(0, 12))
     throw Error('Kit version mismatch');
   const text = await store.document(document);
   if (sha(text) !== file.sha256) throw Error('Kit document mismatch');
-  return material(
-    kind === 'Skill' ? 'loadSkill' : 'persona',
-    { ...ref(ns, kit, kind, name), revision: version },
-    text
-  );
+  return {
+    requires,
+    material: material(
+      kind === 'Skill' ? 'loadSkill' : 'persona',
+      { ...ref(ns, kit, kind, name), revision: version },
+      text
+    ),
+  };
 }
 
-export async function readStatement(store: Store, ns: string, name: string, revision: string) {
+// A task is a released Skill named task-<name>. It requires the persona of the agent that enacts it.
+export async function loadTask(store: Store, task: string) {
+  const { requires, material: skill } = await loadRelease(store, 'Skill', 'task-' + task);
+  const [kind, agent, ...rest] = requires.join('/').split('/');
+  if (kind !== 'PersonaProfile' || !agent || rest.length) throw Error('A task requires exactly one persona');
+  return { skill, persona: await loadItem(store, 'PersonaProfile', agent) };
+}
+
+export async function readStatement(store: Store, ns: string, name: string, revision?: string) {
   const item = resource(ns, ctx, 'Statement', name)
     .extend({ spec: z.object({ object: z.unknown() }) })
     .parse(await store.get(ns, 'Statement', name));
   const annotations = item.metadata.annotations;
-  if (String(annotations?.['iac.chthonios.org/revision']) !== revision)
-    throw Error('Statement revision changed');
+  const current = String(annotations?.['iac.chthonios.org/revision']);
+  if (revision ? current !== revision : !/^[1-9][0-9]*$/.test(current)) throw Error('Statement revision changed');
   const evidence = z.string().min(1).parse(annotations?.['context.chthonios.org/evidence']);
-  return material('initial', { ...ref(ns, ctx, 'Statement', name), revision }, evidence);
+  return material('initial', { ...ref(ns, ctx, 'Statement', name), revision: current }, evidence);
 }

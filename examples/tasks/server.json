@@ -1,0 +1,10 @@
+{
+  "base": "http://127.0.0.1:8080/iac",
+  "requests": "context-requests",
+  "corpora": ["ledger-secretary-demo"],
+  "source": "urn:ledger-demo",
+  "profile": "routine",
+  "concurrent": 2,
+  "waiting": 32,
+  "daily": 50
+}

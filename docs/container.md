@@ -1,6 +1,6 @@
 # Run the agents server in a container
 
-The image `chthonios/context-agents-server` runs the [event listener](triggered-analyst.md). One container handles one configured assignment.
+The image `chthonios/context-agents-server` runs the [event listener](triggered-analyst.md). It enacts [named tasks](named-tasks.md), or one configured assignment.
 
 ## Configure
 
@@ -8,7 +8,7 @@ Mount a directory at `/config` with two files. The container runs as user 1000, 
 
 | File | Contents |
 | --- | --- |
-| `assignment.json` | The [assignment](triggered-analyst.md#repeat-the-demonstration). Set `base` to Chthonios as the container reaches it, such as `http://chthonios:8080/iac`. Keep `port` at its default of 19101, which the health check uses. |
+| `assignment.json` | The [task settings](named-tasks.md#configure), or one [assignment](triggered-analyst.md#repeat-the-demonstration). Set `base` to Chthonios as the container reaches it, such as `http://chthonios:8080/iac`. Keep `port` at its default of 19101, which the health check uses. |
 | `profiles.json` | The [model profiles](live-agents.md#configure-a-profile). Provider URLs need HTTPS. |
 
 Supply secrets as environment variables.
@@ -32,7 +32,7 @@ docker inspect -f '{{.State.Health.Status}}' agents
 docker logs agents
 ```
 
-Point the Chthonios event connection at `http://agents:19101/events`. The server loads its persona and skill at startup and exits if Chthonios is unavailable or a release is missing. Use a restart policy when starting both together.
+Point the Chthonios event connection at `http://agents:19101/events`. With task settings, the server loads each task when it is requested. With one assignment, it loads the persona and skill at startup and exits if Chthonios is unavailable or a release is missing, so use a restart policy.
 
 ## Network
 

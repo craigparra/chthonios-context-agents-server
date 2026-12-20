@@ -2,7 +2,7 @@
 
 **The secretary lives in your CLI session, not on this server.** A persona, a skill and a session hook from the Chthonios kit let your session's own model speak as the secretary. This server never talks to a client.
 
-> **Status** — An earlier version hosted the conversation here through `POST /secretary`. It was removed on 20 December 2026 because it broke the [event-only contract](architecture.md#the-contract). The kit version is the next piece of work, in `chthonios-context-agents`.
+> **Status** — The [skill, persona and MCP tools](../../chthonios-context-agents/docs/secretary.md) are in `chthonios-context-agents`, and this server enacts [named tasks](named-tasks.md). Both are tested offline. A live demonstration is next.
 
 ```text
 your CLI session                       Chthonios                 agents server
@@ -41,7 +41,7 @@ Sending `secretary` or `the secretary` on its own calls the secretary. With a pr
 
 ## Taking a request
 
-Act on a clear instruction. Ask one short question if the request is ambiguous. Questions about status, examples, hypotheticals and refusals start no work.
+Each request names a [task](named-tasks.md). Act on a clear instruction. Ask one short question if the request is ambiguous. Questions about status, examples, hypotheticals and refusals start no work.
 
 ## Open work
 

@@ -74,10 +74,10 @@ The [triggered analyst demonstration](triggered-analyst.md) ran twice on 18 Dece
 
 **Withdrawn.** On 18 and 19 December 2026, steps 3.3f.3 to 3.3f.5 ran a conversation, sign-in and commissioning inside this server through `POST /secretary`. That let clients connect directly to a server meant only for [events](architecture.md#the-contract), and it was removed on 20 December. Commit `900b5e6` has the last version.
 
-The replacement splits the work along the contract.
+The replacement splits the work along the contract. Both parts are built and tested offline with a stub model.
 
-1. **In `chthonios-context-agents`** — [the secretary](secretary.md) as a kit persona, skill and session hook, working through MCP.
-2. **In this server** — accept a request Event, validate it and start the work. Today the listener reacts only to one preconfigured ingest Event. Handling several requests at once belongs to the same step, 3.3f.6.
+1. **In `chthonios-context-agents`** — [the secretary](secretary.md) as a kit skill and persona, with an example session hook, working through MCP.
+2. **In this server** — [named tasks](named-tasks.md). A request Event names a released task, and several can run at once (3.3f.6).
 
 ## Container and network
 

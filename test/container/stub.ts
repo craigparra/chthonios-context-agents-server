@@ -1,10 +1,11 @@
 // Stands in for Chthonios and the model provider in smoke.sh. Serves the live fixture over HTTP.
 import { createServer } from 'node:http';
 import { text } from 'node:stream/consumers';
-import { fixture } from '../live-fixture.ts';
+import { add, fixture } from '../live-fixture.ts';
 import { submitted } from '../live-http.ts';
 
 const { store, records } = fixture();
+add(records, 'task-ledger-field', 'Skill', 'SKILL.md', 'PersonaProfile/analyst');
 createServer(async (req, res) => {
   const body = await text(req);
   const path = new URL(req.url!, 'http://stub').pathname;

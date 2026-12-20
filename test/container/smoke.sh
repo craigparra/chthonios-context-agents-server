@@ -24,8 +24,7 @@ wait_for() {
 }
 
 cat > "$work/assignment.json" <<'JSON'
-{ "base": "http://chthonios:8080/iac", "namespace": "ledger-demo", "event": "ingest-one",
-  "statement": "mapping", "revision": "7", "persona": "analyst", "skill": "research",
+{ "base": "http://chthonios:8080/iac", "requests": "context-requests", "corpora": ["ledger-demo"],
   "source": "urn:ledger-demo", "profile": "routine" }
 JSON
 cat > "$work/profiles.json" <<'JSON'
@@ -46,21 +45,25 @@ docker run -d --name "$id" --network "$id" -p 127.0.0.1::19101 --health-interval
 # The provider must be HTTPS or loopback, so the stub model runs beside the server.
 docker exec -d "$id" node test/container/stub.ts
 url=http://$(docker port "$id" 19101/tcp)
-wait_for '"waiting"' curl -fsS "$url/health"
+wait_for '"ready"' curl -fsS "$url/health"
 wait_for healthy docker inspect -f '{{.State.Health.Status}}' "$id"
 [ "$(docker exec "$id" id -u)" != 0 ]
 
+# Chthonios stores the request, then publishes it to the server.
+docker exec "$id-stub" node test/container/event.ts > "$work/request.json"
+docker exec -i "$id-stub" node -e "fetch('http://127.0.0.1:8080/iac/resources', { method: 'POST',
+  body: require('fs').readFileSync(0) }).then(r => process.exit(r.ok ? 0 : 1))" < "$work/request.json"
 post() {
-  docker exec "$id" node test/container/event.ts | curl -sS -o /dev/null -w '%{http_code}' "$url/events" \
+  curl -sS -o /dev/null -w '%{http_code}' "$url/events" \
     -H "authorization: Bearer $1" -H 'content-type: application/json' -H 'ce-specversion: 1.0' -H 'ce-id: one' \
-    -H 'ce-source: urn:ledger-demo' -H 'ce-type: org.chthonios.iac.v1.Event' -H 'ce-verb: create' --data-binary @-
+    -H 'ce-source: urn:ledger-demo' -H 'ce-type: org.chthonios.iac.v1.Event' -H 'ce-verb: create' \
+    --data-binary "@$work/request.json"
 }
 [ "$(post wrong)" = 401 ]
 [ "$(post smoke-sender)" = 202 ]
-wait_for AnalystCompleted curl -fsS "$url/health"
-docker exec "$id-stub" node -e \
-  "fetch('http://127.0.0.1:8080/iac/namespaces/ledger-demo/Event/result-ingest-one').then(r => r.text()).then(console.log)" |
-  grep -q '"answer":"orderNumber"'
+name=$(sed -n 's/.*"name":"\(request-[0-9a-f-]*\)".*/\1/p' "$work/request.json")
+wait_for '"answer":"orderNumber"' docker exec "$id-stub" node -e \
+  "fetch('http://127.0.0.1:8080/iac/namespaces/context-requests/Event/result-$name').then(r => r.text()).then(console.log)"
 docker stop -t 10 "$id" >/dev/null
 [ "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0 ]
 echo 'Container smoke test passed'

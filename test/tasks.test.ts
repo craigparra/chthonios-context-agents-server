@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { taskServer, taskSettings } from '../src/live/tasks.ts';
+import { resolveProfile } from '../src/live/provider.ts';
+import { add, fixture, headers, namespace, request, requests, token } from './live-fixture.ts';
+import { endpoint, submitted, type Call } from './live-http.ts';
+
+const config = taskSettings.parse({ requests, corpora: [namespace], source: 'urn:ledger-demo', profile: 'routine' });
+const answer = (call: Call) =>
+  JSON.stringify({ kind: 'answer', answer: 'orderNumber', evidence: [submitted(call).ref] });
+
+async function setup(t: TestContext, options: object = {}, respond: (call: Call) => string | undefined = answer) {
+  const f = fixture();
+  add(f.records, 'task-ledger-field', 'Skill', 'SKILL.md', 'PersonaProfile/analyst');
+  const { calls, routine } = await endpoint(t, respond);
+  const start = () => {
+    const server = taskServer({ ...config, ...options }, token, f.store, f.store, (id) =>
+      resolveProfile(routine, { ROUTINE_KEY: 'test' }, id)
+    );
+    t.after(() => server.app.close());
+    return server;
+  };
+  const server = start();
+  const post = (payload: object, to = server) =>
+    to.app.inject({ method: 'POST', url: '/events', headers, payload });
+  const send = async (body: ReturnType<typeof request>) => {
+    f.records.set(requests + '/Event/' + body.metadata.name, body);
+    assert.equal((await post(body)).statusCode, 202);
+  };
+  const result = (body: ReturnType<typeof request>) =>
+    f.records.get(requests + '/Event/result-' + body.metadata.name) as
+      | { metadata: { labels: object }; spec: { reason: string; context: Record<string, any> } }
+      | undefined;
+  return { ...f, calls, server, start, post, send, result };
+}
+
+test('a request names a released task, whose own agent works on the current Statement', async (t) => {
+  const { calls, server, send, result } = await setup(t);
+  const body = request();
+  await send(body);
+  await server.idle();
+  const { spec } = result(body)!;
+  assert.equal(spec.reason, 'TaskCompleted');
+  assert.equal(spec.context.answer, 'orderNumber');
+  assert.equal(spec.context.request, body.metadata.name);
+  assert.equal(spec.context.task, 'ledger-field');
+  assert.deepEqual([spec.context.evidence[0].name, spec.context.evidence[0].revision], ['mapping', '7']);
+  assert.match(spec.context.versions.persona, /^analyst-[a-f0-9]{12}$/);
+  assert.match(spec.context.versions.skill, /^task-ledger-field-[a-f0-9]{12}$/);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0]!.body, /Hosted task-ledger-field/);
+  assert.match(calls[0]!.body, /Hosted analyst/);
+  assert.doesNotMatch(calls[0]!.body, /SECRET WORDING/);
+});
+
+test('releasing another task makes it available without a restart', async (t) => {
+  const { records, server, send, result } = await setup(t);
+  const early = request('newcomer');
+  await send(early);
+  await server.idle();
+  assert.equal(result(early)!.spec.reason, 'TaskFailed');
+  assert.equal(result(early)!.spec.context.failure, 'task release');
+  add(records, 'reviewer', 'PersonaProfile', 'PERSONA.md');
+  add(records, 'task-newcomer', 'Skill', 'SKILL.md', 'PersonaProfile/reviewer');
+  const later = request('newcomer');
+  await send(later);
+  await server.idle();
+  assert.equal(result(later)!.spec.reason, 'TaskCompleted');
+  assert.match(result(later)!.spec.context.versions.persona, /^reviewer-/);
+});
+
+test('repeated delivery, before or after a restart, never pays twice', async (t) => {
+  const { calls, server, start, post, send } = await setup(t);
+  const body = request();
+  await send(body);
+  await post(body);
+  await server.idle();
+  await post(body);
+  await server.idle();
+  const next = start();
+  await post(body, next);
+  await next.idle();
+  assert.equal(calls.length, 1);
+});
+
+test('unrelated Events are ignored and unverified or unsuitable requests cost nothing', async (t) => {
+  const { calls, records, server, post, send, result } = await setup(t);
+  const started = request();
+  started.metadata.annotations['context.chthonios.org/transition'] = 'completed';
+  const elsewhere = request();
+  elsewhere.metadata.namespace = 'other';
+  for (const body of [started, elsewhere]) assert.equal((await post(body)).statusCode, 202);
+  await server.idle();
+  assert.equal((await server.app.inject({ url: '/health' })).json().counts.unmatched, 2);
+
+  const missing = request(); // never committed to Chthonios
+  await post(missing);
+  const altered = request();
+  records.set(requests + '/Event/' + altered.metadata.name, { ...altered, spec: { ...altered.spec, reason: 'Other' } });
+  await post(altered);
+  const outside = request('ledger-field', { namespace: 'private', name: 'mapping' });
+  await send(outside);
+  const absent = request('ledger-field', { namespace, name: 'absent' });
+  await send(absent);
+  const malformed = request('../escape');
+  await send(malformed);
+  await server.idle();
+  assert.equal(result(missing), undefined);
+  assert.equal(result(altered), undefined);
+  assert.equal(result(outside)!.spec.context.failure, 'statement namespace');
+  assert.equal(result(absent)!.spec.context.failure, 'statement evidence');
+  assert.equal(result(malformed)!.spec.context.failure, 'request format');
+  assert.equal(calls.length, 0);
+});
+
+test('several requests run side by side within the concurrency, waiting and daily limits', async (t) => {
+  const { calls, store, server, send, result } = await setup(t, { concurrent: 2, waiting: 1, daily: 2 });
+  const gate = Promise.withResolvers<void>();
+  const get = store.get;
+  let reading = 0;
+  store.get = async (ns, kind, name) => {
+    if (kind === 'Statement') {
+      reading++;
+      await gate.promise;
+    }
+    return get(ns, kind, name);
+  };
+  const health = async () => (await server.app.inject({ url: '/health' })).json();
+  const bodies = [request(), request(), request(), request()];
+  for (const body of bodies) await send(body);
+  while (reading < 2) await delay(5);
+  const busy = await health();
+  assert.deepEqual([reading, busy.running, busy.waiting, busy.counts.dropped], [2, 2, 1, 1]);
+  gate.resolve();
+  await server.idle();
+  const outcomes = bodies.map((b) => result(b)?.spec.context.failure ?? result(b)?.spec.reason);
+  assert.deepEqual(outcomes, ['TaskCompleted', 'TaskCompleted', 'daily limit', undefined]);
+  assert.equal(calls.length, 2);
+  assert.equal((await health()).counts.attempts, 2);
+});
+
+test('an unusable model answer is recorded as a failure, with no second attempt', async (t) => {
+  const { calls, server, send, result } = await setup(t, {}, () => 'nonsense');
+  const body = request();
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.context.failure, 'model or citation');
+  assert.equal(calls.length, 1);
+});
+
+test('closing stops work in progress and starts nothing new', async (t) => {
+  const { calls, server, send } = await setup(t, { concurrent: 1 }, () => undefined);
+  for (const body of [request(), request()]) await send(body);
+  while (!calls.length) await delay(5);
+  await server.app.close();
+  assert.equal(calls.length, 1);
+});
+
+test('the task server also offers clients no way in', async (t) => {
+  const { server } = await setup(t);
+  const routes = server.app.printRoutes({ commonPrefix: false }).match(/\/\S+ \(.*\)/g);
+  assert.deepEqual(routes?.sort(), ['/events (POST)', '/health (GET, HEAD)']);
+});

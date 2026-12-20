@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { settings } from '../src/live/triggered.ts';
 import type { Store } from '../src/live/chthonios.ts';
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -39,6 +39,56 @@ const payload = {
   spec: { reason: 'IngestCompleted', context: { statement: 'mapping', revision: '7' } },
 };
 
+const requests = 'context-requests';
+function request(task = 'ledger-field', statement: object = { namespace, name: 'mapping' }) {
+  return {
+    apiVersion,
+    kind: 'Event',
+    metadata: {
+      namespace: requests,
+      name: 'request-' + randomUUID(),
+      annotations: {
+        'context.chthonios.org/protocol': '1',
+        'context.chthonios.org/process': 'task',
+        'context.chthonios.org/transition': 'requested',
+        'iac.chthonios.org/revision': 1,
+      },
+    },
+    spec: { reason: 'TaskRequested', note: 'SECRET WORDING', context: { task, statement } },
+  };
+}
+
+// Releases one kit item. requires is one '<kind>/<name>', as the toolkit stores it.
+function add(records: Map<string, unknown>, item: string, kind: string, main: string, requires?: string) {
+  const text = 'Hosted ' + item;
+  const files = [{ path: main, sha256: sha(text) }];
+  const contentHash = sha(JSON.stringify({ description: item, files, main, ...(requires && { requires: [requires] }) }));
+  const version = item + '-' + contentHash.slice(0, 12);
+  const document = version + '--' + main;
+  const ref = (kind: string, name: string) => ({ apiVersion: kit, namespace: 'context-kit', kind, name });
+  const put = (kind: string, name: string, spec: object) =>
+    records.set('context-kit/' + kind + '/' + name, {
+      apiVersion: kit,
+      kind,
+      metadata: { name, namespace: 'context-kit' },
+      spec,
+    });
+  const [requiredKind, requiredName] = requires?.split('/') ?? [];
+  put(kind, item, {});
+  put('Release', item, { kit: { releases: ref('Version', version) } });
+  put('Version', version, {
+    dcterms: { description: { value: item }, isVersionOf: ref(kind, item) },
+    kit: {
+      main,
+      contentHash,
+      manifest: JSON.stringify({ files: [{ ...files[0], document }] }),
+      ...(requires && { requires: ref(requiredKind!, requiredName!) }),
+    },
+  });
+  records.set(document, text);
+  return document;
+}
+
 function fixture() {
   const records = new Map<string, unknown>();
   const saved: unknown[] = [];
@@ -55,31 +105,8 @@ function fixture() {
       records.set(metadata.namespace + '/Event/' + metadata.name, record);
     },
   };
-  function add(item: string, kind: string, main: string) {
-    const text = 'Hosted ' + item;
-    const files = [{ path: main, sha256: sha(text) }];
-    const contentHash = sha(JSON.stringify({ description: item, files, main }));
-    const version = item + '-' + contentHash.slice(0, 12);
-    const document = version + '--' + main;
-    const ref = (kind: string, name: string) => ({ apiVersion: kit, namespace: 'context-kit', kind, name });
-    const put = (kind: string, name: string, spec: object) =>
-      records.set('context-kit/' + kind + '/' + name, {
-        apiVersion: kit,
-        kind,
-        metadata: { name, namespace: 'context-kit' },
-        spec,
-      });
-    put(kind, item, {});
-    put('Release', item, { kit: { releases: ref('Version', version) } });
-    put('Version', version, {
-      dcterms: { description: { value: item }, isVersionOf: ref(kind, item) },
-      kit: { main, contentHash, manifest: JSON.stringify({ files: [{ ...files[0], document }] }) },
-    });
-    records.set(document, text);
-    return document;
-  }
-  const doc = add('analyst', 'PersonaProfile', 'PERSONA.md');
-  add('research', 'Skill', 'SKILL.md');
+  const doc = add(records, 'analyst', 'PersonaProfile', 'PERSONA.md');
+  add(records, 'research', 'Skill', 'SKILL.md');
   records.set(namespace + '/Event/' + name, payload);
   records.set(namespace + '/Statement/mapping', {
     apiVersion: 'context.chthonios.org/v1',
@@ -97,4 +124,4 @@ function fixture() {
   return { records, store, saved, doc };
 }
 
-export { config, token, headers, payload, fixture, namespace, name };
+export { add, request, requests, config, token, headers, payload, fixture, namespace, name };

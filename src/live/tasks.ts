@@ -1,0 +1,198 @@
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
+import { eventApp } from '../dispatch/http.ts';
+import { nativeType, type Publication, type Source } from '../dispatch/publication.ts';
+import { core, identifier, loadTask, readStatement, resource, type Store } from './chthonios.ts';
+import type { LanguageModelV4 } from './provider.ts';
+import { runOnce } from './run.ts';
+
+export const taskSettings = z.strictObject({
+  requests: identifier, // the namespace that holds requests and results
+  corpora: z.array(identifier).nonempty(), // the only namespaces whose Statements may reach the provider
+  source: z.string().min(1),
+  profile: identifier,
+  base: z.string().default('http://127.0.0.1:8080/iac'),
+  publisher: z.string().optional(),
+  port: z.int().min(1).max(65535).default(19101),
+  concurrent: z.int().min(1).max(16).default(2),
+  waiting: z.int().min(0).max(1000).default(32),
+  daily: z.int().min(1).max(10000).default(50),
+});
+const kind = 'Event';
+const ctx = 'context.chthonios.org/';
+const protocol = { [ctx + 'protocol']: '1', [ctx + 'process']: 'task', [ctx + 'transition']: 'requested' };
+const input = z.object({
+  task: identifier.max(55),
+  statement: z.object({ namespace: identifier, name: z.string().min(1).max(253) }),
+});
+
+class Failure extends Error {}
+async function stage<T>(name: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch {
+    throw new Failure(name);
+  }
+}
+
+// Enacts named tasks. Requests arrive as Events from Chthonios and results go back to it.
+export function taskServer(
+  c: z.infer<typeof taskSettings>,
+  token: string,
+  store: Store,
+  publisher: Store,
+  resolve: (id: string) => LanguageModelV4
+) {
+  if (!token.trim()) throw Error('Missing sender credential');
+  const auth = Buffer.from('Bearer ' + token);
+  const sender: Source = {
+    source: c.source,
+    context: 'tasks',
+    catalogue: [{ apiVersion: core, kind, namespaced: true }],
+    native: [nativeType(core, kind)],
+    workflows: {},
+  };
+  const counts = { invalid: 0, unmatched: 0, duplicates: 0, dropped: 0, attempts: 0, writeFailed: 0 };
+  const stop = new AbortController();
+  const held = new Set<string>();
+  const queue: Publication[] = [];
+  const running = new Set<Promise<void>>();
+  let recent: number[] = [];
+
+  function spend() {
+    const now = Date.now();
+    recent = recent.filter((time) => now - time < 86_400_000);
+    if (recent.length >= c.daily) throw new Failure('daily limit');
+    recent.push(now);
+    counts.attempts++;
+  }
+
+  // Trust only what Chthonios has stored. Anything else leaves no result.
+  async function committed(event: Publication) {
+    const { name } = event.resource.metadata;
+    const record = resource(c.requests, core, kind, name)
+      .extend({ spec: z.object({ reason: z.literal('TaskRequested'), context: z.unknown() }) })
+      .parse(await publisher.get(c.requests, kind, name));
+    const annotations = record.metadata.annotations;
+    const incoming = event.resource.metadata.annotations as Record<string, unknown> | undefined;
+    const revision = annotations?.['iac.chthonios.org/revision'];
+    if (
+      !revision ||
+      revision !== incoming?.['iac.chthonios.org/revision'] ||
+      !Object.entries(protocol).every(([key, value]) => annotations?.[key] === value)
+    )
+      throw Error('Unverified request');
+    return record.spec.context;
+  }
+
+  async function enact(event: Publication) {
+    const request = event.resource.metadata.name;
+    const result = 'result-' + request;
+    if ((await store.get(c.requests, kind, result)) !== undefined) {
+      counts.duplicates++;
+      return;
+    }
+    const context = await committed(event);
+    const attemptId = randomUUID();
+    let reason = 'TaskCompleted';
+    let outcome: object;
+    let task: string | undefined;
+    try {
+      const wanted = await stage('request format', async () => input.parse(context));
+      task = wanted.task;
+      const { namespace, name } = wanted.statement;
+      if (!c.corpora.includes(namespace)) throw new Failure('statement namespace');
+      const { persona, skill } = await stage('task release', () => loadTask(store, wanted.task));
+      const source = await stage('statement evidence', () => readStatement(store, namespace, name));
+      spend();
+      const finding = await stage('model or citation', () =>
+        runOnce(
+          resolve(attemptId),
+          { attemptId, persona, skill, source, question: 'Carry out the task in the supplied skill. Cite only the Statement.' },
+          stop.signal
+        )
+      );
+      outcome = { ...finding, versions: { persona: persona.ref.revision, skill: skill.ref.revision } };
+    } catch (error) {
+      if (stop.signal.aborted) return; // The request stays open.
+      if (!(error instanceof Failure)) throw error;
+      reason = 'TaskFailed';
+      outcome = { failure: error.message };
+    }
+    await store.create({
+      apiVersion: core,
+      kind,
+      metadata: { namespace: c.requests, name: result, labels: { attempt: attemptId, request } },
+      spec: {
+        type: reason === 'TaskCompleted' ? 'Normal' : 'Warning',
+        reason,
+        time: Date.now(),
+        note: 'Outcome of ' + (task ? 'task ' + task : 'a request'),
+        context: { request, task, attemptId, publication: event.id, ...outcome },
+      },
+    });
+    resource(c.requests, core, kind, result)
+      .extend({ spec: z.object({ reason: z.literal(reason), context: z.object({ attemptId: z.literal(attemptId) }) }) })
+      .parse(await store.get(c.requests, kind, result));
+  }
+
+  function next() {
+    while (!stop.signal.aborted && running.size < c.concurrent && queue.length) {
+      const event = queue.shift()!;
+      const work: Promise<void> = new Promise<void>((done) => setImmediate(done))
+        .then(() => enact(event))
+        .catch(() => {
+          counts.writeFailed++;
+        })
+        .finally(() => {
+          running.delete(work);
+          held.delete(event.resource.metadata.name);
+          next();
+        });
+      running.add(work);
+    }
+  }
+
+  const app = eventApp(
+    (credential) => {
+      const received = Buffer.from(credential);
+      return auth.length === received.length && timingSafeEqual(auth, received) ? [sender] : undefined;
+    },
+    {
+      invalid() {
+        counts.invalid++;
+      },
+      accept(event) {
+        const { metadata, spec } = event.resource as Publication['resource'] & { spec?: { reason?: unknown } };
+        const annotations = metadata.annotations as Record<string, unknown> | undefined;
+        if (
+          event.verb !== 'create' ||
+          metadata.namespace !== c.requests ||
+          !/^request-[0-9a-f-]{36}$/.test(metadata.name) ||
+          spec?.reason !== 'TaskRequested' ||
+          !Object.entries(protocol).every(([key, value]) => annotations?.[key] === value)
+        ) {
+          counts.unmatched++;
+        } else if (held.has(metadata.name)) {
+          counts.duplicates++;
+        } else if (held.size >= c.concurrent + c.waiting) {
+          counts.dropped++;
+        } else {
+          held.add(metadata.name);
+          queue.push(event);
+          next();
+        }
+      },
+    },
+    65536
+  );
+  app.get('/health', async () => ({ state: 'ready', running: running.size, waiting: queue.length, counts }));
+  app.addHook('onClose', async () => {
+    stop.abort();
+    await Promise.all(running);
+  });
+  async function idle() {
+    while (running.size) await Promise.all(running);
+  }
+  return { app, idle };
+}
