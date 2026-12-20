@@ -223,7 +223,10 @@ function judgement(text: string) {
   const verdicts = field('verdicts')?.split(/ *, */).map((v) => v.toLowerCase()) ?? [];
   const runs = z.coerce.number().int().min(1).max(5).parse(field('runs') ?? 1);
   if (runs > 1 && !verdicts.length) throw Error('Several runs need declared verdicts');
-  return { verdicts, runs };
+  // A judge may also report how to fix what it rejects: a corrected claim, or what a unit's claims leave out.
+  const reports = z.enum(['correction', 'omissions']).optional().parse(field('reports'));
+  if (reports && !verdicts.length) throw Error('Reports need declared verdicts');
+  return { verdicts, runs, reports };
 }
 
 // A task is a released Skill named task-<name>. It requires the persona of the agent that enacts it.

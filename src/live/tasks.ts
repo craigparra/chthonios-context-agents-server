@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { eventApp } from '../dispatch/http.ts';
 import { nativeType, type Publication, type Source } from '../dispatch/publication.ts';
 import { core, identifier, loadTask, readClaim, resource, type Store } from './chthonios.ts';
+import type { Material } from '../execution/context.ts';
 import type { LanguageModelV4 } from './provider.ts';
 import { AttemptError, runOnce, type Finding } from './run.ts';
 
@@ -62,6 +63,67 @@ function tally(findings: Judged[], verdicts: string[]) {
 }
 
 class Failure extends Error {}
+
+type Task = Awaited<ReturnType<typeof loadTask>>;
+type Budget = { affordable(runs: number): boolean; spend(runs: number): void };
+type Omission = { kind: string; words: string; add: string };
+type Run = { attemptId: string; verdict?: string; answer: string; retried?: string; usage?: Finding['usage'] };
+export type Outcome = Pick<Finding, 'provider' | 'model' | 'evidence' | 'answer'> & Partial<Finding> & {
+  verdict?: string; votes?: Record<string, number>; runs?: Run[]; correction?: string; omissions?: Omission[];
+};
+const KINDS = new Set(['fact', 'condition', 'exception', 'date', 'party', 'modality']);
+const squash = (text: string) => text.split(/\s+/).filter(Boolean).join(' ').toLowerCase();
+
+function correctionOf(answer: string) {
+  return /^[\s*]*correction[\s*]*:[\s*]*(.+?)\s*$/im.exec(answer)?.[1];
+}
+
+// An omission must quote words that are really in the unit or its context. Others are dropped.
+function omissionsOf(answer: string, context: string) {
+  const text = squash(context);
+  return [...answer.matchAll(/^\s*-\s*([a-z]+)\s*\|\s*"([^"]+)"\s*\|\s*(.+?)\s*$/gim)]
+    .map(([, kind, words, add]) => ({ kind: kind!.toLowerCase(), words: words!, add: add! }))
+    .filter((o) => KINDS.has(o.kind) && text.includes(squash(o.words)));
+}
+
+// Runs a judging task as often as it declares, tries an unusable reply once more, and tallies the verdicts. The task
+// server and the measurement script share it.
+export async function judge(
+  resolve: (id: string) => LanguageModelV4, task: Task, source: Material, context: string | undefined,
+  signal: AbortSignal, budget: Budget, attemptId: string = randomUUID()
+): Promise<Outcome> {
+  const { persona, skill, verdicts, runs, reports } = task;
+  budget.spend(runs);
+  const findings: (Judged & { omissions?: Omission[] })[] = await stage('model or citation', () =>
+    Promise.all(
+      Array.from({ length: runs }, async (_, i) => {
+        const attempt = async (id: string) => {
+          const finding = await runOnce(resolve(id), { attemptId: id, persona, skill, source, question }, signal);
+          const verdict = verdicts.length ? verdictOf(finding.answer, verdicts) : undefined;
+          if (reports !== 'omissions' || verdict === verdicts[0]) return { ...finding, verdict };
+          const omissions = omissionsOf(finding.answer, context ?? '');
+          if (!omissions.length) throw new AttemptError('No omission found in the unit');
+          return { ...finding, verdict, omissions };
+        };
+        try {
+          return await attempt(i ? randomUUID() : attemptId);
+        } catch (error) {
+          // An unusable reply says nothing about the claim, so ask once more.
+          if (!(error instanceof AttemptError) || signal.aborted || !budget.affordable(1)) throw error;
+          budget.spend(1);
+          return { ...(await attempt(randomUUID())), retried: error.message };
+        }
+      })
+    )
+  );
+  if (!verdicts.length) return findings[0]!;
+  const tallied = tally(findings, verdicts);
+  const rejected = tallied.verdict !== 'unsure' && tallied.verdict !== verdicts[0];
+  const first = findings.find((f) => f.verdict === tallied.verdict);
+  const correction = rejected && reports === 'correction' ? correctionOf(first!.answer) : undefined;
+  const omissions = rejected && reports === 'omissions' ? first!.omissions : undefined;
+  return { ...tallied, ...(correction && { correction }), ...(omissions && { omissions }) };
+}
 async function stage<T>(name: string, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
@@ -141,29 +203,12 @@ export function taskServer(
       task = wanted.task;
       const { namespace, name } = wanted.statement;
       if (!c.corpora.includes(namespace)) throw new Failure('statement namespace');
-      const { persona, skill, verdicts, runs } = await stage('task release', () => loadTask(store, wanted.task));
+      const loaded = await stage('task release', () => loadTask(store, wanted.task));
+      const { persona, skill } = loaded;
       const source = await stage('statement evidence', () => readClaim(store, namespace, name));
-      spend(runs);
-      const findings = await stage('model or citation', () =>
-        Promise.all(
-          Array.from({ length: runs }, async (_, i) => {
-            const attempt = async (id: string) => {
-              const finding = await runOnce(resolve(id), { attemptId: id, persona, skill, source, question }, stop.signal);
-              return { ...finding, verdict: verdicts.length ? verdictOf(finding.answer, verdicts) : undefined };
-            };
-            try {
-              return await attempt(i ? randomUUID() : attemptId);
-            } catch (error) {
-              // An unusable reply says nothing about the claim, so ask once more.
-              if (!(error instanceof AttemptError) || stop.signal.aborted || !affordable(1)) throw error;
-              spend(1);
-              return { ...(await attempt(randomUUID())), retried: error.message };
-            }
-          })
-        )
-      );
+      const judgement = await judge(resolve, loaded, source, undefined, stop.signal, { affordable, spend }, attemptId);
       outcome = {
-        ...(verdicts.length ? tally(findings, verdicts) : findings[0]),
+        ...judgement,
         versions: { persona: persona.ref.revision, skill: skill.ref.revision },
       };
     } catch (error) {
