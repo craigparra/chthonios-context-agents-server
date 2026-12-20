@@ -4,7 +4,7 @@ import { eventApp } from '../dispatch/http.ts';
 import { nativeType, type Publication, type Source } from '../dispatch/publication.ts';
 import { core, identifier, loadTask, readClaim, resource, type Store } from './chthonios.ts';
 import type { LanguageModelV4 } from './provider.ts';
-import { runOnce } from './run.ts';
+import { AttemptError, runOnce } from './run.ts';
 
 export const taskSettings = z.strictObject({
   requests: identifier, // the namespace that holds requests and results
@@ -30,8 +30,8 @@ class Failure extends Error {}
 async function stage<T>(name: string, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
-  } catch {
-    throw new Failure(name);
+  } catch (cause) {
+    throw new Failure(name, { cause });
   }
 }
 
@@ -117,7 +117,10 @@ export function taskServer(
       if (stop.signal.aborted) return; // The request stays open.
       if (!(error instanceof Failure)) throw error;
       reason = 'TaskFailed';
-      outcome = { failure: error.message };
+      outcome = {
+        failure: error.message,
+        ...(error.cause instanceof AttemptError && { detail: error.cause.message }),
+      };
     }
     await store.create({
       apiVersion: core,

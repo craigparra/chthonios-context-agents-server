@@ -56,7 +56,8 @@ export async function runOnce(model: LanguageModelV4, input: Input, signal: Abor
   const selection = selectModel(context.policy, context, 2, Date.now());
   if (selection.kind !== 'selected') throw new AttemptError('Model or input outside limits');
   const adapter = modelAdapter(() => model);
-  const turn = { context, selection, outputBytes: 1024 };
+  // Hidden reasoning counts towards this limit, so leave room for it.
+  const turn = { context, selection, outputBytes: 4096 };
   adapter.maximumCharge(turn);
 
   let failure = 'Worker failed';
@@ -69,7 +70,10 @@ export async function runOnce(model: LanguageModelV4, input: Input, signal: Abor
       failure = 'Provider request failed';
       const reply = await adapter.generate(turn, AbortSignal.any([stop, child]));
       failure = 'Invalid provider response';
-      if (reply.failure) return { kind: 'cancel' };
+      if (reply.failure) {
+        if (reply.usage.output === turn.outputBytes) failure = 'Reply reached the output limit';
+        return { kind: 'cancel' };
+      }
       failure = 'Expected a valid answer decision';
       const decision = parseDecision(reply.text);
       if (decision.kind !== 'answer') return { kind: 'cancel' };

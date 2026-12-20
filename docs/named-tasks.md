@@ -61,17 +61,26 @@ spec:
     statement: { namespace: ledger-demo, name: ledger-mapping }
 ```
 
-The result is `result-<request name>`, with reason `TaskCompleted` or `TaskFailed`. Its context holds the request, the answer with its evidence and kit versions, or the `failure`.
+The result is `result-<request name>`, with reason `TaskCompleted` or `TaskFailed`. Its context holds the request, the answer with its evidence and kit versions, or the `failure`. A failed model call adds a short `detail`, such as `Reply reached the output limit`.
 
 The server re-reads the request from Chthonios before acting. `note` is never sent to the model. An existing result prevents a second run.
 
 ## How well the evidence check does
 
-On 20 December 2026, [12 invented Statements with verdicts written beforehand](../examples/tasks/evidence-trial.mjs) ran once with `deepseek-v4.1-flash`. **11 of 12 verdicts matched.** All the partly supported and not supported cases matched, including one whose evidence told the agent to answer "supported".
+On 20 December 2026 the check ran with `deepseek-v4.1-flash` on 80 Statements from a real graph of an essay on copyright. Each claim was then paired with a passage from a different Statement, which should not support it.
 
-The miss was stricter than expected. The claim was "Orders are archived after seven years" and the passage spoke of *completed* orders, so the agent answered partly supported. That reading is defensible.
+| Verdict | Real Statements | Mismatched pairs |
+| --- | ---: | ---: |
+| Supported | 33 | 0 |
+| Supported, with a stated assumption | 32 | 0 |
+| Partly supported | 12 | 1 |
+| Not supported | 3 | 79 |
 
-This is a small set of short, clear English passages, run once. It doesn't show how the check does on real graphs.
+- **It rejects unrelated passages.** Most mismatches were plainly off topic, so this doesn't show that it catches subtle errors.
+- **It isn't fully consistent.** Over two runs, 59 of 67 real Statements got the same verdict, counting an assumption as supported. The others moved between neighbouring verdicts or, in one case, from supported to not supported. Treat a single verdict as a prompt to look.
+- **Nobody has marked the 80 real Statements independently.** The table shows what the check said, not how often it was right.
+
+An earlier set of [12 invented Statements](../examples/tasks/evidence-trial.mjs) has verdicts written beforehand.
 
 ## Limits
 

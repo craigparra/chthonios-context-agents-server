@@ -168,7 +168,9 @@ test('an unusable model answer is recorded as a failure, with no second attempt'
   await send(body);
   await server.idle();
   assert.equal(result(body)!.spec.context.failure, 'model or citation');
+  assert.equal(result(body)!.spec.context.detail, 'Expected a valid answer decision');
   assert.equal(calls.length, 1);
+  assert.equal(JSON.parse(calls[0]!.body).max_tokens, 4096); // leaves room for hidden reasoning
 });
 
 test('closing stops work in progress and starts nothing new', async (t) => {
