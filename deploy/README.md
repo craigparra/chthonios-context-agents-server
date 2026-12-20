@@ -8,7 +8,7 @@ your CLI session ──> Chthonios :18080 ──> agents
                      only this port is published, on 127.0.0.1
 ```
 
-> **Development only.** The `standalone` profile has public passwords and no roles. Data lasts until the containers are removed.
+> **Development only.** The `standalone` profile has public passwords and no roles. Data is kept in a Docker volume until you [remove it](#remove).
 
 You need Docker, Node.js 24, the [`chthonios-context-agents`](../../chthonios-context-agents/README.md) checkout beside this one, and an OpenCode key. Run these from the root of this repository.
 
