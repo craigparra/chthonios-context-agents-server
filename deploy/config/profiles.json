@@ -1,0 +1,9 @@
+{
+  "routine": {
+    "driver": "openai-compatible",
+    "baseURL": "https://opencode.ai/inference/go/openai/v1",
+    "model": "deepseek-v4.1-flash",
+    "apiKeyEnv": "OPENCODE_API_KEY",
+    "sessionHeader": "x-opencode-session"
+  }
+}

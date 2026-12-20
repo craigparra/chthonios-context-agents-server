@@ -1,0 +1,6 @@
+{
+  "profile": "stack",
+  "profiles": {
+    "stack": { "baseUrl": "http://localhost:18080/iac", "headers": {}, "kit": "full" }
+  }
+}

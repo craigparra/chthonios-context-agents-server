@@ -74,7 +74,7 @@ The [triggered analyst demonstration](triggered-analyst.md) ran twice on 18 Dece
 
 **Withdrawn.** On 18 and 19 December 2026, steps 3.3f.3 to 3.3f.5 ran a conversation, sign-in and commissioning inside this server through `POST /secretary`. That let clients connect directly to a server meant only for [events](architecture.md#the-contract), and it was removed on 20 December. Commit `900b5e6` has the last version.
 
-The replacement splits the work along the contract. Both parts are built and tested offline with a stub model.
+The replacement splits the work along the contract. Both parts [ran live](../deploy/README.md#live-result) on 20 December 2026.
 
 1. **In `chthonios-context-agents`** — [the secretary](secretary.md) as a kit skill and persona, with an example session hook, working through MCP.
 2. **In this server** — [named tasks](named-tasks.md). A request Event names a released task, and several can run at once (3.3f.6).

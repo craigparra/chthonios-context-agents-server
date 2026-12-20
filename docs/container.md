@@ -34,6 +34,8 @@ docker logs agents
 
 Point the Chthonios event connection at `http://agents:19101/events`. With task settings, the server loads each task when it is requested. With one assignment, it loads the persona and skill at startup and exits if Chthonios is unavailable or a release is missing, so use a restart policy.
 
+To run it with Chthonios and eval, use the [Compose stack](../deploy/README.md).
+
 ## Network
 
 **Do not publish a port.** Only Chthonios sends to this server, and [clients never connect to it](architecture.md#the-contract). Keep it and eval on a private network inside one host or Kubernetes namespace, with no ingress.

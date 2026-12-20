@@ -1,0 +1,41 @@
+# Chthonios, eval and the agents server on one private network, from published images.
+# Only Chthonios is published, and only on this machine. Clients never connect to the other two.
+# See deploy/README.md.
+name: chthonios-agents
+services:
+  chthonios:
+    image: chthonios/chthonios:${CHTHONIOS_TAG:-unstable}
+    environment:
+      SPRING_PROFILES_ACTIVE: standalone
+      JAVA_OPTS: -Xmx1g
+      CHTHONIOS_BASE_URL: http://localhost:${CHTHONIOS_PORT:-18080}
+      CHTHONIOS_SERVICE_IAC_DOCUMENT_STORES_DEFAULT_MAX_SIZE: "20000000"
+      AGENTS_AUTHORIZATION: Bearer ${AGENT_SENDER_TOKEN:?Set AGENT_SENDER_TOKEN to a long random value}
+    command:
+      - --chthonios.service.iac.knative.producer.source=urn:chthonios-agents
+      - --chthonios.service.iac.publication.mode=restricted
+      - --chthonios.service.knative.connections.agents.url=http://agents:19101/events
+      - --chthonios.service.knative.connections.agents.authorization=$${AGENTS_AUTHORIZATION}
+    ports: ["127.0.0.1:${CHTHONIOS_PORT:-18080}:8080"]
+    networks: [context]
+
+  eval:
+    image: chthonios/context-eval:${EVAL_TAG:-0.1.6}
+    environment:
+      CHTHONIOS_BASE: http://chthonios:8080/iac
+    depends_on: [chthonios]
+    networks: [context]
+    restart: unless-stopped
+
+  agents:
+    image: chthonios/context-agents-server:${AGENTS_TAG:-unstable}
+    environment:
+      AGENT_SENDER_TOKEN: ${AGENT_SENDER_TOKEN}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:?Export the key that deploy/config/profiles.json names}
+    volumes: ["./config:/config:ro"]
+    depends_on: [chthonios]
+    networks: [context]
+    restart: unless-stopped
+
+networks:
+  context: {}

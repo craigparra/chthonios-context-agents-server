@@ -2,7 +2,7 @@
 
 **The secretary lives in your CLI session, not on this server.** A persona, a skill and a session hook from the Chthonios kit let your session's own model speak as the secretary. This server never talks to a client.
 
-> **Status** — The [skill, persona and MCP tools](../../chthonios-context-agents/docs/secretary.md) are in `chthonios-context-agents`, and this server enacts [named tasks](named-tasks.md). Both are tested offline. A live demonstration is next.
+> **Status** — The [skill, persona and MCP tools](../../chthonios-context-agents/docs/secretary.md) are in `chthonios-context-agents`, and this server enacts [named tasks](named-tasks.md). Both [ran live](../deploy/README.md#live-result) on 20 December 2026.
 
 ```text
 your CLI session                       Chthonios                 agents server
