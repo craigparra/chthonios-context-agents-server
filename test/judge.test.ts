@@ -38,11 +38,14 @@ test('a faulty claim comes back with its correction', async (t) => {
 });
 
 test('an omission is kept only if its words are in the unit or its context', async (t) => {
+  const kept = await setup(t, complete, ['incomplete: x.\n- exception | "except  in EMERGENCIES" | add it', 'incomplete: x.\n- exception | "except  in EMERGENCIES" | add it', 'incomplete: x.\n- exception | "except  in EMERGENCIES" | add it']);
+  assert.equal((await kept.run(unit)).omissions?.[0]?.words, 'except  in EMERGENCIES', 'case and spacing are ignored');
   const { run } = await setup(t, complete, [
     'incomplete: misses the exception.\n- exception | "Except in emergencies" | add the exception\n- date | "within 9 weeks" | invented',
-    'incomplete: same.\n- exception | "except  in EMERGENCIES" | add it',
-    'incomplete: same.\n- exception | "Except in emergencies" | add it',
+    'incomplete: same.\n- exception | "Except in emergencies" | add the exception\n- date | "within 9 weeks" | invented',
+    'incomplete: same.\n- exception | "Except in emergencies" | add the exception',
   ]);
+  // The runs finish in any order, so every reply keeps the same omission.
   const out = await run(unit);
   assert.equal(out.verdict, 'incomplete');
   assert.deepEqual(out.omissions, [{ kind: 'exception', words: 'Except in emergencies', add: 'add the exception' }]);
