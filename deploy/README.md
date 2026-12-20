@@ -76,10 +76,10 @@ Each request makes one paid model call. [The secretary](../../chthonios-context-
 
 ## Remove
 
-This deletes the stack and its data.
+This deletes the stack and its data. Leave out `-v` to keep the data in its volume.
 
 ```sh
-docker compose -p chthonios-agents down
+docker compose -p chthonios-agents down -v
 ```
 
 ## Live result

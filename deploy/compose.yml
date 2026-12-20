@@ -17,6 +17,8 @@ services:
       - --chthonios.service.knative.connections.agents.url=http://agents:19101/events
       - --chthonios.service.knative.connections.agents.authorization=$${AGENTS_AUTHORIZATION}
     ports: ["127.0.0.1:${CHTHONIOS_PORT:-18080}:8080"]
+    # Keeps the data when the container is replaced, for example by a newer image.
+    volumes: ["data:/home/nonroot"]
     networks: [context]
 
   eval:
@@ -39,3 +41,6 @@ services:
 
 networks:
   context: {}
+
+volumes:
+  data: {}
