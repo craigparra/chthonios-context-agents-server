@@ -1,5 +1,7 @@
 # Natural commissioning implementation plan
 
+> **Withdrawn 20 December 2026.** This put the conversation inside the agents server. See [the secretary](../../secretary.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans or superpowers:subagent-driven-development to implement this plan task-by-task.
 
 **Goal** Let the speaker request one Ledger check conversationally and recover the resulting commitment after leaving the terminal.

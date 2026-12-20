@@ -1,6 +1,6 @@
 # Run the agents server in a container
 
-The image `chthonios/context-agents-server` runs the [event listener and the secretary](live-agents.md). One container handles one configured assignment.
+The image `chthonios/context-agents-server` runs the [event listener](triggered-analyst.md). One container handles one configured assignment.
 
 ## Configure
 
@@ -17,28 +17,30 @@ Supply secrets as environment variables.
 | --- | --- |
 | `AGENT_SENDER_TOKEN` | Always. Chthonios sends it with each Event. |
 | The profile's `apiKeyEnv`, such as `OPENCODE_API_KEY` | Always |
-| `SECRETARY_TOKEN` | For the secretary, unless the assignment sets `directory` |
-| `CHTHONIOS_AUTHORIZATION`, `CHTHONIOS_SPEAKER_AUTHORIZATION`, `CHTHONIOS_PUBLISHER_AUTHORIZATION` | When Chthonios requires them |
+| `CHTHONIOS_AUTHORIZATION`, `CHTHONIOS_PUBLISHER_AUTHORIZATION` | When Chthonios requires them |
 
 ## Run
 
 With Chthonios on the Docker network `context` and the variables exported, run
 
 ```sh
-docker run -d --name agents --network context -p 127.0.0.1:19101:19101 \
+docker run -d --name agents --network context \
   -v "$PWD/config:/config:ro" \
-  -e AGENT_SENDER_TOKEN -e SECRETARY_TOKEN -e OPENCODE_API_KEY \
+  -e AGENT_SENDER_TOKEN -e OPENCODE_API_KEY \
   chthonios/context-agents-server:unstable
-curl -fsS http://127.0.0.1:19101/health
+docker inspect -f '{{.State.Health.Status}}' agents
+docker logs agents
 ```
 
-Publish Events to `http://agents:19101/events`. From the host, the secretary CLI works unchanged against the published port. The server loads its persona and skill at startup and exits if Chthonios is unavailable or a release is missing. Use a restart policy when starting both together.
+Point the Chthonios event connection at `http://agents:19101/events`. The server loads its persona and skill at startup and exits if Chthonios is unavailable or a release is missing. Use a restart policy when starting both together.
 
 ## Network
 
-Keep this server and eval on a private network inside one host or Kubernetes namespace. The server accepts plain HTTP for the Chthonios, publisher and directory URLs you configure, so their credentials cross that network unencrypted. Use HTTPS if the traffic leaves it.
+**Do not publish a port.** Only Chthonios sends to this server, and [clients never connect to it](architecture.md#the-contract). Keep it and eval on a private network inside one host or Kubernetes namespace, with no ingress.
 
-`/events` and `/secretary` need their bearer tokens. `/health` is open. Outside the image the listener stays on `127.0.0.1` unless `AGENT_HOST` is set.
+The server accepts plain HTTP for the Chthonios and publisher URLs you configure, so their credentials cross that network unencrypted. Use HTTPS if the traffic leaves it.
+
+`/events` needs the sender token. `/health` is open and serves the container's own health check. Outside the image the listener stays on `127.0.0.1` unless `AGENT_HOST` is set.
 
 ## Image tags
 

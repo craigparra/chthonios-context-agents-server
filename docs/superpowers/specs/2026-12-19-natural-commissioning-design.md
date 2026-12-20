@@ -1,5 +1,7 @@
 # 3.3f.5 — Ask the secretary in ordinary language
 
+> **Withdrawn 20 December 2026.** This put the conversation inside the agents server. See [the secretary](../../secretary.md).
+
 A person can commission the configured Ledger check in the existing conversation. The secretary remains the only public voice.
 
 > **You** › After the next Orders ingest, check which field Ledger reads.

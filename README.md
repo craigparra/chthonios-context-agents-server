@@ -2,26 +2,9 @@
 
 Chthonios Context Agents Server runs agents on top of [Chthonios Context](https://github.com/craigparra/chthonios-context). Context defines the knowledge model. [Chthonios](https://github.com/craigparra/chthonios) stores the resources, enforces access and publishes changes.
 
-Your contact in the CLI is [the secretary](docs/secretary.md#voice-and-identity). Conversations and outstanding requests survive the terminal session. Ask for a check, leave and come back to the finding and its evidence.
+The server responds to events that Chthonios publishes and writes its results back to Chthonios. **Clients never connect to it.** You talk to [the secretary](docs/secretary.md) in your own CLI session.
 
 **Status** — [Development prototype](VERSION). Identity, supervised execution, memory formation, bounded retrieval, class memory, preservation and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests use an in-memory Chthonios service, synthetic principals and local provider fixtures. The [triggered analyst](docs/triggered-analyst.md) also runs against live Chthonios services. There is no published release.
-
-## Talk to the secretary
-
-In a Chthonios context project, type `secretary` or `the secretary` on its own in Codex, or choose `$chth-ctx-secretary`. The [local skill](docs/secretary.md#call-on-demand) checks for open work you participate in. [Directory sign-in and the live rehearsal](docs/secretary.md#directory-sign-in) show how to verify a person and follow a request through closure.
-
-*Prefer a greeting on arrival?* See the [optional trusted hook](docs/secretary.md#codex-session-start).
-
-With an agent server configured for the [conversation demo](docs/secretary.md) and your `SECRETARY_TOKEN` exported, run the following from this checkout.
-
-```sh
-npm run --silent secretary -- --hello
-npm run --silent secretary
-```
-
-The [greeting hook](docs/secretary.md#greeting-hook) remembers your last visit. Use `--hello --scope project` for a brief invitation on quiet project arrivals. Plain `--hello` stays quiet after the first visit until something changes.
-
-Try “After the next Orders ingest, check which field Ledger reads.” A clear instruction can schedule one paid check. For an ambiguous request the secretary asks one short question. Use `/status` to inspect the work and `/quit` to disconnect. Reopening the CLI restores the conversation. See the [live demonstration](docs/secretary.md#natural-commissioning).
 
 ## Ask an analyst about one input
 

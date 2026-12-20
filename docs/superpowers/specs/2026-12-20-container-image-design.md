@@ -8,9 +8,11 @@ Craig expects eval and the agents server to be protected endpoints inside one ho
 
 - The image runs the existing listener on Node 24 as a non-root user. Files are mounted at `/config` and secrets come from the environment.
 - `AGENT_HOST` sets the listening address. The default stays on loopback and the image uses `0.0.0.0`.
-- Configured Chthonios, publisher and directory URLs may use plain HTTP. Model providers still need HTTPS or loopback.
+- Configured Chthonios and publisher URLs may use plain HTTP. Model providers still need HTTPS or loopback.
 - The workflow follows eval. A push to `main` tests and publishes `unstable` and a commit tag. Version and `latest` tags need a manual release.
 - A smoke test runs one Event through the image to a stored result with a stub model.
+
+**Corrected the same day** — The first image also carried `POST /secretary`. It was removed to restore the [event-only contract](../../architecture.md#the-contract), so no port is published.
 
 ## Approaches set aside
 

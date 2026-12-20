@@ -1,6 +1,6 @@
-# Phase 3.3f — Run a live agent and talk to the secretary
+# Phase 3.3f — Run a live agent
 
-**18 December 2026.** The supervised analyst passed [both live Ledger checks](#live-results) through OpenCode Go. The triggered analyst has also run against live services. The [interactive CLI](secretary.md) has resumed a real conversation after a server restart.
+**18 December 2026.** The supervised analyst passed [both live Ledger checks](#live-results) through OpenCode Go. The triggered analyst has also run against live services.
 
 ## 1. Make the first live call
 
@@ -70,41 +70,14 @@ On 18 December 2026 the operator ran both commands above with `deepseek-v4.1-fla
 
 The [triggered analyst demonstration](triggered-analyst.md) ran twice on 18 December 2026. A native Chthonios Event reached the listener, a worker used the released analyst persona and research skill, and a separate process retrieved a finding for each Statement revision. The first answer was `orderNumber` and the second was `invoiceReference`. An unrelated Event made zero model calls.
 
-## 3. Talk to the secretary
+## 3. Bring in the secretary
 
-People address [the secretary](secretary.md#voice-and-identity) through the CLI. This is the only public identity. Behind it, the Secretariat coordinates work. Delegation and authorship remain in the service records.
+**Withdrawn.** On 18 and 19 December 2026, steps 3.3f.3 to 3.3f.5 ran a conversation, sign-in and commissioning inside this server through `POST /secretary`. That let clients connect directly to a server meant only for [events](architecture.md#the-contract), and it was removed on 20 December. Commit `900b5e6` has the last version.
 
-The [conversation runbook](secretary.md) covers the greeting hook, login, conversation recovery and live delegation. The operator can start a new conversation with the same appointment or continue by ID. A dedicated CLI token identifies the speaker. The Chthonios kit supplies the persona and briefing skill.
+The replacement splits the work along the contract.
 
-**Try this conversation** once the secretary is running. The replies illustrate the intended behaviour.
-
-> **You** — Tell me when the next Orders ingest finishes and check which field Ledger reads.
->
-> **the secretary** — I’ve arranged it. I’ll have the result here when you return.
-
-Close the CLI. Complete the ingest. Let the analyst run while the terminal is closed. Restart the agent server, reconnect and ask a follow-up.
-
-> **You** — What did we find, and who checked it?
->
-> **the secretary** — I arranged the check. Ledger reads `orderNumber`. See revision 1 of the mapping.
->
-> **You** — What’s still outstanding?
-
-On return, the secretary must recover the actual request, result and remaining work. If work is pending or failed, say so. The first delegation can use the same preconfigured analyst and assignment path as step 2. General commissioning can wait.
-
-## 4. Arrival and orientation
-
-**3.3f.4 passed on 19 December 2026.** In a Chthonios context project, ask for [the secretary](secretary.md#call-on-demand) when you want to check in. The skill is `$chth-ctx-secretary`. The [greeting hook](secretary.md#greeting-hook) is optional.
-
-Two fresh Codex sessions selected the skill implicitly. With no new work, `the secretary` returned “What would you like me to take care of?” With a shared context Event outstanding, `secretary` returned “Still open · Review the sample release notes”. The resumed conversation also showed the request on `/status`. After closure the project greeting returned and the global check stayed silent. The headless checks needed a temporary permission profile allowing loopback access and writes to the local greeting memory.
-
-The [directory rehearsal](secretary.md#directory-sign-in) separately verified a real Chthonios development login through `/user/me`. It surfaced a shared request, omitted another person's request and recognised closure. No agent model was invoked. Deployment still uses one authorised speaker per listener. Directory mode requires a current user-service access token.
-
-## 5. Commission a check in ordinary language
-
-**3.3f.5 passed on 19 December 2026.** The [live conversation](secretary.md#natural-commissioning) clarified an ambiguous request, respected a refusal and recorded a later direct instruction. One native ingest Event triggered one check with the terminal closed. The CLI recovered `invoiceReference` from revision 1.
-
-The listener supports one configured task. It checks the current wording alongside the model's decision before recording a duty. Each conversation turn can incur a model charge. The greeting and status commands remain free of model calls. Multiple concurrent assignments are the next step.
+1. **In `chthonios-context-agents`** — [the secretary](secretary.md) as a kit persona, skill and session hook, working through MCP.
+2. **In this server** — accept a request Event, validate it and start the work. Today the listener reacts only to one preconfigured ingest Event. Handling several requests at once belongs to the same step, 3.3f.6.
 
 ## Container and network
 
@@ -112,7 +85,7 @@ The listener also runs [as a container](container.md). It is meant for a protect
 
 ## Delivery order and cost
 
-Choose a low-cost profile for routine work. OpenCode Go and Claude are examples of separately configured options. Changing providers should require no changes to the worker, persona or skills. Keep the secretary’s identity and work across a model change. Record provider usage per attempt and keep the default test suite offline. Make paid runs deliberate and small.
+Choose a low-cost profile for routine work. OpenCode Go and Claude are examples of separately configured options. Changing providers should require no changes to the worker, persona or skills. Record provider usage per attempt and keep the default test suite offline. Make paid runs deliberate and small.
 
 Finish each step with a repeatable live demonstration and document the actual command, required configuration, observed result and limitations. Keep changes to the service, vocabulary and policy limited to concrete gaps that prevent the demonstration. Use the existing offline rehearsals to catch regressions.
 

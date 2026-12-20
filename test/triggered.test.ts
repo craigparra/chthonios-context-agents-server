@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { endpoint, submitted } from './live-http.ts';
-import { triggered } from '../src/live/triggered.ts';
-import { loadItem } from '../src/live/chthonios.ts';
+import { settings, triggered } from '../src/live/triggered.ts';
+import { connect, loadItem } from '../src/live/chthonios.ts';
 import { resolveProfile } from '../src/live/provider.ts';
 
 import { config, token, headers, payload, fixture, namespace, name } from './live-fixture.ts';
@@ -99,4 +99,20 @@ test('a missing write-back is visible in health', async (t) => {
   await server.app.inject({ method: 'POST', url: '/events', headers, payload });
   await server.idle();
   assert.equal((await server.app.inject({ method: 'GET', url: '/health' })).json().state, 'write-failed');
+});
+
+test('the server takes Events from Chthonios and offers clients no other way in', async (t) => {
+  const { store } = fixture();
+  const server = await triggered(config, token, store, store, () => assert.fail('model called'));
+  t.after(() => server.app.close());
+  const routes = server.app.printRoutes({ commonPrefix: false }).match(/\/\S+ \(.*\)/g);
+  assert.deepEqual(routes?.sort(), ['/events (POST)', '/health (GET, HEAD)']);
+  const secretary = { speaker: 'craig', persona: 'secretary', skill: 'briefing' };
+  assert.equal(settings.safeParse({ ...config, secretary }).success, false);
+});
+
+test('the service URL may use plain HTTP on a protected network', () => {
+  for (const url of ['http://chthonios:8080/iac', 'https://example.com/iac']) assert.doesNotThrow(() => connect(url));
+  for (const url of ['ftp://chthonios/iac', 'http://user@chthonios/iac', 'http://chthonios/iac?query'])
+    assert.throws(() => connect(url), /Invalid service URL/);
 });

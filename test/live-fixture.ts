@@ -94,8 +94,6 @@ function fixture() {
     },
     spec: { object: { value: 'mapping' } },
   });
-  add('secretary', 'PersonaProfile', 'PERSONA.md');
-  add('briefing', 'Skill', 'SKILL.md');
   return { records, store, saved, doc };
 }
 

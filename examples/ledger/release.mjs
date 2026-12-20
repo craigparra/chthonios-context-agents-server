@@ -11,7 +11,6 @@ const sources = [
   ['analyst', 'PersonaProfile'],
   ['research', 'Skill'],
 ];
-if (process.argv.includes('--secretary')) sources.push(['secretary', 'PersonaProfile'], ['briefing', 'Skill']);
 for (const [dir, kind] of sources) {
   const name = 'ledger-demo-' + dir;
   const options = {
