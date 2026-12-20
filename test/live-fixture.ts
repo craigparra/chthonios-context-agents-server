@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { settings } from '../src/live/triggered.ts';
 import type { Store } from '../src/live/chthonios.ts';
+import type { CorpusReader } from '../src/live/claims.ts';
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const kit = 'kit.chthonios.org/v1';
 const apiVersion = 'iac.chthonios.org/v1';
@@ -92,12 +93,21 @@ function add(records: Map<string, unknown>, item: string, kind: string, main: st
 function fixture() {
   const records = new Map<string, unknown>();
   const saved: unknown[] = [];
-  const store: Store = {
+  const store: Store & CorpusReader = {
     async get(ns, kind, key) {
       return records.get([ns, kind, key].join('/'));
     },
     async document(key) {
       return String(records.get(key));
+    },
+    async read(_api, ns, kind, key) {
+      return records.get([ns, kind, key].join('/'));
+    },
+    async list() {
+      return [];
+    },
+    async file() {
+      return undefined;
     },
     async create(record) {
       const { metadata } = record as { metadata: { namespace: string; name: string } };

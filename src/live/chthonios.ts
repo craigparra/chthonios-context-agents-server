@@ -226,7 +226,10 @@ function judgement(text: string) {
   // A judge may also report how to fix what it rejects: a corrected claim, or what a unit's claims leave out.
   const reports = z.enum(['correction', 'omissions']).optional().parse(field('reports'));
   if (reports && !verdicts.length) throw Error('Reports need declared verdicts');
-  return { verdicts, runs, reports };
+  // What a request may name for the task to work on. Without takes, one Statement.
+  const takes = z.array(z.enum(['statement', 'claim', 'unit'])).nonempty()
+    .parse(field('takes')?.split(/ *, */) ?? ['statement']);
+  return { verdicts, runs, reports, takes };
 }
 
 // A task is a released Skill named task-<name>. It requires the persona of the agent that enacts it.
@@ -246,6 +249,11 @@ async function statement(store: Store, ns: string, name: string, revision?: stri
   if (revision ? current !== revision : !/^[1-9][0-9]*$/.test(current)) throw Error('Statement revision changed');
   const evidence = z.string().min(1).parse(annotations?.['context.chthonios.org/evidence']);
   return { spec: item.spec, evidence, ref: { ...ref(ns, ctx, 'Statement', name), revision: current } };
+}
+
+// A claim or unit of a corpus, as code wrote it out. Its revision is the digest of the source it was cut from.
+export function writtenMaterial(ns: string, kind: 'Claim' | 'Unit', name: string, revision: string, text: string) {
+  return material('initial', { ...ref(ns, ctx, kind, name), revision }, text);
 }
 
 export async function readStatement(store: Store, ns: string, name: string, revision?: string) {

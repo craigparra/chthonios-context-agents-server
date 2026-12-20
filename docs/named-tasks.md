@@ -26,13 +26,25 @@ The first verdict accepts and the others reject. Each answer must begin with one
 - If all runs reject, it is the commonest reason.
 - If they split on accepting, it is `unsure`.
 
+A judge can also report how to fix what it rejects, with `reports: correction` or `reports: omissions`. See [Results](#request-and-result).
+
 An unusable reply, such as one that runs out of room, is tried once more within the daily limit. That run then carries `retried` with the reason. If the second reply is unusable too, the task fails. Tasks without verdicts get the same second try.
 
 Repeats show whether the model is steady. They aren't independent evidence, because one model can repeat the same mistake.
 
+### What a task takes
+
+A request names one Statement, one claim or one unit of a corpus. A task says which it takes, and refuses the others:
+
+```yaml
+takes: statement, claim
+```
+
+Without `takes`, a task takes one Statement.
+
 ### What the agent sees
 
-The agent receives the Statement's current claim and evidence as JSON.
+For one Statement, the agent receives its current claim and evidence as JSON.
 
 ```json
 {
@@ -43,6 +55,28 @@ The agent receives the Statement's current claim and evidence as JSON.
 
 References are shown as `<namespace>:<name>`. Labels aren't looked up, so a claim made of opaque names is hard to judge.
 
+For a claim or a unit, code writes it out from the corpus, its ledger and its Statements. No model writes any of it.
+
+```text
+Section: Duties
+Unit u6-de25, lines 7-7: notify the Trust within 2 days
+Context u5-fe1a, lines 7-7: Except in emergencies, suppliers must:
+Claim s02-c01:
+- Entity 1 | except when | emergency
+- Entity 1 | time limit | P2D
+Background, about objects of this claim:
+- Harbour Water Trust (also: the Trust) | type | Organization
+```
+
+- A claim is the Statements whose `context.chthonios.org/claim` annotation holds its ID, in one corpus member.
+- The unit's text and its context are cut from the source. Context is the unit's lead-in and the units that its claims cite.
+- A subject is shown by its label only if the label's words appear in order within one unit. Otherwise it is shown as its kind and a number, so a label that states a claim can't stand in for the Statements.
+- Objects are shown by their label, or their name if they have none.
+- Background is every Statement of another claim about an object of this claim, one step away.
+- A unit is written with every claim that the ledger links to it. A claim with no Statements shows `(no Statements)`.
+
+A claim with no Statements, or only `rdf:type` Statements, isn't judged. Neither is a text over 8 KB, which is never cut short. The request fails with the reason and costs nothing.
+
 ## Configure
 
 Start from [`examples/tasks/server.json`](../examples/tasks/server.json).
@@ -50,7 +84,7 @@ Start from [`examples/tasks/server.json`](../examples/tasks/server.json).
 | Setting | Means |
 | --- | --- |
 | `requests` | The namespace that holds requests and results |
-| `corpora` | The only namespaces whose Statements may be sent to the model provider |
+| `corpora` | If given, the only namespaces whose Statements may be sent to the model provider. Leave it out to allow any |
 | `source` | The `ce-source` that Chthonios sends |
 | `profile` | The [model profile](live-agents.md#configure-a-profile) |
 | `base`, `publisher`, `port` | As for the [triggered analyst](triggered-analyst.md) |
@@ -82,7 +116,23 @@ spec:
     statement: { namespace: ledger-demo, name: ledger-mapping }
 ```
 
+In place of `statement`, a request may name one claim or one unit of a corpus member, by its ID in the member's ledger:
+
+```yaml
+    claim: { namespace: context-bench-supplier-handbook-r4, member: supplier-handbook, id: s02-c01 }
+    unit: { namespace: context-bench-supplier-handbook-r4, member: supplier-handbook, id: u6-de25 }
+```
+
+A request names exactly one. Claim IDs are unique only within one ledger, so `member` is required.
+
 The result is `result-<request name>`, with reason `TaskCompleted` or `TaskFailed`. Its context holds the request, the answer with its evidence and kit versions, or the `failure`. A failed model call adds a short `detail`, such as `Reply reached the output limit`.
+
+A claim or unit result adds `judged`: the `member`, the `sourceDigest` of its source, each Statement's `name` and `revision`, and the `text` the agent saw. A rejection from a judge that reports one adds:
+
+- `correction`: the claim as it should read, from a line `Correction: …` in the answer.
+- `omissions`: what a unit's claims leave out, from lines `- <kind> | "<words>" | <what to add>`. The kind is `fact`, `condition`, `exception`, `date`, `party` or `modality`. An omission whose words aren't in the unit or its context is dropped. An `incomplete` answer with none left is unusable, and is tried once more.
+
+They come from the first run that gave the final verdict. An `unsure` result has neither.
 
 The server re-reads the request from Chthonios before acting. `note` is never sent to the model. An existing result prevents a second run.
 
@@ -130,4 +180,4 @@ Many of the unsure claims quote a passage too short to say who or what it is abo
 - Delivery is best effort. The server forgets waiting and running work when it stops, and the request stays open. The person can ask again.
 - A dropped request appears only in the `dropped` count on `/health`.
 - Run one instance. Two could both enact the same request.
-- A task takes one Statement. It makes one model call, or as many as it declares `runs`.
+- A task takes one Statement, claim or unit. It makes one model call, or as many as it declares `runs`.

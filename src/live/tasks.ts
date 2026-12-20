@@ -2,14 +2,15 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { eventApp } from '../dispatch/http.ts';
 import { nativeType, type Publication, type Source } from '../dispatch/publication.ts';
-import { core, identifier, loadTask, readClaim, resource, type Store } from './chthonios.ts';
+import { core, identifier, loadTask, readClaim, resource, writtenMaterial, type Store } from './chthonios.ts';
+import { readSnapshot, writeClaim, writeUnit, type CorpusReader } from './claims.ts';
 import type { Material } from '../execution/context.ts';
 import type { LanguageModelV4 } from './provider.ts';
 import { AttemptError, runOnce, type Finding } from './run.ts';
 
 export const taskSettings = z.strictObject({
   requests: identifier, // the namespace that holds requests and results
-  corpora: z.array(identifier).nonempty(), // the only namespaces whose Statements may reach the provider
+  corpora: z.array(identifier).nonempty().optional(), // if given, the only namespaces that may reach the provider
   source: z.string().min(1),
   profile: identifier,
   base: z.string().default('http://127.0.0.1:8080/iac'),
@@ -22,10 +23,16 @@ export const taskSettings = z.strictObject({
 const kind = 'Event';
 const ctx = 'context.chthonios.org/';
 const protocol = { [ctx + 'protocol']: '1', [ctx + 'process']: 'task', [ctx + 'transition']: 'requested' };
-const input = z.object({
-  task: identifier.max(55),
-  statement: z.object({ namespace: identifier, name: z.string().min(1).max(253) }),
-});
+// One claim or one unit of a corpus member, by its ID in the member's ledger.
+const part = z.object({ namespace: identifier, member: identifier, id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(60) });
+const input = z
+  .object({
+    task: identifier.max(55),
+    statement: z.object({ namespace: identifier, name: z.string().min(1).max(253) }).optional(),
+    claim: part.optional(),
+    unit: part.optional(),
+  })
+  .refine((v) => [v.statement, v.claim, v.unit].filter(Boolean).length === 1);
 
 const question = 'Carry out the task in the supplied skill. Cite only the Statement.';
 type Judged = Finding & { verdict?: string; retried?: string };
@@ -136,7 +143,7 @@ async function stage<T>(name: string, work: () => Promise<T>): Promise<T> {
 export function taskServer(
   c: z.infer<typeof taskSettings>,
   token: string,
-  store: Store,
+  store: Store & CorpusReader,
   publisher: Store,
   resolve: (id: string) => LanguageModelV4
 ) {
@@ -201,14 +208,33 @@ export function taskServer(
     try {
       const wanted = await stage('request format', async () => input.parse(context));
       task = wanted.task;
-      const { namespace, name } = wanted.statement;
-      if (!c.corpora.includes(namespace)) throw new Failure('statement namespace');
+      const target = wanted.statement ?? wanted.claim ?? wanted.unit!;
+      const { namespace } = target;
+      if (c.corpora && !c.corpora.includes(namespace)) throw new Failure('statement namespace');
       const loaded = await stage('task release', () => loadTask(store, wanted.task));
       const { persona, skill } = loaded;
-      const source = await stage('statement evidence', () => readClaim(store, namespace, name));
-      const judgement = await judge(resolve, loaded, source, undefined, stop.signal, { affordable, spend }, attemptId);
+      if (!loaded.takes.includes(wanted.statement ? 'statement' : wanted.claim ? 'claim' : 'unit'))
+        throw new Failure('task input');
+      let source;
+      let around: string | undefined; // the unit and its context, which omissions must quote
+      let judged: object | undefined;
+      if (wanted.statement) {
+        const { name } = wanted.statement;
+        source = await stage('statement evidence', () => readClaim(store, namespace, name));
+      } else {
+        const { member, id } = wanted.claim ?? wanted.unit!;
+        const snapshot = await stage('corpus', () => readSnapshot(store, namespace));
+        const written = wanted.claim ? writeClaim(snapshot, member, id) : writeUnit(snapshot, member, id);
+        if ('unchecked' in written) throw new Failure(written.unchecked);
+        const kind = wanted.claim ? 'Claim' : 'Unit';
+        source = writtenMaterial(namespace, kind, member + '/' + id, written.sourceDigest, written.text);
+        around = written.context;
+        judged = { member, sourceDigest: written.sourceDigest, statements: written.statements, text: written.text };
+      }
+      const judgement = await judge(resolve, loaded, source, around, stop.signal, { affordable, spend }, attemptId);
       outcome = {
         ...judgement,
+        ...(judged && { judged }),
         versions: { persona: persona.ref.revision, skill: skill.ref.revision },
       };
     } catch (error) {
