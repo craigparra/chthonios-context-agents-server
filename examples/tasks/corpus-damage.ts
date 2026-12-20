@@ -1,0 +1,200 @@
+// Measures the two corpus checks on a graph damaged in known ways, and on correct graphs modelled differently.
+// It reads the corpus from Chthonios once, damages copies in memory and judges them with the released task skills.
+// Nothing is written to Chthonios. Each judged claim or unit makes as many model calls as its task declares runs.
+//
+// node examples/tasks/corpus-damage.ts --live --profile NAME [--budget-usd N --price-in P --price-out Q]
+//   [--out results.json] CASES.json [base]
+//
+// CHTHONIOS_AGENT_PROFILES names the profiles file, and the selected profile's key must be in the environment.
+// --price-in and --price-out are US dollars per million tokens.
+import { readFile, writeFile } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
+import { connect, loadTask, writtenMaterial } from '../../src/live/chthonios.ts';
+import { readSnapshot, writeClaim, writeUnit, type Snapshot, type Stmt, type Written } from '../../src/live/claims.ts';
+import { resolveProfile, type Profile } from '../../src/live/provider.ts';
+import { judge } from '../../src/live/tasks.ts';
+
+export type Edit =
+  | { drop: string }
+  | { set: string; object: unknown }
+  | { add: Stmt }
+  | { dropClaim: string };
+export type Case = { kind: string; about: string; claim?: string; unit?: string; edits: Edit[] };
+export type PassMarks = { damageCaughtPerKind: number; correctRejectedAtMost: number };
+type Verdict = { verdict: string; cost: number; failure?: string };
+type Which = 'faithful' | 'complete';
+export type Result = Case & { unrun?: true; faithful?: Verdict | { unchecked: string }; complete?: Verdict | { unchecked: string } };
+type Deps = {
+  judge(which: Which, written: Extract<Written, { text: string }>, id: string): Promise<Verdict>;
+  worst(written: Extract<Written, { text: string }>): number;
+  budget: number;
+  parallel?: number;
+};
+
+const ACCEPT: Record<Which, string> = { faithful: 'entailed', complete: 'complete' };
+
+// A copy of the snapshot with the edits applied. A dropped claim also leaves the ledger, as if it had never been made.
+export function damage(s: Snapshot, edits: Edit[]): Snapshot {
+  const out: Snapshot = structuredClone(s);
+  for (const e of edits) {
+    if ('drop' in e) out.statements = out.statements.filter((x) => x.name !== e.drop);
+    else if ('set' in e) {
+      const x = out.statements.find((y) => y.name === e.set);
+      if (!x) throw Error('No Statement ' + e.set);
+      x.object = e.object as Stmt['object'];
+    } else if ('add' in e) out.statements.push(structuredClone(e.add));
+    else {
+      out.statements = out.statements.filter((x) => x.claim !== e.dropClaim);
+      for (const m of out.members)
+        for (const u of m.ledger.units) {
+          if (u.claims) u.claims = u.claims.filter((c) => c !== e.dropClaim);
+          if (u.citedBy) u.citedBy = u.citedBy.filter((c) => c !== e.dropClaim);
+        }
+    }
+  }
+  return out;
+}
+
+// A plain rejection. Unsure and failed are neither acceptance nor rejection.
+const rejects = (which: Which, v?: Result['faithful']) =>
+  !!v && 'verdict' in v && !['unsure', 'failed', ACCEPT[which]].includes(v.verdict);
+const doubtful = (v?: Result['faithful']) => !!v && 'verdict' in v && (v.verdict === 'unsure' || v.verdict === 'failed');
+
+// Judges each case, a few at a time, and never starts one whose worst cost could pass the budget.
+export async function measure(s: Snapshot, member: string, cases: Case[], deps: Deps): Promise<Result[]> {
+  const results: Result[] = cases.map((c) => ({ ...c }));
+  let spent = 0;
+  let reserved = 0;
+  let stopped = false;
+  const running = new Set<Promise<void>>();
+  for (const r of results) {
+    const damaged = damage(s, r.edits);
+    const work: [Which, Written][] = [];
+    if (r.claim) work.push(['faithful', writeClaim(damaged, member, r.claim)]);
+    if (r.unit) work.push(['complete', writeUnit(damaged, member, r.unit)]);
+    for (const [which, w] of work) if ('unchecked' in w) r[which] = { unchecked: w.unchecked };
+    const judged = work.filter((x): x is [Which, Extract<Written, { text: string }>] => 'text' in x[1]);
+    const worst = judged.reduce((sum, [, w]) => sum + deps.worst(w), 0);
+    while (!stopped && spent + reserved + worst > deps.budget) {
+      if (!running.size) stopped = true;
+      else await Promise.race(running);
+    }
+    if (stopped) {
+      r.unrun = true;
+      continue;
+    }
+    while (running.size >= (deps.parallel ?? 4)) await Promise.race(running);
+    reserved += worst;
+    const task: Promise<void> = Promise.all(
+      judged.map(async ([which, w]) => {
+        const v = await deps.judge(which, w, (which === 'faithful' ? r.claim : r.unit)!).catch((e: Error) => ({ verdict: 'failed', cost: 0, failure: e.message }));
+        spent += v.cost;
+        r[which] = v;
+      })
+    ).then(() => {
+      reserved -= worst;
+      running.delete(task);
+    });
+    running.add(task);
+  }
+  await Promise.all(running);
+  return results;
+}
+
+// A damaged case is caught when either judge rejects it. A correct one is rejected the same way. Unsure and failed runs
+// count against the check both ways.
+export function score(results: Result[], marks: PassMarks) {
+  const rows: Record<string, { cases: number; caught: number; faithful: number; complete: number; unsure: number; failed: number; pass: boolean }> = {};
+  for (const r of results.filter((x) => !x.unrun)) {
+    const row = (rows[r.kind] ??= { cases: 0, caught: 0, faithful: 0, complete: 0, unsure: 0, failed: 0, pass: false });
+    row.cases++;
+    const f = rejects('faithful', r.faithful);
+    const c = rejects('complete', r.complete);
+    if (f) row.faithful++;
+    if (c) row.complete++;
+    // Damage is caught only by a plain rejection. A correct graph is rejected by anything but acceptance.
+    if (r.kind === 'correct' ? f || c || doubtful(r.faithful) || doubtful(r.complete) : f || c) row.caught++;
+    for (const v of [r.faithful, r.complete]) {
+      if (v && 'verdict' in v && v.verdict === 'unsure') row.unsure++;
+      if (v && 'verdict' in v && v.verdict === 'failed') row.failed++;
+    }
+  }
+  for (const [kind, row] of Object.entries(rows))
+    row.pass = kind === 'correct'
+      ? row.caught / row.cases <= marks.correctRejectedAtMost
+      : row.caught / row.cases >= marks.damageCaughtPerKind;
+  return rows;
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      live: { type: 'boolean' }, profile: { type: 'string' }, out: { type: 'string' },
+      'budget-usd': { type: 'string' }, 'price-in': { type: 'string' }, 'price-out': { type: 'string' },
+    },
+  });
+  const [file, base = 'http://127.0.0.1:18080/iac'] = positionals;
+  if (!values.live || !values.profile || !file) throw Error('Pass --live, --profile NAME and a cases file to make model calls');
+  const budget = values['budget-usd'] === undefined ? Infinity : Number(values['budget-usd']);
+  const priceIn = Number(values['price-in'] ?? 0) / 1e6;
+  const priceOut = Number(values['price-out'] ?? 0) / 1e6;
+  if (budget !== Infinity && !(priceIn > 0 && priceOut > 0)) throw Error('A budget needs --price-in and --price-out');
+  const profiles = JSON.parse(await readFile(process.env.CHTHONIOS_AGENT_PROFILES ?? '', 'utf8')) as Record<string, Profile>;
+  const profile = profiles[values.profile];
+  if (!profile) throw Error('No profile ' + values.profile);
+  const model = (id: string) => resolveProfile(profile, process.env, id);
+  model('preflight');
+
+  const set = JSON.parse(await readFile(file, 'utf8')) as { namespace: string; member: string; passMarks: PassMarks; cases: Case[] };
+  const store = connect(base);
+  const snapshot = await readSnapshot(store, set.namespace);
+  const tasks = { faithful: await loadTask(store, 'evidence-check'), complete: await loadTask(store, 'completeness-check') };
+  const fixed = (t: typeof tasks.faithful) => Buffer.byteLength(t.skill.text + t.persona.text) + 4096;
+  const outputTokens = 4096;
+  const runs = (which: Which) => tasks[which].runs + 1; // one retry may follow
+  let tokensIn = 0;
+  let tokensOut = 0;
+  let calls = 0;
+
+  const results = await measure(snapshot, set.member, set.cases, {
+    budget,
+    // Input tokens can't exceed the prompt's bytes, and output is capped at the turn's limit.
+    worst: (w) =>
+      Math.max(...(['faithful', 'complete'] as Which[]).map((k) =>
+        runs(k) * ((fixed(tasks[k]) + Buffer.byteLength(w.text)) * priceIn + outputTokens * priceOut))),
+    async judge(which, w, id) {
+      const name = set.member + '/' + id;
+      const source = writtenMaterial(set.namespace, which === 'faithful' ? 'Claim' : 'Unit', name, w.sourceDigest, w.text);
+      let cost = 0;
+      const out = await judge(model, tasks[which], source, w.context, AbortSignal.timeout(180_000), {
+        affordable: () => true, spend: () => {},
+      });
+      for (const run of out.runs ?? []) {
+        calls++;
+        const input = typeof run.usage?.input === 'number' ? run.usage.input : fixed(tasks[which]) + Buffer.byteLength(w.text);
+        const output = typeof run.usage?.output === 'number' ? run.usage.output : outputTokens;
+        tokensIn += input;
+        tokensOut += output;
+        cost += input * priceIn + output * priceOut;
+      }
+      return { verdict: out.verdict ?? 'failed', cost };
+    },
+  });
+
+  const rows = score(results, set.passMarks);
+  console.table(rows);
+  for (const [kind, row] of Object.entries(rows)) console.log((row.pass ? 'PASS ' : 'BELOW ') + kind);
+  const flagged = (x: Result) =>
+    rejects('faithful', x.faithful) || rejects('complete', x.complete) ||
+    (x.kind === 'correct' && (doubtful(x.faithful) || doubtful(x.complete)));
+  for (const r of results.filter((x) => !x.unrun && flagged(x) === (x.kind === 'correct')))
+    console.log('MISS ' + r.kind + ' | ' + r.about + ' | faithful ' + JSON.stringify(r.faithful) + ' | complete ' + JSON.stringify(r.complete));
+  const unrun = results.filter((r) => r.unrun);
+  if (unrun.length) console.log('UNRUN ' + unrun.length + ' cases, over the budget: ' + unrun.map((r) => r.about).join('; '));
+  const cost = tokensIn * priceIn + tokensOut * priceOut;
+  console.log(`USAGE ${calls} calls, ${tokensIn} input and ${tokensOut} output tokens` + (priceIn ? `, US$${cost.toFixed(2)}` : ''));
+  if (values.out) await writeFile(values.out, JSON.stringify({ profile: values.profile, model: profile.model, rows, results, calls, tokensIn, tokensOut, cost }, null, 1));
+}
+
+if (import.meta.main) await main();

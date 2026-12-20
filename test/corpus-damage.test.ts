@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { damage, measure, score, type Case } from '../examples/tasks/corpus-damage.ts';
+import { readSnapshot, writeClaim, writeUnit } from '../src/live/claims.ts';
+import { handbookReader, member, ns } from './handbook-fixture.ts';
+
+const snapshot = () => readSnapshot(handbookReader(), ns);
+const text = (w: ReturnType<typeof writeClaim>) => ('text' in w ? w.text : JSON.stringify(w));
+
+test('a set edit changes what the judge reads, and leaves the snapshot it came from alone', async () => {
+  const s = await snapshot();
+  const name = s.statements.find((x) => x.claim === 's02-c01' && x.predicate.name === 'timeLimit')!.name;
+  const changed = damage(s, [{ set: name, object: { value: 'P5D' } }]);
+  assert.match(text(writeClaim(changed, member, 's02-c01')), /\| time limit \| P5D$/m);
+  assert.match(text(writeClaim(s, member, 's02-c01')), /\| time limit \| P2D$/m);
+});
+
+test('a dropped claim leaves no trace in the unit the judge reads', async () => {
+  const s = await snapshot();
+  const out = text(writeUnit(damage(s, [{ dropClaim: 's01-c01' }]), member, 'u2-cfa2'));
+  assert.doesNotMatch(out, /Claim s01-c01:/);
+  assert.match(out, /^Claim s01-c02:\n- \(no Statements\)$/m, 'the handbook\'s own merged claim stays');
+  assert.match(out, /^Claim s01-c03:$/m);
+});
+
+test('a drop edit removes one Statement, and an add edit adds one to a claim', async () => {
+  const s = await snapshot();
+  const name = s.statements.find((x) => x.claim === 's02-c01' && x.predicate.name === 'exceptWhen')!.name;
+  assert.doesNotMatch(text(writeClaim(damage(s, [{ drop: name }]), member, 's02-c01')), /except when/);
+  const added = damage(s, [{ add: { ...s.statements.find((x) => x.name === name)!, name: 'extra', object: { value: 'subcontractors too' } } }]);
+  assert.match(text(writeClaim(added, member, 's02-c01')), /\| except when \| subcontractors too$/m);
+});
+
+const cases: Case[] = [
+  { kind: 'exception', about: 'a', claim: 's02-c01', unit: 'u6-de25', edits: [] },
+  { kind: 'exception', about: 'b', claim: 's02-c01', unit: 'u6-de25', edits: [] },
+  { kind: 'correct', about: 'c', claim: 's02-c01', unit: 'u6-de25', edits: [] },
+];
+
+test('a case is caught when either judge rejects it, and each judge is also counted alone', async () => {
+  const verdicts: Record<string, string[]> = { faithful: ['overstated', 'entailed', 'entailed'], complete: ['complete', 'incomplete', 'complete'] };
+  const results = await measure(await snapshot(), member, cases, {
+    judge: async (which) => ({ verdict: verdicts[which]!.shift()!, cost: 0 }),
+    worst: () => 0, budget: Infinity,
+  });
+  const rows = score(results, { damageCaughtPerKind: 0.9, correctRejectedAtMost: 0.1 });
+  assert.deepEqual(rows.exception, { cases: 2, caught: 2, faithful: 1, complete: 1, unsure: 0, failed: 0, pass: true });
+  assert.deepEqual(rows.correct, { cases: 1, caught: 0, faithful: 0, complete: 0, unsure: 0, failed: 0, pass: true });
+});
+
+test('unsure counts as missed damage and as a rejected correct graph', async () => {
+  const results = await measure(await snapshot(), member, cases, {
+    judge: async () => ({ verdict: 'unsure', cost: 0 }), worst: () => 0, budget: Infinity,
+  });
+  const rows = score(results, { damageCaughtPerKind: 0.9, correctRejectedAtMost: 0.1 });
+  assert.equal(rows.exception!.caught, 0);
+  assert.equal(rows.exception!.pass, false);
+  assert.equal(rows.correct!.caught, 1);
+  assert.equal(rows.correct!.pass, false);
+});
+
+test('a budget that covers two cases runs two, and says the third was left unrun', async () => {
+  let calls = 0;
+  const results = await measure(await snapshot(), member, cases, {
+    judge: async () => (calls++, { verdict: 'entailed', cost: 1 }), worst: () => 2, budget: 7,
+  });
+  assert.equal(results.filter((r) => r.unrun).length, 1);
+  assert.equal(results[2]!.unrun, true);
+  assert.equal(calls, 4);
+});
