@@ -173,6 +173,64 @@ test('an unusable model answer is recorded as a failure, with no second attempt'
   assert.equal(JSON.parse(calls[0]!.body).max_tokens, 4096); // leaves room for hidden reasoning
 });
 
+const judged = '---\nname: task-judge\nverdicts: entailed, overstated, unsupported\nruns: 3\n---\n';
+
+test('a task with verdicts runs three times and is unsure only when the runs split on accepting', async (t) => {
+  const replies: string[] = [];
+  const { calls, records, server, send, result } = await setup(t, { daily: 13 }, (call) =>
+    JSON.stringify({ kind: 'answer', answer: replies.shift(), evidence: [submitted(call).ref] })
+  );
+  add(records, 'task-judge', 'Skill', 'SKILL.md', 'PersonaProfile/analyst', judged);
+  const ask = async (...answers: string[]) => {
+    replies.splice(0, Infinity, ...answers);
+    const body = request('judge');
+    await send(body);
+    await server.idle();
+    return result(body)!.spec;
+  };
+  const agreed = await ask('Entailed: a', '**entailed**, assuming "it" is x: b', 'entailed: c');
+  assert.equal(agreed.reason, 'TaskCompleted');
+  assert.equal(agreed.context.verdict, 'entailed');
+  assert.deepEqual(agreed.context.votes, { entailed: 3 });
+  assert.match(agreed.context.answer, /entailed/i);
+  assert.equal(agreed.context.runs.length, 3);
+  assert.equal(new Set(agreed.context.runs.map((r: { attemptId: string }) => r.attemptId)).size, 3);
+
+  const split = await ask('entailed: a', 'overstated: b', 'entailed: c');
+  assert.equal(split.context.verdict, 'unsure');
+  assert.deepEqual(split.context.votes, { entailed: 2, overstated: 1 });
+  assert.match(split.context.answer, /^unsure: 2 of 3 runs said entailed, 1 said overstated\. .*overstated: b/s);
+  assert.equal(calls.length, 6);
+
+  // Every run rejects the claim, so the verdict is a rejection, with the commonest reason first.
+  const rejected = await ask('overstated: a', 'unsupported: b', 'unsupported: c');
+  assert.equal(rejected.context.verdict, 'unsupported');
+  assert.match(rejected.context.answer, /^unsupported: [bc]$/); // the runs finish in any order
+  assert.deepEqual(rejected.context.votes, { unsupported: 2, overstated: 1 });
+  // A tie goes to the verdict declared first.
+  assert.equal((await ask('unsupported: a', 'overstated: b', 'overstated: c')).context.verdict, 'overstated');
+  assert.equal(calls.length, 12);
+
+  // One call is left of thirteen, so a task that needs three starts none.
+  assert.equal((await ask('entailed: a')).context.failure, 'daily limit');
+  assert.equal(calls.length, 12);
+});
+
+test('an answer outside the declared verdicts is a failure', async (t) => {
+  const { records, server, send, result } = await setup(t, {}, (call) =>
+    JSON.stringify({ kind: 'answer', answer: 'entailedish: yes', evidence: [submitted(call).ref] })
+  );
+  add(records, 'task-judge', 'Skill', 'SKILL.md', 'PersonaProfile/analyst', judged);
+  add(records, 'task-vague', 'Skill', 'SKILL.md', 'PersonaProfile/analyst', '---\nruns: 3\n---\n');
+  const body = request('judge');
+  const vague = request('vague');
+  await send(body);
+  await send(vague);
+  await server.idle();
+  assert.deepEqual([result(body)!.spec.context.failure, result(body)!.spec.context.detail], ['model or citation', 'Expected one of the declared verdicts']);
+  assert.equal(result(vague)!.spec.context.failure, 'task release');
+});
+
 test('closing stops work in progress and starts nothing new', async (t) => {
   const { calls, server, send } = await setup(t, { concurrent: 1 }, () => undefined);
   for (const body of [request(), request()]) await send(body);

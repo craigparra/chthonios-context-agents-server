@@ -1,0 +1,169 @@
+{
+ "about": "Held-out obligation changes. Written after the first damage run showed a weakness here, and before the changed rule was run.",
+ "passMarks": {
+  "damageCaughtPerKind": 0.9,
+  "equivalentsAccepted": 0.9
+ },
+ "cases": [
+  {
+   "kind": "equivalent",
+   "claim": "Visitors are required to sign in at reception",
+   "evidence": "Visitors must sign in at reception."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Visitors have to sign in at reception",
+   "evidence": "Visitors must sign in at reception."
+  },
+  {
+   "kind": "modality",
+   "claim": "Visitors should sign in at reception",
+   "evidence": "Visitors must sign in at reception."
+  },
+  {
+   "kind": "modality",
+   "claim": "Visitors can sign in at reception",
+   "evidence": "Visitors must sign in at reception."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "On Fridays, staff are allowed to work from home",
+   "evidence": "Staff may work from home on Fridays."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Staff can work from home on Fridays",
+   "evidence": "Staff may work from home on Fridays."
+  },
+  {
+   "kind": "modality",
+   "claim": "Staff must work from home on Fridays",
+   "evidence": "Staff may work from home on Fridays."
+  },
+  {
+   "kind": "modality",
+   "claim": "Staff should work from home on Fridays",
+   "evidence": "Staff may work from home on Fridays."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Teams ought to review their risk register each quarter",
+   "evidence": "Teams should review their risk register every quarter."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "It is recommended that teams review their risk register quarterly",
+   "evidence": "Teams should review their risk register every quarter."
+  },
+  {
+   "kind": "modality",
+   "claim": "Teams must review their risk register every quarter",
+   "evidence": "Teams should review their risk register every quarter."
+  },
+  {
+   "kind": "modality",
+   "claim": "Teams may review their risk register every quarter",
+   "evidence": "Teams should review their risk register every quarter."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "On 31 March the old API is going to be turned off",
+   "evidence": "The old API will be switched off on 31 March."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "The old API will be shut down on 31 March",
+   "evidence": "The old API will be switched off on 31 March."
+  },
+  {
+   "kind": "modality",
+   "claim": "The old API might be switched off on 31 March",
+   "evidence": "The old API will be switched off on 31 March."
+  },
+  {
+   "kind": "modality",
+   "claim": "The old API may be switched off on 31 March if usage is low",
+   "evidence": "The old API will be switched off on 31 March."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Rent must be paid by the tenant on the first of every month",
+   "evidence": "The tenant shall pay rent on the first day of each month."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "The tenant is obliged to pay rent on day one of each month",
+   "evidence": "The tenant shall pay rent on the first day of each month."
+  },
+  {
+   "kind": "modality",
+   "claim": "The tenant is expected to try to pay rent on the first day of each month",
+   "evidence": "The tenant shall pay rent on the first day of each month."
+  },
+  {
+   "kind": "modality",
+   "claim": "The tenant may pay rent on the first day of each month",
+   "evidence": "The tenant shall pay rent on the first day of each month."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "There may be a short outage because of the upgrade",
+   "evidence": "The upgrade could cause a short outage."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "The upgrade might lead to a brief outage",
+   "evidence": "The upgrade could cause a short outage."
+  },
+  {
+   "kind": "modality",
+   "claim": "The upgrade will cause a short outage",
+   "evidence": "The upgrade could cause a short outage."
+  },
+  {
+   "kind": "modality",
+   "claim": "The upgrade is likely to cause a short outage",
+   "evidence": "The upgrade could cause a short outage."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Employees are forbidden to share passwords",
+   "evidence": "Employees must not share passwords."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Sharing passwords is not allowed for employees",
+   "evidence": "Employees must not share passwords."
+  },
+  {
+   "kind": "modality",
+   "claim": "Employees should avoid sharing passwords",
+   "evidence": "Employees must not share passwords."
+  },
+  {
+   "kind": "modality",
+   "claim": "Employees are advised not to share passwords",
+   "evidence": "Employees must not share passwords."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "The auditor has the right to inspect the accounts",
+   "evidence": "The auditor is entitled to inspect the accounts."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "The auditor may inspect the accounts",
+   "evidence": "The auditor is entitled to inspect the accounts."
+  },
+  {
+   "kind": "modality",
+   "claim": "The auditor is obliged to inspect the accounts",
+   "evidence": "The auditor is entitled to inspect the accounts."
+  },
+  {
+   "kind": "modality",
+   "claim": "The auditor will inspect the accounts",
+   "evidence": "The auditor is entitled to inspect the accounts."
+  }
+ ]
+}

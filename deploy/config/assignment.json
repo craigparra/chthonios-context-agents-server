@@ -6,5 +6,5 @@
   "profile": "routine",
   "concurrent": 2,
   "waiting": 32,
-  "daily": 50
+  "daily": 500
 }

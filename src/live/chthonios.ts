@@ -189,12 +189,22 @@ async function loadRelease(store: Store, kind: 'PersonaProfile' | 'Skill', name:
   };
 }
 
+// A task that judges lists its verdicts in the frontmatter, and may ask for several independent runs.
+function judgement(text: string) {
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? '';
+  const field = (name: string) => new RegExp('^' + name + ': *(.+)$', 'm').exec(front)?.[1]?.trim();
+  const verdicts = field('verdicts')?.split(/ *, */).map((v) => v.toLowerCase()) ?? [];
+  const runs = z.coerce.number().int().min(1).max(5).parse(field('runs') ?? 1);
+  if (runs > 1 && !verdicts.length) throw Error('Several runs need declared verdicts');
+  return { verdicts, runs };
+}
+
 // A task is a released Skill named task-<name>. It requires the persona of the agent that enacts it.
 export async function loadTask(store: Store, task: string) {
   const { requires, material: skill } = await loadRelease(store, 'Skill', 'task-' + task);
   const [kind, agent, ...rest] = requires.join('/').split('/');
   if (kind !== 'PersonaProfile' || !agent || rest.length) throw Error('A task requires exactly one persona');
-  return { skill, persona: await loadItem(store, 'PersonaProfile', agent) };
+  return { skill, persona: await loadItem(store, 'PersonaProfile', agent), ...judgement(skill.text) };
 }
 
 async function statement(store: Store, ns: string, name: string, revision?: string) {

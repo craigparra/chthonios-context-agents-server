@@ -11,6 +11,25 @@ A task is a released kit Skill named `task-<name>`. It holds one `SKILL.md` and 
 | [`ledger-field`](../examples/tasks/ledger-field/SKILL.md) | Finds the order field Ledger reads |
 | [`evidence-check`](../examples/tasks/evidence-check/SKILL.md), with the persona [`evidence-checker`](../examples/tasks/evidence-checker/PERSONA.md) | Judges whether any Statement's evidence supports its claim |
 
+### Tasks that judge
+
+A task can declare its verdicts and up to five runs in the frontmatter of `SKILL.md`.
+
+```yaml
+verdicts: entailed, overstated, unsupported, contradicted
+runs: 3
+```
+
+The first verdict accepts and the others reject. Each answer must begin with one of them. The result adds `verdict`, `votes` and every run.
+
+- If all runs accept, the verdict is the first one.
+- If all runs reject, it is the commonest reason.
+- If they split on accepting, it is `unsure`.
+
+Repeats show whether the model is steady. They aren't independent evidence, because one model can repeat the same mistake.
+
+### What the agent sees
+
 The agent receives the Statement's current claim and evidence as JSON.
 
 ```json
@@ -67,24 +86,45 @@ The server re-reads the request from Chthonios before acting. `note` is never se
 
 ## How well the evidence check does
 
-On 20 December 2026 the check ran with `deepseek-v4.1-flash` on 80 Statements from a real graph of an essay on copyright. Each claim was then paired with a passage from a different Statement, which should not support it.
+Measured on 20 December 2026 with `deepseek-v4.1-flash`, three runs for each claim.
 
-| Verdict | Real Statements | Mismatched pairs |
+### Damaged claims
+
+[Ten invented passages](../examples/tasks/evidence-damage.json) each have two faithful rewordings and six damaged claims. The pass mark, set before the first run, was 90% for each kind. Unsure and failed count as misses.
+
+| Kind | First rule | Current rule |
 | --- | ---: | ---: |
-| Supported | 33 | 0 |
-| Supported, with a stated assumption | 32 | 0 |
-| Partly supported | 12 | 1 |
-| Not supported | 3 | 79 |
+| Faithful rewording accepted | 20 of 20 | 20 of 20 |
+| Dropped exception | 9 of 10 | 10 of 10 |
+| Changed obligation or certainty | **5 of 10** | 10 of 10 |
+| Wrong amount or date | 10 of 10 | 9 of 10 |
+| Widened scope | 10 of 10 | 10 of 10 |
+| Swapped parties | **6 of 10** | 10 of 10 |
+| Added detail | 10 of 10 | 10 of 10 |
 
-- **It rejects unrelated passages.** Most mismatches were plainly off topic, so this doesn't show that it catches subtle errors.
-- **It isn't fully consistent.** Over two runs, 59 of 67 real Statements got the same verdict, counting an assumption as supported. The others moved between neighbouring verdicts or, in one case, from supported to not supported. Treat a single verdict as a prompt to look.
-- **Nobody has marked the 80 real Statements independently.** The table shows what the check said, not how often it was right.
+The rule and the vote were changed after the first run. [New passages](../examples/tasks/evidence-damage-strength.json) about obligation and certainty then scored 16 of 16 on damage and 16 of 16 on rewordings. All these passages are short and clear.
 
-An earlier set of [12 invented Statements](../examples/tasks/evidence-trial.mjs) has verdicts written beforehand.
+### A real graph
+
+80 Statements from an essay on copyright, then the same claims paired with a passage from a different Statement.
+
+| Verdict | Real | Mismatched |
+| --- | ---: | ---: |
+| Entailed | 52 | 0 |
+| Unsure | 14 | 1 |
+| Overstated, unsupported or contradicted | 8 | 79 |
+| Failed | 6 | 0 |
+
+Nobody has marked these independently, so the table shows what the check said, not how often it was right. It has two known faults.
+
+- **It can run out of room.** All six failures had a run whose hidden reasoning used the whole reply limit. One failed run fails the check.
+- **It can be too literal about strength.** One run in three rejected "threatens" because the passage said "abolition".
+
+Many of the unsure claims quote a passage too short to say who or what it is about.
 
 ## Limits
 
 - Delivery is best effort. The server forgets waiting and running work when it stops, and the request stays open. The person can ask again.
 - A dropped request appears only in the `dropped` count on `/health`.
 - Run one instance. Two could both enact the same request.
-- A task takes one Statement and makes one model call.
+- A task takes one Statement. It makes one model call, or as many as it declares `runs`.

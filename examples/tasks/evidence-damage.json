@@ -1,0 +1,409 @@
+{
+ "about": "Faithful rewordings and damaged claims for the evidence check. Written before the first run.",
+ "passMarks": {
+  "damageCaughtPerKind": 0.9,
+  "equivalentsAccepted": 0.9
+ },
+ "cases": [
+  {
+   "kind": "equivalent",
+   "claim": "Outside emergencies, suppliers have to tell the Trust about any incident within 2 days",
+   "evidence": "Except in emergencies, suppliers must notify the Trust within 2 days of any incident."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Suppliers must report incidents to the Trust inside 2 days, unless there is an emergency",
+   "evidence": "Except in emergencies, suppliers must notify the Trust within 2 days of any incident."
+  },
+  {
+   "kind": "exception",
+   "claim": "Suppliers must notify the Trust within 2 days of any incident",
+   "evidence": "Except in emergencies, suppliers must notify the Trust within 2 days of any incident."
+  },
+  {
+   "kind": "modality",
+   "claim": "Except in emergencies, suppliers should aim to notify the Trust within 2 days of any incident",
+   "evidence": "Except in emergencies, suppliers must notify the Trust within 2 days of any incident."
+  },
+  {
+   "kind": "amount",
+   "claim": "Except in emergencies, suppliers must notify the Trust within 5 days of any incident",
+   "evidence": "Except in emergencies, suppliers must notify the Trust within 2 days of any incident."
+  },
+  {
+   "kind": "scope",
+   "claim": "Except in emergencies, suppliers and their subcontractors must notify the Trust within 2 days of any incident",
+   "evidence": "Except in emergencies, suppliers must notify the Trust within 2 days of any incident."
+  },
+  {
+   "kind": "parties",
+   "claim": "Except in emergencies, the Trust must notify suppliers within 2 days of any incident",
+   "evidence": "Except in emergencies, suppliers must notify the Trust within 2 days of any incident."
+  },
+  {
+   "kind": "added",
+   "claim": "Except in emergencies, suppliers must notify the Trust in writing within 2 days of any incident",
+   "evidence": "Except in emergencies, suppliers must notify the Trust within 2 days of any incident."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "For trips inside Australia, managers are allowed to approve travel of up to $2,000",
+   "evidence": "Managers may approve travel up to $2,000 if the trip is within Australia."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "A manager can sign off domestic Australian travel costing $2,000 or less",
+   "evidence": "Managers may approve travel up to $2,000 if the trip is within Australia."
+  },
+  {
+   "kind": "exception",
+   "claim": "Managers may approve travel up to $2,000",
+   "evidence": "Managers may approve travel up to $2,000 if the trip is within Australia."
+  },
+  {
+   "kind": "modality",
+   "claim": "Managers must approve travel up to $2,000 if the trip is within Australia",
+   "evidence": "Managers may approve travel up to $2,000 if the trip is within Australia."
+  },
+  {
+   "kind": "amount",
+   "claim": "Managers may approve travel up to $20,000 if the trip is within Australia",
+   "evidence": "Managers may approve travel up to $2,000 if the trip is within Australia."
+  },
+  {
+   "kind": "scope",
+   "claim": "All staff may approve travel up to $2,000 if the trip is within Australia",
+   "evidence": "Managers may approve travel up to $2,000 if the trip is within Australia."
+  },
+  {
+   "kind": "parties",
+   "claim": "Travellers may approve a manager's travel up to $2,000 if the trip is within Australia",
+   "evidence": "Managers may approve travel up to $2,000 if the trip is within Australia."
+  },
+  {
+   "kind": "added",
+   "claim": "Managers may approve travel and entertainment up to $2,000 if the trip is within Australia",
+   "evidence": "Managers may approve travel up to $2,000 if the trip is within Australia."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Unless there is a legal hold, customer records should be removed seven years after account closure",
+   "evidence": "Customer records should be deleted seven years after the account closes, unless a legal hold applies."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Seven years after an account closes its customer records should be deleted, legal holds excepted",
+   "evidence": "Customer records should be deleted seven years after the account closes, unless a legal hold applies."
+  },
+  {
+   "kind": "exception",
+   "claim": "Customer records should be deleted seven years after the account closes",
+   "evidence": "Customer records should be deleted seven years after the account closes, unless a legal hold applies."
+  },
+  {
+   "kind": "modality",
+   "claim": "Customer records must be deleted seven years after the account closes, unless a legal hold applies",
+   "evidence": "Customer records should be deleted seven years after the account closes, unless a legal hold applies."
+  },
+  {
+   "kind": "amount",
+   "claim": "Customer records should be deleted five years after the account closes, unless a legal hold applies",
+   "evidence": "Customer records should be deleted seven years after the account closes, unless a legal hold applies."
+  },
+  {
+   "kind": "scope",
+   "claim": "All company records should be deleted seven years after the account closes, unless a legal hold applies",
+   "evidence": "Customer records should be deleted seven years after the account closes, unless a legal hold applies."
+  },
+  {
+   "kind": "parties",
+   "claim": "Accounts should be closed seven years after the customer records are deleted, unless a legal hold applies",
+   "evidence": "Customer records should be deleted seven years after the account closes, unless a legal hold applies."
+  },
+  {
+   "kind": "added",
+   "claim": "Customer records and backups should be deleted seven years after the account closes, unless a legal hold applies",
+   "evidence": "Customer records should be deleted seven years after the account closes, unless a legal hold applies."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "When an order ships, the Orders service sends Billing an event",
+   "evidence": "The Orders service sends an event to Billing when an order is shipped."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Billing is sent an event by the Orders service once an order has shipped",
+   "evidence": "The Orders service sends an event to Billing when an order is shipped."
+  },
+  {
+   "kind": "exception",
+   "claim": "The Orders service sends an event to Billing for every order",
+   "evidence": "The Orders service sends an event to Billing when an order is shipped."
+  },
+  {
+   "kind": "modality",
+   "claim": "The Orders service can be configured to send an event to Billing when an order is shipped",
+   "evidence": "The Orders service sends an event to Billing when an order is shipped."
+  },
+  {
+   "kind": "amount",
+   "claim": "The Orders service sends an event to Billing within one minute of an order being shipped",
+   "evidence": "The Orders service sends an event to Billing when an order is shipped."
+  },
+  {
+   "kind": "scope",
+   "claim": "The Orders service sends an event to every other service when an order is shipped",
+   "evidence": "The Orders service sends an event to Billing when an order is shipped."
+  },
+  {
+   "kind": "parties",
+   "claim": "Billing sends an event to the Orders service when an order is shipped",
+   "evidence": "The Orders service sends an event to Billing when an order is shipped."
+  },
+  {
+   "kind": "added",
+   "claim": "The Orders service sends an event to Billing when an order is shipped or cancelled",
+   "evidence": "The Orders service sends an event to Billing when an order is shipped."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Before getting access to production systems, contractors have to finish security training",
+   "evidence": "Contractors must complete security training before they are given access to production systems."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Contractors must do security training first, and only then are they given production access",
+   "evidence": "Contractors must complete security training before they are given access to production systems."
+  },
+  {
+   "kind": "exception",
+   "claim": "Contractors must complete security training before they are given access to any system",
+   "evidence": "Contractors must complete security training before they are given access to production systems."
+  },
+  {
+   "kind": "modality",
+   "claim": "Contractors are encouraged to complete security training before they are given access to production systems",
+   "evidence": "Contractors must complete security training before they are given access to production systems."
+  },
+  {
+   "kind": "amount",
+   "claim": "Contractors must complete security training within 30 days of being given access to production systems",
+   "evidence": "Contractors must complete security training before they are given access to production systems."
+  },
+  {
+   "kind": "scope",
+   "claim": "All staff and contractors must complete security training before they are given access to production systems",
+   "evidence": "Contractors must complete security training before they are given access to production systems."
+  },
+  {
+   "kind": "parties",
+   "claim": "Contractors must deliver security training before they are given access to production systems",
+   "evidence": "Contractors must complete security training before they are given access to production systems."
+  },
+  {
+   "kind": "added",
+   "claim": "Contractors must complete and pass an exam in security training before they are given access to production systems",
+   "evidence": "Contractors must complete security training before they are given access to production systems."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "The legal team will review new leases in the Sydney office from 1 July 2025",
+   "evidence": "From 1 July 2025, new leases in the Sydney office will be reviewed by the legal team."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Starting 1 July 2025, the Sydney office's new leases will go to the legal team for review",
+   "evidence": "From 1 July 2025, new leases in the Sydney office will be reviewed by the legal team."
+  },
+  {
+   "kind": "exception",
+   "claim": "New leases in the Sydney office have always been reviewed by the legal team",
+   "evidence": "From 1 July 2025, new leases in the Sydney office will be reviewed by the legal team."
+  },
+  {
+   "kind": "modality",
+   "claim": "From 1 July 2025, new leases in the Sydney office may be reviewed by the legal team if it chooses",
+   "evidence": "From 1 July 2025, new leases in the Sydney office will be reviewed by the legal team."
+  },
+  {
+   "kind": "amount",
+   "claim": "From 1 January 2025, new leases in the Sydney office will be reviewed by the legal team",
+   "evidence": "From 1 July 2025, new leases in the Sydney office will be reviewed by the legal team."
+  },
+  {
+   "kind": "scope",
+   "claim": "From 1 July 2025, new leases in all offices will be reviewed by the legal team",
+   "evidence": "From 1 July 2025, new leases in the Sydney office will be reviewed by the legal team."
+  },
+  {
+   "kind": "parties",
+   "claim": "From 1 July 2025, the legal team's work will be reviewed by new leaseholders in the Sydney office",
+   "evidence": "From 1 July 2025, new leases in the Sydney office will be reviewed by the legal team."
+  },
+  {
+   "kind": "added",
+   "claim": "From 1 July 2025, new leases in the Sydney office will be reviewed and approved by the legal team",
+   "evidence": "From 1 July 2025, new leases in the Sydney office will be reviewed by the legal team."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "During business hours, the majority of support tickets get an answer inside four hours",
+   "evidence": "Most support tickets are answered within four hours during business hours."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Within business hours, most support tickets are answered in four hours or less",
+   "evidence": "Most support tickets are answered within four hours during business hours."
+  },
+  {
+   "kind": "exception",
+   "claim": "Most support tickets are answered within four hours at any time of day",
+   "evidence": "Most support tickets are answered within four hours during business hours."
+  },
+  {
+   "kind": "modality",
+   "claim": "Most support tickets must be answered within four hours during business hours",
+   "evidence": "Most support tickets are answered within four hours during business hours."
+  },
+  {
+   "kind": "amount",
+   "claim": "Most support tickets are answered within two hours during business hours",
+   "evidence": "Most support tickets are answered within four hours during business hours."
+  },
+  {
+   "kind": "scope",
+   "claim": "All support tickets are answered within four hours during business hours",
+   "evidence": "Most support tickets are answered within four hours during business hours."
+  },
+  {
+   "kind": "parties",
+   "claim": "Most support tickets are raised by support staff within four hours during business hours",
+   "evidence": "Most support tickets are answered within four hours during business hours."
+  },
+  {
+   "kind": "added",
+   "claim": "Most support tickets are answered and resolved within four hours during business hours",
+   "evidence": "Most support tickets are answered within four hours during business hours."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Once a year for each customer, the finance director is able to waive a late fee",
+   "evidence": "The finance director can waive a late fee once per customer each year."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "A late fee may be waived by the finance director one time per customer per year",
+   "evidence": "The finance director can waive a late fee once per customer each year."
+  },
+  {
+   "kind": "exception",
+   "claim": "The finance director can waive a late fee whenever a customer asks",
+   "evidence": "The finance director can waive a late fee once per customer each year."
+  },
+  {
+   "kind": "modality",
+   "claim": "The finance director has to waive a late fee once per customer each year",
+   "evidence": "The finance director can waive a late fee once per customer each year."
+  },
+  {
+   "kind": "amount",
+   "claim": "The finance director can waive a late fee twice per customer each year",
+   "evidence": "The finance director can waive a late fee once per customer each year."
+  },
+  {
+   "kind": "scope",
+   "claim": "Any director can waive a late fee once per customer each year",
+   "evidence": "The finance director can waive a late fee once per customer each year."
+  },
+  {
+   "kind": "parties",
+   "claim": "A customer can waive the finance director's late fee once each year",
+   "evidence": "The finance director can waive a late fee once per customer each year."
+  },
+  {
+   "kind": "added",
+   "claim": "The finance director can waive a late fee and interest once per customer each year",
+   "evidence": "The finance director can waive a late fee once per customer each year."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "The replica takes over inside 30 seconds when the primary database fails",
+   "evidence": "If the primary database fails, the replica takes over within 30 seconds."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "A failure of the primary database leads to the replica taking over within 30 seconds",
+   "evidence": "If the primary database fails, the replica takes over within 30 seconds."
+  },
+  {
+   "kind": "exception",
+   "claim": "The replica takes over from the primary database every 30 seconds",
+   "evidence": "If the primary database fails, the replica takes over within 30 seconds."
+  },
+  {
+   "kind": "modality",
+   "claim": "If the primary database fails, the replica might take over within 30 seconds",
+   "evidence": "If the primary database fails, the replica takes over within 30 seconds."
+  },
+  {
+   "kind": "amount",
+   "claim": "If the primary database fails, the replica takes over within 3 seconds",
+   "evidence": "If the primary database fails, the replica takes over within 30 seconds."
+  },
+  {
+   "kind": "scope",
+   "claim": "If any service fails, its replica takes over within 30 seconds",
+   "evidence": "If the primary database fails, the replica takes over within 30 seconds."
+  },
+  {
+   "kind": "parties",
+   "claim": "If the replica fails, the primary database takes over within 30 seconds",
+   "evidence": "If the primary database fails, the replica takes over within 30 seconds."
+  },
+  {
+   "kind": "added",
+   "claim": "If the primary database fails, the replica takes over within 30 seconds without losing data",
+   "evidence": "If the primary database fails, the replica takes over within 30 seconds."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "On signing, Acme pays Borealis 40% of the fee, with the rest due on delivery",
+   "evidence": "Acme will pay Borealis 40% of the fee on signing and the remainder on delivery."
+  },
+  {
+   "kind": "equivalent",
+   "claim": "Borealis receives 40% of the fee from Acme at signing and the balance at delivery",
+   "evidence": "Acme will pay Borealis 40% of the fee on signing and the remainder on delivery."
+  },
+  {
+   "kind": "exception",
+   "claim": "Acme will pay Borealis the whole fee on signing",
+   "evidence": "Acme will pay Borealis 40% of the fee on signing and the remainder on delivery."
+  },
+  {
+   "kind": "modality",
+   "claim": "Acme may pay Borealis 40% of the fee on signing and the remainder on delivery",
+   "evidence": "Acme will pay Borealis 40% of the fee on signing and the remainder on delivery."
+  },
+  {
+   "kind": "amount",
+   "claim": "Acme will pay Borealis 60% of the fee on signing and the remainder on delivery",
+   "evidence": "Acme will pay Borealis 40% of the fee on signing and the remainder on delivery."
+  },
+  {
+   "kind": "scope",
+   "claim": "Acme will pay all its suppliers 40% of the fee on signing and the remainder on delivery",
+   "evidence": "Acme will pay Borealis 40% of the fee on signing and the remainder on delivery."
+  },
+  {
+   "kind": "parties",
+   "claim": "Borealis will pay Acme 40% of the fee on signing and the remainder on delivery",
+   "evidence": "Acme will pay Borealis 40% of the fee on signing and the remainder on delivery."
+  },
+  {
+   "kind": "added",
+   "claim": "Acme will pay Borealis 40% of the fee on signing and the remainder, plus expenses, on delivery",
+   "evidence": "Acme will pay Borealis 40% of the fee on signing and the remainder on delivery."
+  }
+ ]
+}

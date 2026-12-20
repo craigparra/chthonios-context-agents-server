@@ -59,8 +59,8 @@ function request(task = 'ledger-field', statement: object = { namespace, name: '
 }
 
 // Releases one kit item. requires is one '<kind>/<name>', as the toolkit stores it.
-function add(records: Map<string, unknown>, item: string, kind: string, main: string, requires?: string) {
-  const text = 'Hosted ' + item;
+function add(records: Map<string, unknown>, item: string, kind: string, main: string, requires?: string, front = '') {
+  const text = front + 'Hosted ' + item;
   const files = [{ path: main, sha256: sha(text) }];
   const contentHash = sha(JSON.stringify({ description: item, files, main, ...(requires && { requires: [requires] }) }));
   const version = item + '-' + contentHash.slice(0, 12);

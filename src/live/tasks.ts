@@ -4,7 +4,7 @@ import { eventApp } from '../dispatch/http.ts';
 import { nativeType, type Publication, type Source } from '../dispatch/publication.ts';
 import { core, identifier, loadTask, readClaim, resource, type Store } from './chthonios.ts';
 import type { LanguageModelV4 } from './provider.ts';
-import { AttemptError, runOnce } from './run.ts';
+import { AttemptError, runOnce, type Finding } from './run.ts';
 
 export const taskSettings = z.strictObject({
   requests: identifier, // the namespace that holds requests and results
@@ -25,6 +25,39 @@ const input = z.object({
   task: identifier.max(55),
   statement: z.object({ namespace: identifier, name: z.string().min(1).max(253) }),
 });
+
+const question = 'Carry out the task in the supplied skill. Cite only the Statement.';
+type Judged = Finding & { verdict?: string };
+
+// The answer must open with a declared verdict. Longer names win, so "not supported" is never read as "supported".
+function verdictOf(answer: string, verdicts: string[]) {
+  const text = answer.toLowerCase().replace(/^[\s*]+/, '');
+  const found = verdicts
+    .filter((v) => text.startsWith(v) && !/^[\p{L}\p{N}-]/u.test(text.slice(v.length)))
+    .sort((a, b) => b.length - a.length)[0];
+  if (!found) throw new AttemptError('Expected one of the declared verdicts');
+  return found;
+}
+
+// The first declared verdict accepts and the rest reject. Runs that split on accepting are unsure. Runs that all reject
+// give the commonest reason. Repeats show steadiness. They aren't independent evidence.
+function tally(findings: Judged[], verdicts: string[]) {
+  const votes: Record<string, number> = {};
+  for (const { verdict } of findings) votes[verdict!] = (votes[verdict!] ?? 0) + 1;
+  const ranked = Object.entries(votes).sort(
+    (a, b) => b[1] - a[1] || verdicts.indexOf(a[0]) - verdicts.indexOf(b[0])
+  );
+  const unsure = ranked.length > 1 && votes[verdicts[0]!] !== undefined;
+  const runs = findings.map(({ attemptId, answer, verdict, elapsedMs, usage }) => ({ attemptId, verdict, answer, elapsedMs, usage }));
+  const { provider, model, evidence } = findings[0]!;
+  const said = ranked.map(([v, n], i) => (i ? n + ' said ' : n + ' of ' + findings.length + ' runs said ') + v).join(', ');
+  const reasons = ranked.map(([v]) => findings.find((f) => f.verdict === v)!.answer).join(' / ');
+  return {
+    provider, model, evidence, votes, runs,
+    verdict: unsure ? 'unsure' : ranked[0]![0],
+    answer: unsure ? 'unsure: ' + said + '. ' + reasons : findings.find((f) => f.verdict === ranked[0]![0])!.answer,
+  };
+}
 
 class Failure extends Error {}
 async function stage<T>(name: string, work: () => Promise<T>): Promise<T> {
@@ -59,12 +92,12 @@ export function taskServer(
   const running = new Set<Promise<void>>();
   let recent: number[] = [];
 
-  function spend() {
+  function spend(runs: number) {
     const now = Date.now();
     recent = recent.filter((time) => now - time < 86_400_000);
-    if (recent.length >= c.daily) throw new Failure('daily limit');
-    recent.push(now);
-    counts.attempts++;
+    if (recent.length + runs > c.daily) throw new Failure('daily limit');
+    recent.push(...Array<number>(runs).fill(now));
+    counts.attempts += runs;
   }
 
   // Trust only what Chthonios has stored. Anything else leaves no result.
@@ -102,17 +135,22 @@ export function taskServer(
       task = wanted.task;
       const { namespace, name } = wanted.statement;
       if (!c.corpora.includes(namespace)) throw new Failure('statement namespace');
-      const { persona, skill } = await stage('task release', () => loadTask(store, wanted.task));
+      const { persona, skill, verdicts, runs } = await stage('task release', () => loadTask(store, wanted.task));
       const source = await stage('statement evidence', () => readClaim(store, namespace, name));
-      spend();
-      const finding = await stage('model or citation', () =>
-        runOnce(
-          resolve(attemptId),
-          { attemptId, persona, skill, source, question: 'Carry out the task in the supplied skill. Cite only the Statement.' },
-          stop.signal
+      spend(runs);
+      const findings = await stage('model or citation', () =>
+        Promise.all(
+          Array.from({ length: runs }, async (_, i) => {
+            const id = i ? randomUUID() : attemptId;
+            const finding = await runOnce(resolve(id), { attemptId: id, persona, skill, source, question }, stop.signal);
+            return { ...finding, verdict: verdicts.length ? verdictOf(finding.answer, verdicts) : undefined };
+          })
         )
       );
-      outcome = { ...finding, versions: { persona: persona.ref.revision, skill: skill.ref.revision } };
+      outcome = {
+        ...(verdicts.length ? tally(findings, verdicts) : findings[0]),
+        versions: { persona: persona.ref.revision, skill: skill.ref.revision },
+      };
     } catch (error) {
       if (stop.signal.aborted) return; // The request stays open.
       if (!(error instanceof Failure)) throw error;
