@@ -20,7 +20,7 @@ services:
     networks: [context]
 
   eval:
-    image: chthonios/context-eval:${EVAL_TAG:-0.1.6}
+    image: chthonios/context-eval:${EVAL_TAG:-0.1.7}
     environment:
       CHTHONIOS_BASE: http://chthonios:8080/iac
     depends_on: [chthonios]

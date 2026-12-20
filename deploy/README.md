@@ -25,7 +25,7 @@ docker compose -f deploy/compose.yml up -d
 Loading the pack takes about two minutes.
 
 ```sh
-npx @chthonios/context@0.1.6 install --server http://localhost:18080/iac --eval standalone
+npx @chthonios/context@0.1.7 install --server http://localhost:18080/iac --eval standalone
 node deploy/setup.mjs
 ```
 
@@ -70,7 +70,7 @@ Each request makes one paid model call. [The secretary](../../chthonios-context-
 | --- | --- |
 | `CHTHONIOS_PORT` | `18080`. Change `mcp.json` to match |
 | `CHTHONIOS_TAG`, `AGENTS_TAG` | `unstable` |
-| `EVAL_TAG` | `0.1.6` |
+| `EVAL_TAG` | `0.1.7` |
 
 [`config/`](config) holds the [task settings](../docs/named-tasks.md#configure) and [model profiles](../docs/live-agents.md#configure-a-profile). To let tasks read another namespace, add it to `corpora` and restart `agents`.
 
