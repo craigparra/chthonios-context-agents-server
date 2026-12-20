@@ -34,6 +34,7 @@ services:
     environment:
       AGENT_SENDER_TOKEN: ${AGENT_SENDER_TOKEN}
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:?Export the key that deploy/config/profiles.json names}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes: ["./config:/config:ro"]
     depends_on: [chthonios]
     networks: [context]

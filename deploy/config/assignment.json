@@ -1,7 +1,6 @@
 {
   "base": "http://chthonios:8080/iac",
   "requests": "context-requests",
-  "corpora": ["ledger-demo"],
   "source": "urn:chthonios-agents",
   "profile": "routine",
   "concurrent": 2,

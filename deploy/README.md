@@ -47,6 +47,10 @@ kit publish examples/tasks/evidence-checker --name evidence-checker --type Perso
 kit release evidence-checker-<hash> --reason "Reviewed"
 kit publish examples/tasks/evidence-check --name task-evidence-check --requires PersonaProfile/evidence-checker --change "First version"
 kit release task-evidence-check-<hash> --reason "Reviewed"
+kit publish examples/tasks/completeness-checker --name completeness-checker --type PersonaProfile --change "First version"
+kit release completeness-checker-<hash> --reason "Reviewed"
+kit publish examples/tasks/completeness-check --name task-completeness-check --requires PersonaProfile/completeness-checker --change "First version"
+kit release task-completeness-check-<hash> --reason "Reviewed"
 ```
 
 ## 4. Ask the secretary
@@ -72,7 +76,7 @@ Each request makes one paid model call. [The secretary](../../chthonios-context-
 | `CHTHONIOS_TAG`, `AGENTS_TAG` | `unstable` |
 | `EVAL_TAG` | `0.1.7` |
 
-[`config/`](config) holds the [task settings](../docs/named-tasks.md#configure) and [model profiles](../docs/live-agents.md#configure-a-profile). To let tasks read another namespace, add it to `corpora` and restart `agents`.
+[`config/`](config) holds the [task settings](../docs/named-tasks.md#configure) and [model profiles](../docs/live-agents.md#configure-a-profile). Tasks may read any namespace. To limit them, list the namespaces in `corpora` and restart `agents`. The `frontier` profile uses Claude and needs `ANTHROPIC_API_KEY`. The stack runs `routine` unless you change `profile`.
 
 ## Remove
 
