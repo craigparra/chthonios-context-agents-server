@@ -1,0 +1,91 @@
+# Test and publish docker.io/chthonios/context-agents-server for AMD64 and ARM64.
+# A push to main publishes :unstable and :sha-<commit>. A manual run with "release" publishes the
+# package version and :latest instead of :unstable.
+name: Publish agents server image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - test/**
+      - package.json
+      - package-lock.json
+      - tsconfig.json
+      - VERSION
+      - LICENSE
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/publish-image.yml
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish the package version and latest
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-image-${{ inputs.release || false }}
+  cancel-in-progress: ${{ !inputs.release }}
+
+env:
+  IMAGE: docker.io/chthonios/context-agents-server
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Smoke test the image
+        run: |
+          docker build -t agents-server:smoke .
+          test/container/smoke.sh agents-server:smoke
+
+      - id: tags
+        name: Select image tags
+        env:
+          RELEASE: ${{ inputs.release || false }}
+        run: |
+          echo "tags<<EOF" >> "$GITHUB_OUTPUT"
+          if [[ "$RELEASE" == true ]]; then
+            version=$(jq -er '.version' package.json)
+            [[ "$version" =~ ^0\.[0-9]+\.[0-9]+$ ]] || { echo "Set a release version first, not $version" >&2; exit 1; }
+            echo "$IMAGE:$version" >> "$GITHUB_OUTPUT"
+            echo "$IMAGE:latest" >> "$GITHUB_OUTPUT"
+          else
+            echo "$IMAGE:unstable" >> "$GITHUB_OUTPUT"
+          fi
+          echo "$IMAGE:sha-${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

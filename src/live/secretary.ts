@@ -19,9 +19,7 @@ export const secretarySettings = z.strictObject({
       if (!URL.canParse(value)) return false;
       const url = new URL(value);
       return (
-        (value === url.origin || value === url.origin + '/') &&
-        (url.protocol === 'https:' ||
-          (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))
+        (value === url.origin || value === url.origin + '/') && ['https:', 'http:'].includes(url.protocol)
       );
     })
     .optional(),

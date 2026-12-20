@@ -20,15 +20,13 @@ export interface Store {
 
 export function connect(url: string, authorization?: string): Store {
   const base = new URL(url);
+  // Plain HTTP relies on the host or cluster network for protection (docs/container.md).
   if (
     base.username ||
     base.password ||
     base.search ||
     base.hash ||
-    !(
-      base.protocol === 'https:' ||
-      (base.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname))
-    )
+    !['https:', 'http:'].includes(base.protocol)
   )
     throw Error('Invalid service URL');
   async function request(path: string, body?: object) {

@@ -58,12 +58,20 @@ test('directory login verifies the person on every request and never falls back 
   assert.doesNotMatch(JSON.stringify(saved), /personal/);
   for (const directory of [
     'bad',
-    'http://remote.example',
+    'ftp://remote.example',
     'https://example.com/?query',
     'https://user@remote.example',
   ]) {
     assert.equal(settings.safeParse({ ...config, secretary: { ...secretary, directory } }).success, false);
   }
+  const internal = { ...secretary, directory: 'http://chthonios:8080' };
+  assert.equal(settings.safeParse({ ...config, secretary: internal }).success, true);
+});
+
+test('the service URL may use plain HTTP on a protected network', () => {
+  for (const url of ['http://chthonios:8080/iac', 'https://example.com/iac']) assert.doesNotThrow(() => connect(url));
+  for (const url of ['ftp://chthonios/iac', 'http://user@chthonios/iac', 'http://chthonios/iac?query'])
+    assert.throws(() => connect(url), /Invalid service URL/);
 });
 
 function intent(name: string, participants: string[], note: string, closed = false) {

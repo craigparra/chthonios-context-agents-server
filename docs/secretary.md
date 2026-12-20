@@ -99,7 +99,7 @@ The listener serves one configured person. To use an existing Chthonios login, s
 }
 ```
 
-Use HTTPS outside loopback. Supply the CLI with a current bearer token scoped to `user:self` for the user service alone. The listener checks `GET /user/me` on every request and accepts only a fresh person profile matching `speaker`. It refuses a different subject or an expired login. It never falls back to a demo key. An unavailable or stale directory returns HTTP 503. Renew credentials through your login provider. The CLI does not collect passwords or start a browser sign-in.
+Plain HTTP is accepted for a directory on a [protected network](container.md#network). Use HTTPS elsewhere. Supply the CLI with a current bearer token scoped to `user:self` for the user service alone. The listener checks `GET /user/me` on every request and accepts only a fresh person profile matching `speaker`. It refuses a different subject or an expired login. It never falls back to a demo key. An unavailable or stale directory returns HTTP 503. Renew credentials through your login provider. The CLI does not collect passwords or start a browser sign-in.
 
 The user token goes only to the listener and its configured directory. The listener reads work with its separately configured `CHTHONIOS_SPEAKER_AUTHORIZATION`. Restrict that connection to the person's context namespace. Omitting `directory` keeps the original dedicated demo token mode.
 

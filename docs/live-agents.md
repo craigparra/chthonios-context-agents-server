@@ -106,6 +106,10 @@ The [directory rehearsal](secretary.md#directory-sign-in) separately verified a 
 
 The listener supports one configured task. It checks the current wording alongside the model's decision before recording a duty. Each conversation turn can incur a model charge. The greeting and status commands remain free of model calls. Multiple concurrent assignments are the next step.
 
+## Container and network
+
+The listener also runs [as a container](container.md). It is meant for a protected network inside one host or Kubernetes namespace. **Later:** validate server keys between Chthonios, eval and this server.
+
 ## Delivery order and cost
 
 Choose a low-cost profile for routine work. OpenCode Go and Claude are examples of separately configured options. Changing providers should require no changes to the worker, persona or skills. Keep the secretary’s identity and work across a model change. Record provider usage per attempt and keep the default test suite offline. Make paid runs deliberate and small.

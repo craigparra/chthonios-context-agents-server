@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Runs the image against a stub Chthonios and a stub model. No provider calls.
+#   docker build -t agents-server:smoke . && test/container/smoke.sh agents-server:smoke
+set -euo pipefail
+image=${1:?Supply the image to test}
+root=$(cd "$(dirname "$0")/../.." && pwd)
+id=agents-smoke-$$
+work=$(mktemp -d)
+cleanup() {
+  status=$?
+  if [ "$status" -ne 0 ]; then docker logs "$id" 2>&1 | tail -20 || true; fi
+  docker rm -f "$id" "$id-stub" >/dev/null 2>&1 || true
+  docker network rm "$id" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+wait_for() {
+  for _ in $(seq 40); do
+    if "${@:2}" 2>/dev/null | grep -q "$1"; then return 0; fi
+    sleep 0.5
+  done
+  echo "Timed out waiting for $1" >&2
+  return 1
+}
+
+cat > "$work/assignment.json" <<'JSON'
+{ "base": "http://chthonios:8080/iac", "namespace": "ledger-demo", "event": "ingest-one",
+  "statement": "mapping", "revision": "7", "persona": "analyst", "skill": "research",
+  "source": "urn:ledger-demo", "profile": "routine" }
+JSON
+cat > "$work/profiles.json" <<'JSON'
+{ "routine": { "driver": "openai-compatible", "baseURL": "http://127.0.0.1:8080/v1",
+  "model": "stub", "apiKeyEnv": "STUB_KEY" } }
+JSON
+chmod 755 "$work"
+chmod 644 "$work"/*
+
+docker network create "$id" >/dev/null
+docker run -d --name "$id-stub" --network "$id" --network-alias chthonios \
+  -v "$root/test:/app/test:ro" "$image" node test/container/stub.ts >/dev/null
+wait_for Skill docker exec "$id-stub" node -e \
+  "fetch('http://127.0.0.1:8080/iac/namespaces/context-kit/Skill/research').then(r => r.text()).then(console.log)"
+docker run -d --name "$id" --network "$id" -p 127.0.0.1::19101 --health-interval=1s \
+  --read-only --cap-drop ALL -v "$work:/config:ro" -v "$root/test:/app/test:ro" \
+  -e AGENT_SENDER_TOKEN=smoke-sender -e STUB_KEY=smoke "$image" >/dev/null
+# The provider must be HTTPS or loopback, so the stub model runs beside the server.
+docker exec -d "$id" node test/container/stub.ts
+url=http://$(docker port "$id" 19101/tcp)
+wait_for '"waiting"' curl -fsS "$url/health"
+wait_for healthy docker inspect -f '{{.State.Health.Status}}' "$id"
+[ "$(docker exec "$id" id -u)" != 0 ]
+
+post() {
+  docker exec "$id" node test/container/event.ts | curl -sS -o /dev/null -w '%{http_code}' "$url/events" \
+    -H "authorization: Bearer $1" -H 'content-type: application/json' -H 'ce-specversion: 1.0' -H 'ce-id: one' \
+    -H 'ce-source: urn:ledger-demo' -H 'ce-type: org.chthonios.iac.v1.Event' -H 'ce-verb: create' --data-binary @-
+}
+[ "$(post wrong)" = 401 ]
+[ "$(post smoke-sender)" = 202 ]
+wait_for AnalystCompleted curl -fsS "$url/health"
+docker exec "$id-stub" node -e \
+  "fetch('http://127.0.0.1:8080/iac/namespaces/ledger-demo/Event/result-ingest-one').then(r => r.text()).then(console.log)" |
+  grep -q '"answer":"orderNumber"'
+docker stop -t 10 "$id" >/dev/null
+[ "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0 ]
+echo 'Container smoke test passed'

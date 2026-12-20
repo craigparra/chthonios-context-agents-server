@@ -28,7 +28,7 @@ async function start() {
       }
     : undefined;
   const { app, versions } = await triggered(config, AGENT_SENDER_TOKEN, store, publisher, model, access);
-  const url = await app.listen({ host: '127.0.0.1', port: config.port });
+  const url = await app.listen({ host: process.env.AGENT_HOST || '127.0.0.1', port: config.port });
   console.log(JSON.stringify({ url, versions, event: config.event }));
   const close = () => {
     void app.close().catch(() => {

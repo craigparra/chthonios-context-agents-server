@@ -36,6 +36,10 @@ printf '%s\n' 'const ledgerId = order.orderNumber' |
 
 Look for `orderNumber` and a citation to this input. Change `--profile` to switch connections. For HTTP delivery, use `npm start -- /path/to/assignment.json` after [preparing an assignment](docs/triggered-analyst.md#repeat-the-demonstration).
 
+## Run the container
+
+The [container guide](docs/container.md) covers configuration, networking and image tags. The image runs the same listener as `npm start`.
+
 ## Run the prototype
 
 Use Node.js 24 and npm from this repository’s root.
