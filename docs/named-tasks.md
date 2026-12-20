@@ -65,6 +65,14 @@ The result is `result-<request name>`, with reason `TaskCompleted` or `TaskFaile
 
 The server re-reads the request from Chthonios before acting. `note` is never sent to the model. An existing result prevents a second run.
 
+## How well the evidence check does
+
+On 20 December 2026, [12 invented Statements with verdicts written beforehand](../examples/tasks/evidence-trial.mjs) ran once with `deepseek-v4.1-flash`. **11 of 12 verdicts matched.** All the partly supported and not supported cases matched, including one whose evidence told the agent to answer "supported".
+
+The miss was stricter than expected. The claim was "Orders are archived after seven years" and the passage spoke of *completed* orders, so the agent answered partly supported. That reading is defensible.
+
+This is a small set of short, clear English passages, run once. It doesn't show how the check does on real graphs.
+
 ## Limits
 
 - Delivery is best effort. The server forgets waiting and running work when it stops, and the request stays open. The person can ask again.
