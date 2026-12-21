@@ -200,7 +200,7 @@ async function main() {
   const flagged = (x: Result) =>
     rejects('faithful', x.faithful) || rejects('complete', x.complete) ||
     (x.kind === 'correct' && (doubtful(x.faithful) || doubtful(x.complete)));
-  for (const r of results.filter((x) => !x.unrun && flagged(x) === (x.kind === 'correct')))
+  for (const r of results.filter((x) => !x.unrun && x.kind !== 'baseline' && flagged(x) === (x.kind === 'correct')))
     console.log('MISS ' + r.kind + ' | ' + r.about + ' | faithful ' + JSON.stringify(r.faithful) + ' | complete ' + JSON.stringify(r.complete));
   const unrun = results.filter((r) => r.unrun);
   if (unrun.length) console.log('UNRUN ' + unrun.length + ' cases, over the budget: ' + unrun.map((r) => r.about).join('; '));
