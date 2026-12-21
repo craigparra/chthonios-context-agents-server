@@ -386,3 +386,75 @@ test('a verdict route for a request that carries neither claim nor unit fails wi
   assert.equal(result(body)!.spec.context.failure, 'emit');
   assert.equal([...records.keys()].filter((k) => k.includes('/Verdict/')).length, 0);
 });
+
+// A check of a corpus: corpus_work lists what to judge, and the route writes one request for each entry.
+function checkRoute(records: Map<string, unknown>, kit: ReturnType<typeof fakeKit>, entries: object[]) {
+  route(records, 'check-corpus', { takes: 'corpus', tool: 'corpus_work', emit: 'requests', args: { namespace: 'context.corpus.namespace' } });
+  kit.answers.corpus_work = () => ({ namespace, items: entries.map((_, i) => ({ claim: 'c' + i })), requests: entries, current: 1, unchecked: [] });
+  const body = request('check-corpus');
+  (body.spec.context as Record<string, unknown>) = { task: 'check-corpus', corpus: { namespace } };
+  return body;
+}
+const entries = [{ task: 'check-claim', claim: { namespace, member: 'm', id: 'c1' } }, { task: 'check-unit', unit: { namespace, member: 'm', id: 'u1' } }];
+
+test('a split writes one request for each entry, then the record', async (t) => {
+  const { calls, kit, records, saved, server, send, result } = await setup(t);
+  const body = checkRoute(records, kit, entries);
+  await send(body);
+  await server.idle();
+  const check = body.metadata.name;
+  const items = [1, 2].map((n) => records.get(requests + '/Event/' + check + '-' + n) as any);
+  assert.deepEqual(items.map((e) => e.spec.context), entries);
+  for (const e of items) {
+    assert.deepEqual(e.metadata.labels, { check });
+    assert.equal(e.spec.reason, 'TaskRequested');
+    assert.deepEqual([e.metadata.annotations['context.chthonios.org/process'], e.metadata.annotations['context.chthonios.org/transition']], ['task', 'requested']);
+  }
+  const { spec } = result(body)!;
+  assert.equal(spec.reason, 'TaskCompleted');
+  assert.deepEqual(spec.context.items, [check + '-1', check + '-2']);
+  assert.deepEqual(spec.context.output, { namespace, current: 1, unchecked: [] });
+  assert.equal((saved.at(-1) as any).metadata.name, 'result-' + check);
+  assert.equal(calls.length, 0);
+});
+
+test('an empty split writes only the record, with no items', async (t) => {
+  const { kit, records, saved, server, send, result } = await setup(t);
+  const body = checkRoute(records, kit, []);
+  await send(body);
+  await server.idle();
+  assert.deepEqual(result(body)!.spec.context.items, []);
+  assert.equal(saved.length, 1);
+});
+
+test('a split whose writes fail leaves the request open, and running it again writes the same names', async (t) => {
+  const { kit, records, store, server, post, send, result } = await setup(t);
+  const body = checkRoute(records, kit, entries);
+  const create = store.create;
+  let refused = false;
+  store.create = async (record) => {
+    if (!refused && (record as any).metadata.name.endsWith('-2')) {
+      refused = true;
+      throw Error('HTTP 503');
+    }
+    return create(record);
+  };
+  await send(body);
+  await server.idle();
+  assert.equal(result(body), undefined);
+  await post(body);
+  await server.idle();
+  const check = body.metadata.name;
+  assert.deepEqual(result(body)!.spec.context.items, [check + '-1', check + '-2']);
+  assert.deepEqual([...records.keys()].filter((k) => k.startsWith(requests + '/Event/' + check + '-')).sort(),
+    [requests + '/Event/' + check + '-1', requests + '/Event/' + check + '-2']);
+});
+
+test('a tool answer without a requests list fails with emit', async (t) => {
+  const { kit, records, server, send, result } = await setup(t);
+  const body = checkRoute(records, kit, entries);
+  kit.answers.corpus_work = () => ({ namespace, items: [] });
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.context.failure, 'emit');
+});

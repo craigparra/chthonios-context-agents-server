@@ -234,7 +234,8 @@ export function taskServer(
       // A Verdict is about one claim or one unit, so a verdict route needs one before anything is spent.
       if (route.emit === 'verdict' && (!route.skill || (!wanted.claim && !wanted.unit))) throw new Failure('emit');
       const prepared = route.tool ? await prepare(route, { context: wanted }) : undefined;
-      if (!route.skill) outcome = { output: prepared };
+      if (route.emit === 'requests') outcome = await split(request, prepared);
+      else if (!route.skill) outcome = { output: prepared };
       else {
         const acted = await act(route, taken[0], wanted, prepared, attemptId);
         outcome = route.emit === 'verdict' ? { ...acted, verdict: await stage('emit', () => storeVerdict(wanted, prepared!, acted)) } : acted;
@@ -261,6 +262,23 @@ export function taskServer(
     resource(c.requests, core, kind, result)
       .extend({ spec: z.object({ reason: z.literal(reason), context: z.object({ attemptId: z.literal(attemptId) }) }) })
       .parse(await store.get(c.requests, kind, result));
+  }
+
+  // Writes one request for each entry in the tool's requests list, named <request>-<n> in order, and returns the record
+  // the check's results are counted against. A write that fails leaves the request open, so running it again writes the
+  // same names over again rather than new ones.
+  async function split(request: string, prepared: unknown) {
+    const { requests: entries, items: _items, ...rest } = (prepared ?? {}) as { requests?: unknown; items?: unknown };
+    if (!Array.isArray(entries) || !entries.every((e) => e && typeof e === 'object' && !Array.isArray(e))) throw new Failure('emit');
+    const items = entries.map((_, i) => `${request}-${i + 1}`);
+    for (const [i, entry] of entries.entries())
+      await store.create({
+        apiVersion: core,
+        kind,
+        metadata: { namespace: c.requests, name: items[i], labels: { check: request }, annotations: protocol },
+        spec: { type: 'Normal', reason: 'TaskRequested', time: Date.now(), note: 'Part of check ' + request, context: entry },
+      });
+    return { output: rest, items };
   }
 
   // Stores the Verdict on a judged claim or unit, and returns where it is.
