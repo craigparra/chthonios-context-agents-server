@@ -87,7 +87,10 @@ export async function measure(s: Snapshot, member: string, cases: Case[], deps: 
     reserved += worst;
     const task: Promise<void> = Promise.all(
       judged.map(async ([which, w]) => {
-        const v = await deps.judge(which, w, (which === 'faithful' ? r.claim : r.unit)!).catch((e: Error) => ({ verdict: 'failed', cost: 0, failure: e.message }));
+        const v = await deps.judge(which, w, (which === 'faithful' ? r.claim : r.unit)!).catch((e: Error) => ({
+          verdict: 'failed', cost: 0,
+          failure: [e.message, (e.cause as Error | undefined)?.message].filter(Boolean).join(': ').slice(0, 300),
+        }));
         spent += v.cost;
         r[which] = v;
       })
