@@ -6,7 +6,7 @@ import { resolveProfile } from '../src/live/provider.ts';
 import { add, fakeKit, fixture, headers, namespace, request, requests, route, token } from './live-fixture.ts';
 import { endpoint, submitted, type Call } from './live-http.ts';
 
-const config = taskSettings.parse({ requests, corpora: [namespace], source: 'urn:ledger-demo', profile: 'routine' });
+const config = taskSettings.parse({ requests, corpora: [namespace], source: 'urn:ledger-demo', profile: 'routine', poll: 3600 });
 const answer = (call: Call) =>
   JSON.stringify({ kind: 'answer', answer: 'orderNumber', evidence: [submitted(call).ref] });
 
@@ -231,7 +231,8 @@ test('several requests run side by side within the concurrency, waiting and dail
   gate.resolve();
   await server.idle();
   const outcomes = bodies.map((b) => result(b)?.spec.context.failure ?? result(b)?.spec.reason);
-  assert.deepEqual(outcomes, ['TaskCompleted', 'TaskCompleted', 'daily limit', undefined]);
+  // The fourth found no place when it was published, so it was taken from the Chthonios server once one freed.
+  assert.deepEqual(outcomes, ['TaskCompleted', 'TaskCompleted', 'daily limit', 'daily limit']);
   assert.equal(calls.length, 2);
   assert.equal((await health()).counts.attempts, 2);
 });
@@ -414,7 +415,8 @@ test('a split writes one request for each entry, then the record', async (t) => 
   assert.equal(spec.reason, 'TaskCompleted');
   assert.deepEqual(spec.context.items, [check + '-1', check + '-2']);
   assert.deepEqual(spec.context.output, { namespace, current: 1, unchecked: [] });
-  assert.equal((saved.at(-1) as any).metadata.name, 'result-' + check);
+  const order = (saved as any[]).map((r) => r.metadata.name);
+  assert.ok(order.indexOf('result-' + check) > order.indexOf(check + '-2'), order.join(' '));
   assert.equal(calls.length, 0);
 });
 
@@ -457,4 +459,75 @@ test('a tool answer without a requests list fails with emit', async (t) => {
   await send(body);
   await server.idle();
   assert.equal(result(body)!.spec.context.failure, 'emit');
+});
+
+// Waits for a result to appear, as a pull runs on its own time.
+async function until<T>(read: () => T | undefined, ms = 10_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = read();
+    if (value !== undefined) return value;
+    if (Date.now() > end) throw Error('Timed out');
+    await delay(20);
+  }
+}
+
+test('an open request is taken from the Chthonios server when no publication came', async (t) => {
+  const { records, result } = await setup(t, { poll: 1 });
+  const body = request();
+  records.set(requests + '/Event/' + body.metadata.name, body);
+  assert.equal((await until(() => result(body))).spec.reason, 'TaskCompleted');
+});
+
+test('a request that is both pulled and published runs once', async (t) => {
+  const { calls, records, post, result, server } = await setup(t, { poll: 1 });
+  const body = request();
+  records.set(requests + '/Event/' + body.metadata.name, body);
+  await post(body);
+  await delay(1500); // a pull passes while it runs or after
+  await until(() => result(body));
+  await server.idle();
+  await delay(50);
+  assert.equal(calls.length, 1);
+});
+
+test('open requests are taken oldest first', async (t) => {
+  const { records, result, saved } = await setup(t, { concurrent: 1, poll: 1 });
+  const bodies = [request(), request(), request()];
+  bodies.forEach((b, i) => {
+    b.spec.time = Date.now() - 10_000 + (2 - i); // the last is the oldest
+    records.set(requests + '/Event/' + b.metadata.name, b);
+  });
+  for (const b of bodies) await until(() => result(b));
+  const order = (saved as any[]).filter((r) => r.metadata.name.startsWith('result-')).map((r) => r.metadata.name);
+  assert.deepEqual(order, [...bodies].reverse().map((b) => 'result-' + b.metadata.name));
+});
+
+test('item and summary names are accepted, and nothing else like them', async (t) => {
+  const { server, send, result } = await setup(t);
+  const [item, summary, other] = [request(), request(), request()];
+  item.metadata.name += '-1';
+  summary.metadata.name += '-summary';
+  other.metadata.name += '-x';
+  for (const b of [item, summary, other]) await send(b);
+  await server.idle();
+  assert.equal(result(item)!.spec.reason, 'TaskCompleted');
+  assert.equal(result(summary)!.spec.reason, 'TaskCompleted');
+  assert.equal(result(other), undefined);
+  assert.equal((await server.app.inject({ url: '/health' })).json().counts.unmatched, 1);
+});
+
+test('a request left open is not taken again until the next poll', async (t) => {
+  const { kit, records, store, server, send } = await setup(t);
+  const create = store.create;
+  store.create = async (record) => {
+    if ((record as any).metadata.name.startsWith('result-')) throw Error('HTTP 503');
+    return create(record);
+  };
+  const body = request();
+  records.set(requests + '/Event/' + body.metadata.name, body);
+  await send(body);
+  await delay(500);
+  await server.idle();
+  assert.equal(kit.calls.length, 1);
 });

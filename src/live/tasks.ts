@@ -21,8 +21,12 @@ export const taskSettings = z.strictObject({
   concurrent: z.int().min(1).max(16).default(2),
   waiting: z.int().min(0).max(1000).default(32),
   daily: z.int().min(1).max(10000).default(50),
+  poll: z.int().min(1).max(3600).default(30), // seconds between looks for open requests
+  pending: z.int().min(1).max(720).default(168), // hours a request stays open to be taken
 });
 const kind = 'Event';
+// A request a person or agent made, one item of a check, or a check's summary.
+const REQUEST = /^request-[0-9a-f-]{36}(-(summary|[1-9][0-9]*))?$/;
 const ctx = 'context.chthonios.org/';
 const protocol = { [ctx + 'protocol']: '1', [ctx + 'process']: 'task', [ctx + 'transition']: 'requested' };
 // A request names its task. The route that matches it says what else the request must carry.
@@ -151,7 +155,7 @@ export function taskServer(
     native: [nativeType(core, kind)],
     workflows: {},
   };
-  const counts = { invalid: 0, unmatched: 0, duplicates: 0, dropped: 0, attempts: 0, writeFailed: 0 };
+  const counts = { invalid: 0, unmatched: 0, duplicates: 0, dropped: 0, attempts: 0, writeFailed: 0, pullFailed: 0 };
   const stop = new AbortController();
   const held = new Set<string>();
   const queue: Publication[] = [];
@@ -317,6 +321,72 @@ export function taskServer(
     };
   }
 
+  // Queues a request if it is one, unless it is already held or there is no place for it. A request with no place is
+  // taken later from the Chthonios server.
+  function offer(event: Publication) {
+    const { metadata, spec } = event.resource as Publication['resource'] & { spec?: { reason?: unknown } };
+    const annotations = metadata.annotations as Record<string, unknown> | undefined;
+    if (
+      event.verb !== 'create' ||
+      metadata.namespace !== c.requests ||
+      !REQUEST.test(metadata.name) ||
+      spec?.reason !== 'TaskRequested' ||
+      !Object.entries(protocol).every(([key, value]) => annotations?.[key] === value)
+    ) {
+      counts.unmatched++;
+    } else if (held.has(metadata.name)) {
+      counts.duplicates++;
+    } else if (held.size >= c.concurrent + c.waiting) {
+      counts.dropped++;
+    } else {
+      held.add(metadata.name);
+      queue.push(event);
+      next();
+    }
+  }
+
+  // Takes open requests from the Chthonios server, oldest first, while there are places for them. Requests and results
+  // of the last c.pending hours come in one list; a request without a result is open.
+  let pulling: Promise<void> | undefined;
+  let again = false;
+  function pull() {
+    if (stop.signal.aborted) return;
+    if (pulling) {
+      again = true;
+      return;
+    }
+    pulling = (async () => {
+      do {
+        again = false;
+        if (held.size >= c.concurrent + c.waiting) return;
+        const since = Date.now() - c.pending * 3_600_000;
+        const events = (await store.list(core, c.requests, kind, { where: ['time > ' + since], sort: 'time' })) as Publication['resource'][];
+        const answered = new Set(events.map((e) => e.metadata.name).filter((n) => n.startsWith('result-')));
+        for (const resource of events) {
+          const { name } = resource.metadata;
+          if (stop.signal.aborted || held.size >= c.concurrent + c.waiting) return;
+          if (!REQUEST.test(name) || answered.has('result-' + name) || held.has(name)) continue;
+          if ((tried.get(name) ?? 0) > Date.now() - c.poll * 1000) continue; // left open lately: wait for the next poll
+          if ((resource as { spec?: { reason?: unknown } }).spec?.reason !== 'TaskRequested') continue;
+          pulled++;
+          offer({ context: 'tasks', source: c.source, id: 'pulled-' + name, type: nativeType(core, kind), verb: 'create', resource });
+        }
+      } while (again && !stop.signal.aborted);
+    })()
+      .catch(() => {
+        counts.pullFailed++;
+      })
+      .finally(() => {
+        pulling = undefined;
+      });
+  }
+  let pulled = 0;
+  // When each request was last run, so one that is left open is tried again only at the next poll. Old entries go.
+  const tried = new Map<string, number>();
+  setInterval(() => {
+    for (const [name, time] of tried) if (time < Date.now() - c.pending * 3_600_000) tried.delete(name);
+  }, 3_600_000).unref();
+
   function next() {
     while (!stop.signal.aborted && running.size < c.concurrent && queue.length) {
       const event = queue.shift()!;
@@ -326,9 +396,11 @@ export function taskServer(
           counts.writeFailed++;
         })
         .finally(() => {
+          tried.set(event.resource.metadata.name, Date.now());
           running.delete(work);
           held.delete(event.resource.metadata.name);
           next();
+          if (!queue.length) pull();
         });
       running.add(work);
     }
@@ -344,36 +416,24 @@ export function taskServer(
         counts.invalid++;
       },
       accept(event) {
-        const { metadata, spec } = event.resource as Publication['resource'] & { spec?: { reason?: unknown } };
-        const annotations = metadata.annotations as Record<string, unknown> | undefined;
-        if (
-          event.verb !== 'create' ||
-          metadata.namespace !== c.requests ||
-          !/^request-[0-9a-f-]{36}$/.test(metadata.name) ||
-          spec?.reason !== 'TaskRequested' ||
-          !Object.entries(protocol).every(([key, value]) => annotations?.[key] === value)
-        ) {
-          counts.unmatched++;
-        } else if (held.has(metadata.name)) {
-          counts.duplicates++;
-        } else if (held.size >= c.concurrent + c.waiting) {
-          counts.dropped++;
-        } else {
-          held.add(metadata.name);
-          queue.push(event);
-          next();
-        }
+        offer(event);
       },
     },
     65536
   );
-  app.get('/health', async () => ({ state: 'ready', running: running.size, waiting: queue.length, counts }));
+  app.get('/health', async () => ({ state: 'ready', running: running.size, waiting: queue.length, pulled, counts }));
+  const timer = setInterval(pull, c.poll * 1000);
+  timer.unref();
+  setImmediate(pull);
   app.addHook('onClose', async () => {
+    clearInterval(timer);
     stop.abort();
+    await pulling;
     await Promise.all(running);
   });
+  // Waits until nothing runs and no pull is under way.
   async function idle() {
-    while (running.size) await Promise.all(running);
+    while (running.size || pulling) await Promise.all([...running, pulling]);
   }
   return { app, idle };
 }

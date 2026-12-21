@@ -16,7 +16,8 @@ export interface Store {
   get(namespace: string, kind: string, name: string): Promise<unknown>;
   document(name: string): Promise<string>;
   create(record: object): Promise<void>;
-  list(apiVersion: string, ns: string, kind: string): Promise<unknown[]>;
+  // where holds filters such as 'time > 1797808466001', which must all hold. sort names a field to sort by.
+  list(apiVersion: string, ns: string, kind: string, query?: { where?: string[]; sort?: string }): Promise<unknown[]>;
 }
 
 export function connect(url: string, authorization?: string): Store & CorpusReader {
@@ -75,11 +76,13 @@ export function connect(url: string, authorization?: string): Store & CorpusRead
       return text === undefined ? undefined : parseUnique(text);
     },
     // Follows the pages to the end.
-    async list(apiVersion, ns, kind) {
+    async list(apiVersion: string, ns: string, kind: string, query?: { where?: string[]; sort?: string }) {
       const items: unknown[] = [];
-      for (let offset = 0; ; offset += 100) {
+      const filters = (query?.where ?? []).map((w) => '&w=' + encodeURIComponent(w)).join('') +
+        (query?.sort ? '&s=' + encodeURIComponent(query.sort) : '');
+      for (let offset = 0; ; offset += 500) {
         const text = await request(
-          at(ns, kind) + '?apiVersion=' + encodeURIComponent(apiVersion) + '&offset=' + offset + '&limit=100'
+          at(ns, kind) + '?apiVersion=' + encodeURIComponent(apiVersion) + filters + '&offset=' + offset + '&limit=500'
         );
         if (text === undefined) return items;
         const page = parseUnique(text) as { metadata?: { continue?: boolean }; spec?: { items?: unknown[] } };

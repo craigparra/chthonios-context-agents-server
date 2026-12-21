@@ -57,7 +57,7 @@ function request(task = 'ledger-field', statement: object = { namespace, name: '
         'iac.chthonios.org/revision': 1,
       },
     },
-    spec: { reason: 'TaskRequested', note: 'SECRET WORDING', context: { task, statement } },
+    spec: { reason: 'TaskRequested', time: Date.now(), note: 'SECRET WORDING', context: { task, statement } },
   };
 }
 
@@ -105,16 +105,29 @@ function fixture() {
     async read(_api, ns, kind, key) {
       return records.get([ns, kind, key].join('/'));
     },
-    async list(_api, ns, kind) {
-      return [...records].filter(([key]) => key.startsWith(ns + '/' + kind + '/')).map(([, value]) => value);
+    // Filters on time only, as the agent server asks for it: 'time > <ms>', sorted by time.
+    async list(_api: string, ns: string, kind: string, query?: { where?: string[]; sort?: string }) {
+      let found = [...records].filter(([key]) => key.startsWith(ns + '/' + kind + '/')).map(([, value]) => value as any);
+      for (const w of query?.where ?? []) {
+        const after = /^time > (\d+)$/.exec(w);
+        if (!after) throw Error('Unsupported filter ' + w);
+        found = found.filter((r) => Number(r.spec?.time) > Number(after[1]));
+      }
+      if (query?.sort === 'time') found.sort((a, b) => Number(a.spec?.time) - Number(b.spec?.time));
+      return found;
     },
     async file() {
       return undefined;
     },
     async create(record) {
+      // As the Chthonios server does, each write raises the stored revision.
       const { kind, metadata } = record as { kind: string; metadata: { namespace: string; name: string } };
       saved.push(record);
-      records.set(metadata.namespace + '/' + kind + '/' + metadata.name, structuredClone(record));
+      const key = metadata.namespace + '/' + kind + '/' + metadata.name;
+      const before = (records.get(key) as { metadata?: { annotations?: Record<string, unknown> } } | undefined)?.metadata?.annotations;
+      const stored = structuredClone(record) as { metadata: { annotations?: Record<string, unknown> } };
+      stored.metadata.annotations = { ...stored.metadata.annotations, 'iac.chthonios.org/revision': Number(before?.['iac.chthonios.org/revision'] ?? 0) + 1 };
+      records.set(key, stored);
     },
   };
   const doc = add(records, 'analyst', 'PersonaProfile', 'PERSONA.md');
