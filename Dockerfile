@@ -2,8 +2,6 @@
 FROM node:24-slim
 WORKDIR /app
 COPY package.json package-lock.json ./
-# The toolkit, packed from a local build until a version with the corpus tools is published.
-COPY vendor ./vendor
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY LICENSE VERSION ./
 COPY src ./src

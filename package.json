@@ -25,7 +25,7 @@
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.120",
     "@ai-sdk/openai-compatible": "3.0.105",
-    "@chthonios/context-agents": "file:vendor/chthonios-context-agents.tgz",
+    "@chthonios/context-agents": "0.1.14",
     "@modelcontextprotocol/sdk": "1.32.2",
     "ai": "7.1.5",
     "fastify": "5.8.4",

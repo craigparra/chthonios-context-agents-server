@@ -10,15 +10,11 @@ your CLI session ──> Chthonios :18080 ──> agents
 
 > **Development only.** The `standalone` profile has public passwords and no roles. Data is kept in a Docker volume until you [remove it](#remove).
 
-You need Docker, Node.js 24, the [`chthonios-context-agents`](../../chthonios-context-agents/README.md) and [`chthonios-context`](../../chthonios-context/README.md) checkouts beside this one, and an OpenCode key. Run these from the root of this repository.
+You need Docker, Node.js 24, the [`chthonios-context-agents`](../../chthonios-context-agents/README.md) checkout beside this one, and an OpenCode key. Run these from the root of this repository.
 
 ## 1. Start
 
-The published images don't run routes yet, so build the agents server here. Its image holds the toolkit packed in [`vendor/`](../vendor).
-
 ```sh
-docker build -t chthonios/context-agents-server:local .
-export AGENTS_TAG=local
 export AGENT_SENDER_TOKEN=$(openssl rand -hex 32)
 read -rs 'OPENCODE_API_KEY?OpenCode key: ' && export OPENCODE_API_KEY
 docker compose -f deploy/compose.yml up -d
@@ -28,11 +24,8 @@ docker compose -f deploy/compose.yml up -d
 
 Loading the pack takes about two minutes.
 
-The routes need the pack's `agent` vocabulary, which no published pack has yet. Install the pack from the checkout:
-
 ```sh
-(cd ../chthonios-context/installer && npm run bundle)
-node ../chthonios-context/installer/bin/chthonios-context.js install --server http://localhost:18080/iac --eval standalone
+npx @chthonios/context@0.1.8 install --server http://localhost:18080/iac --eval standalone
 node deploy/setup.mjs
 ```
 
@@ -83,7 +76,7 @@ A check of a corpus needs the corpus loaded and indexed, as `chth-ctx-ingest` le
 | --- | --- |
 | `CHTHONIOS_PORT` | `18080`. Change `mcp.json` to match |
 | `CHTHONIOS_TAG`, `AGENTS_TAG` | `unstable` |
-| `EVAL_TAG` | `0.1.7` |
+| `EVAL_TAG` | `0.1.8` |
 
 [`config/`](config) holds the [task settings](../docs/named-tasks.md#configure) and [model profiles](../docs/live-agents.md#configure-a-profile). Tasks may read any namespace. To limit them, list the namespaces in `corpora` and restart `agents`. The `frontier` profile uses Claude and needs `ANTHROPIC_API_KEY`. The stack runs `routine` unless you change `profile`.
 
