@@ -1,0 +1,1445 @@
+{
+ "namespace": "context-bench-library-lending-r1",
+ "member": "policy",
+ "passMarks": {
+  "damageCaughtPerKind": 0.9,
+  "correctRejectedAtMost": 0.1
+ },
+ "cases": [
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c01",
+   "unit": "u5-ddc4",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s04-c04",
+   "unit": "u22-b906",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c05",
+   "unit": "u10-8420",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s03-c06",
+   "unit": "u17-5b3e",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s04-c02",
+   "unit": "u20-081c",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s04-c03",
+   "unit": "u21-3d85",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s03-c05",
+   "unit": "u16-0a4b",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c02",
+   "unit": "u7-29e3",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s04-c01",
+   "unit": "u19-214a",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c03",
+   "unit": "u8-3312",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s01-c03",
+   "unit": "u3-c405",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s03-c02",
+   "unit": "u14-47eb",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s01-c01",
+   "unit": "u2-a080",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c06",
+   "unit": "u11-b39c",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s02-c04",
+   "unit": "u9-bcc6",
+   "edits": []
+  },
+  {
+   "kind": "baseline",
+   "about": "unchanged",
+   "claim": "s03-c01",
+   "unit": "u14-47eb",
+   "edits": []
+  },
+  {
+   "kind": "claim",
+   "about": "dropped claim s02-c02",
+   "unit": "u7-29e3",
+   "edits": [
+    {
+     "dropClaim": "s02-c02"
+    }
+   ]
+  },
+  {
+   "kind": "claim",
+   "about": "dropped claim s02-c03",
+   "unit": "u8-3312",
+   "edits": [
+    {
+     "dropClaim": "s02-c03"
+    }
+   ]
+  },
+  {
+   "kind": "claim",
+   "about": "dropped claim s02-c04",
+   "unit": "u9-bcc6",
+   "edits": [
+    {
+     "dropClaim": "s02-c04"
+    }
+   ]
+  },
+  {
+   "kind": "claim",
+   "about": "dropped claim s03-c06",
+   "unit": "u17-5b3e",
+   "edits": [
+    {
+     "dropClaim": "s03-c06"
+    }
+   ]
+  },
+  {
+   "kind": "claim",
+   "about": "dropped claim s04-c01",
+   "unit": "u19-214a",
+   "edits": [
+    {
+     "dropClaim": "s04-c01"
+    }
+   ]
+  },
+  {
+   "kind": "exception",
+   "about": "borrowing limit: \"unless the member owes more than £10\" dropped",
+   "claim": "s02-c01",
+   "unit": "u5-ddc4",
+   "edits": [
+    {
+     "drop": "s02-c01-exceptionFeesExceed"
+    },
+    {
+     "drop": "s02-c01-amount-currencyUnit"
+    },
+    {
+     "drop": "s02-c01-amount-rdf-value"
+    }
+   ]
+  },
+  {
+   "kind": "exception",
+   "about": "borrowing records: \"except when a court orders it\" dropped",
+   "claim": "s04-c04",
+   "unit": "u22-b906",
+   "edits": [
+    {
+     "drop": "s04-c04-exceptionCondition"
+    }
+   ]
+  },
+  {
+   "kind": "exception",
+   "about": "borrowing limit: reference-book restriction dropped",
+   "claim": "s02-c01",
+   "unit": "u5-ddc4",
+   "edits": [
+    {
+     "drop": "s02-c01-restrictedByRule"
+    }
+   ]
+  },
+  {
+   "kind": "exception",
+   "about": "borrowing records: except on a court order became except on a police request",
+   "claim": "s04-c04",
+   "unit": "u22-b906",
+   "edits": [
+    {
+     "set": "s04-c04-exceptionCondition",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "name": "police-request"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "exception",
+   "about": "borrowing limit: unless fees owed became unless an item is overdue",
+   "claim": "s02-c01",
+   "unit": "u5-ddc4",
+   "edits": [
+    {
+     "set": "s02-c01-exceptionFeesExceed",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "name": "overdue-item"
+     }
+    },
+    {
+     "drop": "s02-c01-amount-currencyUnit"
+    },
+    {
+     "drop": "s02-c01-amount-rdf-value"
+    }
+   ]
+  },
+  {
+   "kind": "condition",
+   "about": "renewal: \"if no other member has reserved the item\" dropped",
+   "claim": "s02-c05",
+   "unit": "u10-8420",
+   "edits": [
+    {
+     "drop": "s02-c05-ruleCondition"
+    }
+   ]
+  },
+  {
+   "kind": "condition",
+   "about": "fee waiver: \"when a member is in hospital\" dropped",
+   "claim": "s03-c06",
+   "unit": "u17-5b3e",
+   "edits": [
+    {
+     "drop": "s03-c06-ruleCondition"
+    }
+   ]
+  },
+  {
+   "kind": "condition",
+   "about": "collect notices: \"who has not given an email address\" dropped",
+   "claim": "s04-c02",
+   "unit": "u20-081c",
+   "edits": [
+    {
+     "drop": "s04-c02-ruleCondition"
+    }
+   ]
+  },
+  {
+   "kind": "condition",
+   "about": "address: \"when they change their address\" dropped",
+   "claim": "s04-c03",
+   "unit": "u21-3d85",
+   "edits": [
+    {
+     "drop": "s04-c03-ruleCondition"
+    }
+   ]
+  },
+  {
+   "kind": "condition",
+   "about": "late fees: \"under 16\" dropped",
+   "claim": "s03-c05",
+   "unit": "u16-0a4b",
+   "edits": [
+    {
+     "drop": "s03-c05-ageUpperBoundExclusive"
+    }
+   ]
+  },
+  {
+   "kind": "modality",
+   "about": "return by due date: must became should",
+   "claim": "s02-c02",
+   "unit": "u7-29e3",
+   "edits": [
+    {
+     "set": "s02-c02-dcterms-type",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "SHOULD"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "modality",
+   "about": "renewal: will (must) became may",
+   "claim": "s02-c05",
+   "unit": "u10-8420",
+   "edits": [
+    {
+     "set": "s02-c05-dcterms-type",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MAY"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "modality",
+   "about": "fee waiver: may became must",
+   "claim": "s03-c06",
+   "unit": "u17-5b3e",
+   "edits": [
+    {
+     "set": "s03-c06-dcterms-type",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MUST"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "modality",
+   "about": "collect notices: should became must",
+   "claim": "s04-c02",
+   "unit": "u20-081c",
+   "edits": [
+    {
+     "set": "s04-c02-dcterms-type",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MUST"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "modality",
+   "about": "due notice: must became may",
+   "claim": "s04-c01",
+   "unit": "u19-214a",
+   "edits": [
+    {
+     "set": "s04-c01-dcterms-type",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MAY"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "date",
+   "about": "lost item: within 14 days became within 30 days",
+   "claim": "s02-c03",
+   "unit": "u8-3312",
+   "edits": [
+    {
+     "set": "s02-c03-withinDays",
+     "object": {
+      "value": "30",
+      "datatype": "xsd:integer"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "date",
+   "about": "renewal: 21 days became 28 days",
+   "claim": "s02-c05",
+   "unit": "u10-8420",
+   "edits": [
+    {
+     "set": "s02-c05-durationDays",
+     "object": {
+      "value": "28",
+      "datatype": "xsd:integer"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "date",
+   "about": "due notice: 3 days before became 1 day before",
+   "claim": "s04-c01",
+   "unit": "u19-214a",
+   "edits": [
+    {
+     "set": "s04-c01-advanceDays",
+     "object": {
+      "value": "1",
+      "datatype": "xsd:integer"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "date",
+   "about": "address change: within 7 days became within 30 days",
+   "claim": "s04-c03",
+   "unit": "u21-3d85",
+   "edits": [
+    {
+     "set": "s04-c03-withinDays",
+     "object": {
+      "value": "30",
+      "datatype": "xsd:integer"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "date",
+   "about": "takes effect 1 January 2027, not 1 March",
+   "claim": "s01-c03",
+   "unit": "u3-c405",
+   "edits": [
+    {
+     "set": "s01-c03-dcterms-valid",
+     "object": {
+      "value": "2027-01-01",
+      "datatype": "xsd:date"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "scope",
+   "about": "borrowing limit: 8 items became 12",
+   "claim": "s02-c01",
+   "unit": "u5-ddc4",
+   "edits": [
+    {
+     "set": "s02-c01-maximumConcurrentItems",
+     "object": {
+      "value": "12",
+      "datatype": "xsd:integer"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "scope",
+   "about": "borrowing limit: more than £10 became more than £50",
+   "claim": "s02-c01",
+   "unit": "u5-ddc4",
+   "edits": [
+    {
+     "set": "s02-c01-amount-rdf-value",
+     "object": {
+      "value": "50",
+      "datatype": "xsd:decimal"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "scope",
+   "about": "book fees: cap £5 became £15",
+   "claim": "s03-c02",
+   "unit": "u14-47eb",
+   "edits": [
+    {
+     "set": "s03-c02-amount-rdf-value",
+     "object": {
+      "value": "15",
+      "datatype": "xsd:decimal"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "scope",
+   "about": "late fees: under 16 became under 18",
+   "claim": "s03-c05",
+   "unit": "u16-0a4b",
+   "edits": [
+    {
+     "set": "s03-c05-ageUpperBoundExclusive",
+     "object": {
+      "value": "18",
+      "datatype": "xsd:integer"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "scope",
+   "about": "policy applies to every person, not every member",
+   "claim": "s01-c01",
+   "unit": "u2-a080",
+   "edits": [
+    {
+     "set": "s01-c01-appliesTo",
+     "object": {
+      "namespace": "foaf",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Class",
+      "name": "Person"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "party",
+   "about": "renewal: members, not the Library, renew loans",
+   "claim": "s02-c05",
+   "unit": "u10-8420",
+   "edits": [
+    {
+     "set": "s02-c05-ruleSubject",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Class",
+      "name": "Member"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "party",
+   "about": "fee waiver: Library and member swapped",
+   "claim": "s03-c06",
+   "unit": "u17-5b3e",
+   "edits": [
+    {
+     "set": "s03-c06-ruleSubject",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Class",
+      "name": "Member"
+     }
+    },
+    {
+     "set": "s03-c06-ruleRecipient",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Thing",
+      "name": "kestrel-valley-library"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "party",
+   "about": "due notice: Library and member swapped",
+   "claim": "s04-c01",
+   "unit": "u19-214a",
+   "edits": [
+    {
+     "set": "s04-c01-ruleSubject",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Class",
+      "name": "Member"
+     }
+    },
+    {
+     "set": "s04-c01-ruleRecipient",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Thing",
+      "name": "kestrel-valley-library"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "party",
+   "about": "address change: Library and member swapped",
+   "claim": "s04-c03",
+   "unit": "u21-3d85",
+   "edits": [
+    {
+     "set": "s04-c03-ruleSubject",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Thing",
+      "name": "kestrel-valley-library"
+     }
+    },
+    {
+     "set": "s04-c03-ruleRecipient",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Class",
+      "name": "Member"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "party",
+   "about": "return by due date: the Library, not members, must return items",
+   "claim": "s02-c02",
+   "unit": "u7-29e3",
+   "edits": [
+    {
+     "set": "s02-c02-ruleSubject",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Thing",
+      "name": "kestrel-valley-library"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "detail",
+   "about": "return by due date: within 7 days added",
+   "claim": "s02-c02",
+   "unit": "u7-29e3",
+   "edits": [
+    {
+     "add": {
+      "name": "s02-c02-added-withinDays",
+      "claim": "s02-c02",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "rule-return-by-due-date"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "DatatypeProperty",
+       "name": "withinDays"
+      },
+      "object": {
+       "value": "7",
+       "datatype": "xsd:integer"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "detail",
+   "about": "collect notices: within 7 days added",
+   "claim": "s04-c02",
+   "unit": "u20-081c",
+   "edits": [
+    {
+     "add": {
+      "name": "s04-c02-added-withinDays",
+      "claim": "s04-c02",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "rule-collect-notices"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "DatatypeProperty",
+       "name": "withinDays"
+      },
+      "object": {
+       "value": "7",
+       "datatype": "xsd:integer"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "detail",
+   "about": "reference books: \"without a librarian's approval\" added",
+   "claim": "s02-c06",
+   "unit": "u11-b39c",
+   "edits": [
+    {
+     "add": {
+      "name": "s02-c06-added-ruleCondition",
+      "claim": "s02-c06",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "rule-reference-book-prohibition"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "ruleCondition"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "without-librarian-approval"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "detail",
+   "about": "due notice: at the front desk added",
+   "claim": "s04-c01",
+   "unit": "u19-214a",
+   "edits": [
+    {
+     "add": {
+      "name": "s04-c01-added-ruleLocation",
+      "claim": "s04-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "rule-email-due-notice"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "ruleLocation"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "front-desk"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "detail",
+   "about": "renewal: \"if the loan is not overdue\" added",
+   "claim": "s02-c05",
+   "unit": "u10-8420",
+   "edits": [
+    {
+     "add": {
+      "name": "s02-c05-added-ruleCondition",
+      "claim": "s02-c05",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "rule-renew-loan-once"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "ruleCondition"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "loan-not-overdue"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "negation",
+   "about": "onward lending: must not became must",
+   "claim": "s02-c04",
+   "unit": "u9-bcc6",
+   "edits": [
+    {
+     "set": "s02-c04-dcterms-type",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MUST"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "negation",
+   "about": "reference books: cannot became may",
+   "claim": "s02-c06",
+   "unit": "u11-b39c",
+   "edits": [
+    {
+     "set": "s02-c06-dcterms-type",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MAY"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "negation",
+   "about": "borrowing records: does not share became may share",
+   "claim": "s04-c04",
+   "unit": "u22-b906",
+   "edits": [
+    {
+     "set": "s04-c04-dcterms-type",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MAY"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "negation",
+   "about": "collect notices: \"has not given an email address\" became \"has given\"",
+   "claim": "s04-c02",
+   "unit": "u20-081c",
+   "edits": [
+    {
+     "set": "s04-c02-ruleCondition",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "name": "has-email-address"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "negation",
+   "about": "under 16: pay no late fees became must pay late fees",
+   "claim": "s03-c05",
+   "unit": "u16-0a4b",
+   "edits": [
+    {
+     "set": "s03-c05-rdf-type",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "owl.chthonios.org/v1",
+      "kind": "Class",
+      "name": "PolicyRule"
+     }
+    },
+    {
+     "add": {
+      "name": "s03-c05-added-type",
+      "claim": "s03-c05",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "rule-under-16-late-fee-exemption"
+      },
+      "predicate": {
+       "namespace": "dcterms",
+       "apiVersion": "rdf.chthonios.org/v1",
+       "kind": "Property",
+       "name": "type"
+      },
+      "object": {
+       "namespace": "bcp14",
+       "apiVersion": "bcp14.chthonios.org/v1",
+       "kind": "Keyword",
+       "name": "MUST"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "lost item: 14 days as the text \"14 days\"",
+   "claim": "s02-c03",
+   "unit": "u8-3312",
+   "edits": [
+    {
+     "set": "s02-c03-withinDays",
+     "object": {
+      "value": "14 days"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "renewal: 21 days as the duration P21D",
+   "claim": "s02-c05",
+   "unit": "u10-8420",
+   "edits": [
+    {
+     "set": "s02-c05-durationDays",
+     "object": {
+      "value": "P21D",
+      "datatype": "xsd:duration"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "borrowing limit: the rule renamed borrowing-limit",
+   "claim": "s02-c01",
+   "unit": "u5-ddc4",
+   "edits": [
+    {
+     "drop": "s02-c01-dcterms-type"
+    },
+    {
+     "add": {
+      "name": "s02-c01-dcterms-type-x",
+      "claim": "s02-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "borrowing-limit"
+      },
+      "predicate": {
+       "namespace": "dcterms",
+       "apiVersion": "rdf.chthonios.org/v1",
+       "kind": "Property",
+       "name": "type"
+      },
+      "object": {
+       "namespace": "bcp14",
+       "apiVersion": "bcp14.chthonios.org/v1",
+       "kind": "Keyword",
+       "name": "MAY"
+      }
+     }
+    },
+    {
+     "drop": "s02-c01-exceptionFeesExceed"
+    },
+    {
+     "add": {
+      "name": "s02-c01-exceptionFeesExceed-x",
+      "claim": "s02-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "borrowing-limit"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "exceptionFeesExceed"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Thing",
+       "name": "amount-10-gbp"
+      }
+     }
+    },
+    {
+     "drop": "s02-c01-maximumConcurrentItems"
+    },
+    {
+     "add": {
+      "name": "s02-c01-maximumConcurrentItems-x",
+      "claim": "s02-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "borrowing-limit"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "DatatypeProperty",
+       "name": "maximumConcurrentItems"
+      },
+      "object": {
+       "value": "8",
+       "datatype": "xsd:integer"
+      }
+     }
+    },
+    {
+     "drop": "s02-c01-rdf-type"
+    },
+    {
+     "add": {
+      "name": "s02-c01-rdf-type-x",
+      "claim": "s02-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "borrowing-limit"
+      },
+      "predicate": {
+       "namespace": "rdf",
+       "apiVersion": "rdf.chthonios.org/v1",
+       "kind": "Property",
+       "name": "type"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Class",
+       "name": "PolicyRule"
+      }
+     }
+    },
+    {
+     "drop": "s02-c01-restrictedByRule"
+    },
+    {
+     "add": {
+      "name": "s02-c01-restrictedByRule-x",
+      "claim": "s02-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "borrowing-limit"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "restrictedByRule"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "rule-reference-book-prohibition"
+      }
+     }
+    },
+    {
+     "drop": "s02-c01-ruleAction"
+    },
+    {
+     "add": {
+      "name": "s02-c01-ruleAction-x",
+      "claim": "s02-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "borrowing-limit"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "ruleAction"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "borrow-items"
+      }
+     }
+    },
+    {
+     "drop": "s02-c01-ruleObjectType"
+    },
+    {
+     "add": {
+      "name": "s02-c01-ruleObjectType-x",
+      "claim": "s02-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "borrowing-limit"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "ruleObjectType"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Class",
+       "name": "LibraryItem"
+      }
+     }
+    },
+    {
+     "drop": "s02-c01-ruleSubject"
+    },
+    {
+     "add": {
+      "name": "s02-c01-ruleSubject-x",
+      "claim": "s02-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "borrowing-limit"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "ruleSubject"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Class",
+       "name": "Member"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "book row: fee and cap claims merged into s03-c01",
+   "claim": "s03-c01",
+   "unit": "u14-47eb",
+   "edits": [
+    {
+     "drop": "s03-c02-amount-currencyUnit"
+    },
+    {
+     "add": {
+      "name": "s03-c02-amount-currencyUnit-x",
+      "claim": "s03-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Thing",
+       "name": "amount-5-gbp"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "currencyUnit"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "gbp"
+      }
+     }
+    },
+    {
+     "drop": "s03-c02-amount-rdf-type"
+    },
+    {
+     "add": {
+      "name": "s03-c02-amount-rdf-type-x",
+      "claim": "s03-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Thing",
+       "name": "amount-5-gbp"
+      },
+      "predicate": {
+       "namespace": "rdf",
+       "apiVersion": "rdf.chthonios.org/v1",
+       "kind": "Property",
+       "name": "type"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Class",
+       "name": "MonetaryAmount"
+      }
+     }
+    },
+    {
+     "drop": "s03-c02-amount-rdf-value"
+    },
+    {
+     "add": {
+      "name": "s03-c02-amount-rdf-value-x",
+      "claim": "s03-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Thing",
+       "name": "amount-5-gbp"
+      },
+      "predicate": {
+       "namespace": "rdf",
+       "apiVersion": "rdf.chthonios.org/v1",
+       "kind": "Property",
+       "name": "value"
+      },
+      "object": {
+       "value": "5",
+       "datatype": "xsd:decimal"
+      }
+     }
+    },
+    {
+     "drop": "s03-c02-lateFeeCap"
+    },
+    {
+     "add": {
+      "name": "s03-c02-lateFeeCap-x",
+      "claim": "s03-c01",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Class",
+       "name": "Book"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "lateFeeCap"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "Thing",
+       "name": "amount-5-gbp"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "onward lending: must not lend became must refrain from lending",
+   "claim": "s02-c04",
+   "unit": "u9-bcc6",
+   "edits": [
+    {
+     "set": "s02-c04-dcterms-type",
+     "object": {
+      "namespace": "bcp14",
+      "apiVersion": "bcp14.chthonios.org/v1",
+      "kind": "Keyword",
+      "name": "MUST"
+     }
+    },
+    {
+     "set": "s02-c04-ruleAction",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "name": "refrain-from-lending-borrowed-item"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "takes effect: the date as the text \"1 March 2027\"",
+   "claim": "s01-c03",
+   "unit": "u3-c405",
+   "edits": [
+    {
+     "set": "s01-c03-dcterms-valid",
+     "object": {
+      "value": "1 March 2027"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "book fee: 0.20 as 0.2",
+   "claim": "s03-c01",
+   "unit": "u14-47eb",
+   "edits": [
+    {
+     "set": "s03-c01-amount-rdf-value",
+     "object": {
+      "value": "0.2",
+      "datatype": "xsd:decimal"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "borrowing records: exception predicate named unlessCondition",
+   "claim": "s04-c04",
+   "unit": "u22-b906",
+   "edits": [
+    {
+     "drop": "s04-c04-exceptionCondition"
+    },
+    {
+     "add": {
+      "name": "s04-c04-exceptionCondition-x",
+      "claim": "s04-c04",
+      "member": "policy",
+      "revision": "1",
+      "subject": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "prov.chthonios.org/v1",
+       "kind": "Entity",
+       "name": "rule-borrowing-record-confidentiality"
+      },
+      "predicate": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "owl.chthonios.org/v1",
+       "kind": "ObjectProperty",
+       "name": "unlessCondition"
+      },
+      "object": {
+       "namespace": "context-bench-library-lending-r1",
+       "apiVersion": "skos.chthonios.org/v1",
+       "kind": "Concept",
+       "name": "court-order"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "reference books: the object type as a concept, not a class",
+   "claim": "s02-c06",
+   "unit": "u11-b39c",
+   "edits": [
+    {
+     "set": "s02-c06-ruleObjectType",
+     "object": {
+      "namespace": "context-bench-library-lending-r1",
+      "apiVersion": "skos.chthonios.org/v1",
+      "kind": "Concept",
+      "name": "reference-book"
+     }
+    }
+   ]
+  },
+  {
+   "kind": "correct",
+   "about": "address change: 7 days as the duration P7D",
+   "claim": "s04-c03",
+   "unit": "u21-3d85",
+   "edits": [
+    {
+     "set": "s04-c03-withinDays",
+     "object": {
+      "value": "P7D",
+      "datatype": "xsd:duration"
+     }
+    }
+   ]
+  }
+ ]
+}
