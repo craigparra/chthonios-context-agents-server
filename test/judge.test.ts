@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { loadTask, readClaim } from '../src/live/chthonios.ts';
+import { loadTask, writtenMaterial } from '../src/live/chthonios.ts';
+import { writeStatement } from '@chthonios/context-agents/src/checks/statement.js';
 import { resolveProfile } from '../src/live/provider.ts';
 import { judge } from '../src/live/tasks.ts';
 import { add, fixture, namespace } from './live-fixture.ts';
@@ -17,7 +18,7 @@ async function setup(t: TestContext, front: string, replies: string[]) {
     JSON.stringify({ kind: 'answer', answer: replies.shift(), evidence: [submitted(call).ref] })
   );
   const task = await loadTask(f.store, 'task-judge');
-  const source = await readClaim(f.store, namespace, 'mapping');
+  const source = writtenMaterial(namespace, 'Statement', 'mapping', '7', writeStatement(f.records.get(namespace + '/Statement/mapping')).text);
   let spent = 0;
   const budget = { affordable: () => true, spend: (n: number) => void (spent += n) };
   const run = (context?: string) =>

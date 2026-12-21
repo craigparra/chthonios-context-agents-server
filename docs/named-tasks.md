@@ -1,15 +1,31 @@
 # Named tasks
 
-**A request names a task, and an agent enacts it.** People ask through [the secretary](secretary.md). Chthonios publishes the request to this server, which writes the result back to Chthonios.
+**A request names a task, and the agent server does what the task's route says.** People ask through [the secretary](secretary.md). Chthonios publishes the request to the agent server, which writes the result back to Chthonios.
 
 ## What makes a task
 
-A task is a released kit Skill named `task-<name>`. It holds one `SKILL.md` and requires exactly one PersonaProfile, the agent that does the work. The server loads both when a request arrives, so releasing a skill adds a task without a restart.
+A task is an `AgentRoute` (`agent.chthonios.org/v1`) in the requests namespace. A route says:
 
-| Example | Does |
-| --- | --- |
-| [`ledger-field`](../examples/tasks/ledger-field/SKILL.md) | Finds the order field Ledger reads |
-| [`evidence-check`](../examples/tasks/evidence-check/SKILL.md), with the persona [`evidence-checker`](../examples/tasks/evidence-checker/PERSONA.md) | Judges whether any Statement's evidence supports its claim |
+- `task`: the name a request gives in `spec.context.task`. Exactly one route must match it.
+- `takes`: what the request must carry, such as `statement`, `claim`, `unit` or `corpus`. Exactly one of them.
+- `tool` and `args`: the kit tool that prepares the input, and a JSON object of its arguments, each a dotted path into the request's `spec`.
+- `skill` and `persona`: the released kit Skill a model enacts on what the tool wrote, and optionally its persona.
+- `profile`: the [model profile](live-agents.md#configure-a-profile). Without it, the settings' `profile`.
+- `emit`: what the agent server writes. `result` writes the result Event. `verdict` also stores a `Verdict` for a judged claim or unit. `requests` writes one request for each entry in the tool's `requests` list.
+
+A route needs a tool, a skill or both. The agent server reads the routes for each request, so a new or changed route applies without a restart. [`deploy/routes.yaml`](../deploy/routes.yaml) holds the routes for every task the deployment offers. To add a task, add a route there, or apply one to the Chthonios server.
+
+A skill is a released kit Skill. It holds one `SKILL.md` and requires exactly one PersonaProfile, the agent that does the work. The agent server loads both when a request arrives.
+
+| Task | Tool | Skill | Does |
+| --- | --- | --- | --- |
+| `ledger-field` | `write_statement` | [`task-ledger-field`](../examples/tasks/ledger-field/SKILL.md) | Finds the order field Ledger reads |
+| `evidence-check` | `write_statement` | [`task-evidence-check`](../examples/tasks/evidence-check/SKILL.md), with the persona [`evidence-checker`](../examples/tasks/evidence-checker/PERSONA.md) | Judges whether a Statement's evidence supports its claim |
+| `check-corpus` | `corpus_work` | | Writes one request for each claim and unit of a corpus to judge |
+| `check-claim`, `check-unit` | `write_claim`, `write_unit` | `task-evidence-check`, `task-completeness-check` | Judge one claim or unit, and store a `Verdict` |
+| `summarise-check` | `corpus_summary` | | Summarises a check once every item has a result |
+
+The tools come from the toolkit, `@chthonios/context-agents`. The agent server runs its MCP server as a child process.
 
 ### Tasks that judge
 
@@ -34,17 +50,11 @@ Repeats show whether the model is steady. They aren't independent evidence, beca
 
 ### What a task takes
 
-A request names one Statement, one claim or one unit of a corpus. A task says which it takes, and refuses the others:
-
-```yaml
-takes: statement, claim
-```
-
-Without `takes`, a task takes one Statement.
+A request names one Statement, one claim or one unit of a corpus, or a corpus. The route's `takes` says which, and the request fails with `task input` if it carries none of them, or more than one.
 
 ### What the agent sees
 
-For one Statement, the agent receives its current claim and evidence as JSON.
+The agent sees exactly what the route's tool wrote. For one Statement, `write_statement` writes its current claim and evidence as JSON.
 
 ```json
 {
@@ -55,7 +65,7 @@ For one Statement, the agent receives its current claim and evidence as JSON.
 
 References are shown as `<namespace>:<name>`. Labels aren't looked up, so a claim made of opaque names is hard to judge.
 
-For a claim or a unit, code writes it out from the corpus, its ledger and its Statements. No model writes any of it.
+For a claim or a unit, `write_claim` or `write_unit` writes it out from the corpus, its ledger and its Statements. No model writes any of it.
 
 ```text
 Section: Duties
@@ -84,12 +94,16 @@ Start from [`examples/tasks/server.json`](../examples/tasks/server.json).
 | Setting | Means |
 | --- | --- |
 | `requests` | The namespace that holds requests and results |
-| `corpora` | If given, the only namespaces whose Statements may be sent to the model provider. Leave it out to allow any |
+| `corpora` | If given, the only namespaces a request may name. Leave it out to allow any |
 | `source` | The `ce-source` that Chthonios sends |
-| `profile` | The [model profile](live-agents.md#configure-a-profile) |
+| `profile` | The [model profile](live-agents.md#configure-a-profile) for a route that names none |
 | `base`, `publisher`, `port` | As for the [triggered analyst](triggered-analyst.md) |
 | `concurrent`, `waiting` | How many requests run and wait at once. Defaults are 2 and 32 |
 | `daily` | Model calls allowed in any 24 hours. The default is 50. A restart resets the count |
+| `poll` | Seconds between looks for open requests on the Chthonios server. The default is 30 |
+| `pending` | Hours a request stays open to be taken. The default is 168 |
+
+`CHTHONIOS_MCP_CONFIG` names the toolkit's MCP configuration, whose profile points at the Chthonios server. The image sets it to `/config/kit-mcp.json`.
 
 Configure Chthonios to publish Event creations in the `requests` namespace to `/events`. Anyone who can write Events there can spend model calls within these limits, so restrict who can.
 
@@ -116,7 +130,7 @@ spec:
     statement: { namespace: ledger-demo, name: ledger-mapping }
 ```
 
-In place of `statement`, a request may name one claim or one unit of a corpus member, by its ID in the member's ledger:
+In place of `statement`, a request may name one claim or one unit of a corpus member, by its ID in the member's ledger, or a corpus:
 
 ```yaml
     claim: { namespace: context-bench-supplier-handbook-r4, member: supplier-handbook, id: s02-c01 }
@@ -125,16 +139,22 @@ In place of `statement`, a request may name one claim or one unit of a corpus me
 
 A request names exactly one. Claim IDs are unique only within one ledger, so `member` is required.
 
+A request is named `request-<uuid>`. A check's item requests are `<check>-1`, `<check>-2` and so on, in the order the tool gave them, and its summary request is `<check>-summary`. Each item carries the label `check: <check>`.
+
 The result is `result-<request name>`, with reason `TaskCompleted` or `TaskFailed`. Its context holds the request, the answer with its evidence and kit versions, or the `failure`. A failed model call adds a short `detail`, such as `Reply reached the output limit`.
 
-A claim or unit result adds `judged`: the `member`, the `sourceDigest` of its source, each Statement's `name` and `revision`, and the `text` the agent saw. A rejection from a judge that reports one adds:
+A route without a skill puts the tool's answer in `output`. A `requests` route's result also lists the item requests it wrote in `items`, and is the record a check's results are counted against. A `verdict` route's result names the stored `Verdict` in `verdict`. A result keeps the request's `check` label.
+
+A judged result adds `judged`: the `text` the agent saw, each Statement's `name` and `revision`, and for a claim or unit the `sourceDigest` of its source. A rejection from a judge that reports one adds:
 
 - `correction`: the claim as it should read, from a line `Correction: …` in the answer.
 - `omissions`: what a unit's claims leave out, from lines `- <kind> | "<words>" | <what to add>`. The kind is `fact`, `condition`, `exception`, `date`, `party` or `modality`. An omission whose words aren't in the unit or its context is dropped. An `incomplete` answer with none left is unusable, and is tried once more.
 
 They come from the first run that gave the final verdict. An `unsure` result has neither.
 
-The server re-reads the request from Chthonios before acting. `note` is never sent to the model. An existing result prevents a second run.
+The agent server re-reads the request from Chthonios before acting. `note` is never sent to the model. An existing result prevents a second run.
+
+Besides the requests Chthonios publishes, the agent server looks for open requests every `poll` seconds, and when a place frees with nothing waiting. It takes the oldest of the last `pending` hours that have no result. A request left open, because its result could not be written, is tried again at the next look.
 
 ## How well the evidence check does
 
@@ -247,7 +267,7 @@ only completed ones. One expected to be overstated was judged contradicted. Both
 
 ## Limits
 
-- Delivery is best effort. The server forgets waiting and running work when it stops, and the request stays open. The person can ask again.
-- A dropped request appears only in the `dropped` count on `/health`.
+- The agent server forgets waiting and running work when it stops. The request stays open, and is taken again when the agent server starts.
+- A request dropped because every place was full counts in `dropped` on `/health`, and is taken later.
 - Run one instance. Two could both enact the same request.
-- A task takes one Statement, claim or unit. It makes one model call, or as many as it declares `runs`.
+- A task takes one Statement, claim, unit or corpus. It makes one model call, or as many as its skill declares `runs`, or none.

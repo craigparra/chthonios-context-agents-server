@@ -1,5 +1,6 @@
-// Prepares a new server for named tasks: the namespaces, the publication to the agents server and a demo Statement.
-// Safe to run again. It creates only what is missing.
+import { readFile } from 'node:fs/promises';
+// Prepares a new Chthonios server for named tasks: the namespaces, the publication to the agents server, a demo Statement
+// and the routes. Safe to run again. It creates only what is missing, except the routes, which it always applies.
 const base = process.argv[2] ?? 'http://localhost:18080/iac';
 const core = 'iac.chthonios.org/v1';
 const prov = 'prov.chthonios.org/v1';
@@ -85,3 +86,12 @@ for (const body of resources) {
     throw Error('Creating ' + body.kind + ' ' + name + ' failed, HTTP ' + res.status + ' ' + (await res.text()).slice(0, 350));
   console.log('created', body.kind, name);
 }
+
+// The routes, applied each time so that a changed route replaces the old one.
+const routes = await fetch(base + '/resources', {
+  method: 'POST',
+  headers: { 'content-type': 'application/yaml' },
+  body: await readFile(new URL('routes.yaml', import.meta.url), 'utf8'),
+});
+if (!routes.ok) throw Error('Applying the routes failed, HTTP ' + routes.status + ' ' + (await routes.text()).slice(0, 350));
+console.log('applied', 'AgentRoute', 'deploy/routes.yaml');

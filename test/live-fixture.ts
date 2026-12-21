@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { settings } from '../src/live/triggered.ts';
 import type { Store } from '../src/live/chthonios.ts';
-import type { CorpusReader } from '../src/live/claims.ts';
+import type { CorpusReader } from '../src/live/chthonios.ts';
 import { ToolError, type Kit } from '../src/live/kit.ts';
 import { writeStatement } from '@chthonios/context-agents/src/checks/statement.js';
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');

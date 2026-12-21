@@ -10,7 +10,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { connect, loadTask, writtenMaterial } from '../../src/live/chthonios.ts';
-import { readSnapshot, writeClaim, writeUnit, type Snapshot, type Stmt, type Written } from '../../src/live/claims.ts';
+import { readSnapshot, type Snapshot, type Stmt } from '@chthonios/context-agents/src/checks/snapshot.js';
+import { writeClaim, writeUnit, type Written } from '@chthonios/context-agents/src/checks/write.js';
 import { resolveProfile, type Profile } from '../../src/live/provider.ts';
 import { judge } from '../../src/live/tasks.ts';
 

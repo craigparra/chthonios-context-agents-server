@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { damage, measure, misses, score, type Case } from '../examples/tasks/corpus-damage.ts';
-import { readSnapshot, writeClaim, writeUnit } from '../src/live/claims.ts';
+import { readSnapshot } from '@chthonios/context-agents/src/checks/snapshot.js';
+import { writeClaim, writeUnit } from '@chthonios/context-agents/src/checks/write.js';
 import { handbookReader, member, ns } from './handbook-fixture.ts';
 
 const snapshot = () => readSnapshot(handbookReader(), ns);

@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { parseUnique } from '../json.ts';
 import type { Material } from '../execution/context.ts';
-import type { CorpusReader } from './claims.ts';
 
 export const core = 'iac.chthonios.org/v1';
 const kit = 'kit.chthonios.org/v1';
@@ -12,6 +11,12 @@ export const identifier = z
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
   .max(60);
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+// Reads a corpus's records and files, as the toolkit's readSnapshot needs.
+export interface CorpusReader {
+  read(apiVersion: string, ns: string, kind: string, name: string): Promise<unknown>;
+  list(apiVersion: string, ns: string, kind: string): Promise<unknown[]>;
+  file(ns: string, name: string): Promise<Uint8Array | undefined>;
+}
 export interface Store {
   get(namespace: string, kind: string, name: string): Promise<unknown>;
   document(name: string): Promise<string>;
@@ -266,18 +271,4 @@ export function writtenMaterial(ns: string, kind: string, name: string, revision
 export async function readStatement(store: Store, ns: string, name: string, revision?: string) {
   const { evidence, ref } = await statement(store, ns, name, revision);
   return material('initial', ref, evidence);
-}
-
-// A reference becomes <namespace>:<name> and a literal its value.
-function term(value: unknown) {
-  const { namespace, name, value: literal } = (value ?? {}) as Record<string, unknown>;
-  if (typeof name === 'string') return typeof namespace === 'string' ? namespace + ':' + name : name;
-  return literal ?? value;
-}
-
-// The current claim beside its evidence, as labelled data.
-export async function readClaim(store: Store, ns: string, name: string) {
-  const { spec, evidence, ref } = await statement(store, ns, name);
-  const claim = { subject: term(spec.subject), predicate: term(spec.predicate), object: term(spec.object) };
-  return material('initial', ref, JSON.stringify({ claim, evidence }, null, 2));
 }

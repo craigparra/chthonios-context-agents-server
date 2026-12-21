@@ -1,0 +1,106 @@
+# The routes for every task this deployment offers. deploy/setup.mjs applies them to context-requests each time it runs.
+# The five checks and ledger-field are the pack's example routes (chthonios-context agent/examples/routes.yaml);
+# evidence-check is added here. A request names its task in spec.context.task, and exactly one route must match it.
+---
+# Lists what a check of a corpus has to judge, and writes one request for each claim and unit.
+apiVersion: agent.chthonios.org/v1
+kind: AgentRoute
+metadata:
+  name: check-corpus
+  namespace: context-requests
+spec:
+  dcterms:
+    description:
+      value: Check that a corpus's claims say what their source says, and that no claimed unit leaves anything out.
+      language: en
+  agent:
+    task: check-corpus
+    takes: corpus
+    tool: corpus_work
+    args: '{"namespace": "context.corpus.namespace", "again": "context.again"}'
+    emit: requests
+---
+# Judges whether one claim says what its passage says, and stores the Verdict.
+apiVersion: agent.chthonios.org/v1
+kind: AgentRoute
+metadata:
+  name: check-claim
+  namespace: context-requests
+spec:
+  agent:
+    task: check-claim
+    takes: claim
+    tool: write_claim
+    args: '{"namespace": "context.claim.namespace", "member": "context.claim.member", "claim": "context.claim.id"}'
+    skill: { namespace: context-kit, apiVersion: kit.chthonios.org/v1, kind: Skill, name: task-evidence-check }
+    profile: routine
+    emit: verdict
+---
+# Judges whether one unit's claims leave anything out, and stores the Verdict.
+apiVersion: agent.chthonios.org/v1
+kind: AgentRoute
+metadata:
+  name: check-unit
+  namespace: context-requests
+spec:
+  agent:
+    task: check-unit
+    takes: unit
+    tool: write_unit
+    args: '{"namespace": "context.unit.namespace", "member": "context.unit.member", "unit": "context.unit.id"}'
+    skill: { namespace: context-kit, apiVersion: kit.chthonios.org/v1, kind: Skill, name: task-completeness-check }
+    profile: routine
+    emit: verdict
+---
+# Summarises a check of a whole corpus once every item has a result. The completion rule requests it.
+apiVersion: agent.chthonios.org/v1
+kind: AgentRoute
+metadata:
+  name: summarise-check
+  namespace: context-requests
+spec:
+  agent:
+    task: summarise-check
+    tool: corpus_summary
+    args: '{"namespace": "context.corpus.namespace", "check": "context.check"}'
+    emit: result
+---
+# Asks a model which field Ledger reads for a Statement. write_statement writes the Statement out with its evidence.
+apiVersion: agent.chthonios.org/v1
+kind: AgentRoute
+metadata:
+  name: ledger-field
+  namespace: context-requests
+spec:
+  dcterms:
+    description:
+      value: Check which field Ledger reads for a Statement.
+      language: en
+  agent:
+    task: ledger-field
+    takes: statement
+    tool: write_statement
+    args: '{"namespace": "context.statement.namespace", "name": "context.statement.name"}'
+    skill: { namespace: context-kit, apiVersion: kit.chthonios.org/v1, kind: Skill, name: task-ledger-field }
+    profile: routine
+    emit: result
+---
+# Judges whether one Statement says what its evidence says.
+apiVersion: agent.chthonios.org/v1
+kind: AgentRoute
+metadata:
+  name: evidence-check
+  namespace: context-requests
+spec:
+  dcterms:
+    description:
+      value: Check that a Statement says what its evidence says.
+      language: en
+  agent:
+    task: evidence-check
+    takes: statement
+    tool: write_statement
+    args: '{"namespace": "context.statement.namespace", "name": "context.statement.name"}'
+    skill: { namespace: context-kit, apiVersion: kit.chthonios.org/v1, kind: Skill, name: task-evidence-check }
+    profile: routine
+    emit: result

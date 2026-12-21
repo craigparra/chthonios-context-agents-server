@@ -10,6 +10,7 @@ Mount a directory at `/config` with two files. The container runs as user 1000, 
 | --- | --- |
 | `assignment.json` | The [task settings](named-tasks.md#configure), or one [assignment](triggered-analyst.md#repeat-the-demonstration). Set `base` to Chthonios as the container reaches it, such as `http://chthonios:8080/iac`. Keep `port` at its default of 19101, which the health check uses. |
 | `profiles.json` | The [model profiles](live-agents.md#configure-a-profile). Provider URLs need HTTPS. |
+| `kit-mcp.json` | With task settings: the toolkit's MCP configuration. Its profile's `baseUrl` is Chthonios as the container reaches it. Set `cacheDir` to a writable folder, such as `/tmp/chthonios-mcp`. |
 
 Supply secrets as environment variables.
 
@@ -32,7 +33,7 @@ docker inspect -f '{{.State.Health.Status}}' agents
 docker logs agents
 ```
 
-Point the Chthonios event connection at `http://agents:19101/events`. With task settings, the server loads each task when it is requested. With one assignment, it loads the persona and skill at startup and exits if Chthonios is unavailable or a release is missing, so use a restart policy.
+Point the Chthonios event connection at `http://agents:19101/events`. With task settings, the agent server reads the routes and loads each skill when a request comes. It runs the toolkit's MCP server inside the container, as a child process, to call the routes' tools. The image holds the toolkit, so no tool is fetched at run time. With one assignment, it loads the persona and skill at startup and exits if Chthonios is unavailable or a release is missing, so use a restart policy.
 
 To run it with Chthonios and eval, use the [Compose stack](../deploy/README.md).
 

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { CorpusReader } from '../src/live/claims.ts';
+import type { CorpusReader } from '../src/live/chthonios.ts';
 
 export const ns = 'context-bench-supplier-handbook-r4';
 export const member = 'supplier-handbook';

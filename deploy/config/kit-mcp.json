@@ -1,0 +1,11 @@
+{
+  "profile": "stack",
+  "profiles": {
+    "stack": {
+      "baseUrl": "http://chthonios:8080/iac",
+      "headers": {},
+      "kit": "off"
+    }
+  },
+  "cacheDir": "/tmp/chthonios-mcp"
+}

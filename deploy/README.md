@@ -1,6 +1,6 @@
 # Run the whole stack
 
-Chthonios, eval and the agents server from published images, with two [tasks](../docs/named-tasks.md#what-makes-a-task) ready to request.
+Chthonios, eval and the agents server, with the [routes](routes.yaml) for every [task](../docs/named-tasks.md#what-makes-a-task) ready to request.
 
 ```text
 your CLI session ──> Chthonios :18080 ──> agents
@@ -10,11 +10,15 @@ your CLI session ──> Chthonios :18080 ──> agents
 
 > **Development only.** The `standalone` profile has public passwords and no roles. Data is kept in a Docker volume until you [remove it](#remove).
 
-You need Docker, Node.js 24, the [`chthonios-context-agents`](../../chthonios-context-agents/README.md) checkout beside this one, and an OpenCode key. Run these from the root of this repository.
+You need Docker, Node.js 24, the [`chthonios-context-agents`](../../chthonios-context-agents/README.md) and [`chthonios-context`](../../chthonios-context/README.md) checkouts beside this one, and an OpenCode key. Run these from the root of this repository.
 
 ## 1. Start
 
+The published images don't run routes yet, so build the agents server here. Its image holds the toolkit packed in [`vendor/`](../vendor).
+
 ```sh
+docker build -t chthonios/context-agents-server:local .
+export AGENTS_TAG=local
 export AGENT_SENDER_TOKEN=$(openssl rand -hex 32)
 read -rs 'OPENCODE_API_KEY?OpenCode key: ' && export OPENCODE_API_KEY
 docker compose -f deploy/compose.yml up -d
@@ -24,12 +28,15 @@ docker compose -f deploy/compose.yml up -d
 
 Loading the pack takes about two minutes.
 
+The routes need the pack's `agent` vocabulary, which no published pack has yet. Install the pack from the checkout:
+
 ```sh
-npx @chthonios/context@0.1.7 install --server http://localhost:18080/iac --eval standalone
+(cd ../chthonios-context/installer && npm run bundle)
+node ../chthonios-context/installer/bin/chthonios-context.js install --server http://localhost:18080/iac --eval standalone
 node deploy/setup.mjs
 ```
 
-`setup.mjs` creates the namespaces, two Statements, and the policy that sends new Events in `context-requests` to the agents server.
+`setup.mjs` creates the namespaces, two Statements, and the policy that sends new Events in `context-requests` to the agents server. It applies [`routes.yaml`](routes.yaml) each time it runs. The agents server's [`config/kit-mcp.json`](config/kit-mcp.json) points the toolkit at Chthonios on the private network.
 
 ## 3. Release the tasks
 
@@ -66,7 +73,9 @@ claude
 
 > Secretary, does the evidence for `ledger-fields` hold up?
 
-Each request makes one paid model call. [The secretary](../../chthonios-context-agents/docs/secretary.md) explains signing in and adding tasks.
+> Secretary, check the corpus `context-bench-supplier-handbook-r4`.
+
+A check of a corpus needs the corpus loaded and indexed, as `chth-ctx-ingest` leaves it. It writes one request for each claim and unit to judge, makes three paid model calls for each, and ends in a summary. `ledger-field` makes one call, and `evidence-check` three. [The secretary](../../chthonios-context-agents/docs/secretary.md) explains signing in and adding tasks.
 
 ## Change the settings
 
