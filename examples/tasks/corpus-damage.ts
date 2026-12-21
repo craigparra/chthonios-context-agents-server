@@ -101,41 +101,56 @@ export async function measure(s: Snapshot, member: string, cases: Case[], deps: 
   return results;
 }
 
-// A damaged case is caught when either judge rejects it. A correct one is rejected the same way. Unsure and failed runs
-// count against the check both ways.
-export function score(results: Result[], marks: PassMarks) {
-  const rows: Record<string, { cases: number; caught: number; faithful: number; complete: number; unsure: number; failed: number; pass: boolean }> = {};
-  // A judge that didn't accept the unchanged claim or unit can't tell damage there from what was already missing,
-  // so its verdicts on that claim or unit don't count. Baseline rows report the raw verdicts.
+// A judge measures a case only if it judged the case and accepted the same claim or unit unchanged: otherwise it can't
+// tell damage there from what was already wrong. A case no judge measures is unmeasured and left out of the rate.
+// Damage is caught by a plain rejection. A correct graph is rejected by anything but acceptance.
+function outcomes(results: Result[]) {
   const run = results.filter((x) => !x.unrun);
   const accepted = (which: Which, v?: Result['faithful']) => !!v && 'verdict' in v && v.verdict === ACCEPT[which];
   const base = run.filter((x) => x.kind === 'baseline');
   const gapClaims = new Set(base.filter((b) => b.claim && !accepted('faithful', b.faithful)).map((b) => b.claim));
   const gapUnits = new Set(base.filter((b) => b.unit && !accepted('complete', b.complete)).map((b) => b.unit));
-  for (const r of run) {
-    const row = (rows[r.kind] ??= { cases: 0, caught: 0, faithful: 0, complete: 0, unsure: 0, failed: 0, pass: false });
-    row.cases++;
-    const counts = (which: Which) => r.kind === 'baseline' || !(which === 'faithful' ? gapClaims.has(r.claim) : gapUnits.has(r.unit));
-    const f = counts('faithful') && rejects('faithful', r.faithful);
-    const c = counts('complete') && rejects('complete', r.complete);
-    if (f) row.faithful++;
-    if (c) row.complete++;
-    // Damage is caught only by a plain rejection. A correct graph is rejected by anything but acceptance.
-    if (r.kind === 'baseline') {
-      // Nothing to catch.
-    } else if (r.kind === 'correct'
-      ? f || c || (counts('faithful') && doubtful(r.faithful)) || (counts('complete') && doubtful(r.complete))
-      : f || c) row.caught++;
-    for (const v of [r.faithful, r.complete]) {
-      if (v && 'verdict' in v && v.verdict === 'unsure') row.unsure++;
-      if (v && 'verdict' in v && v.verdict === 'failed') row.failed++;
+  return run.map((r) => {
+    const judged = (which: Which) => !!r[which] && 'verdict' in r[which]!;
+    const measures = (which: Which) =>
+      judged(which) && (r.kind === 'baseline' || !(which === 'faithful' ? gapClaims.has(r.claim) : gapUnits.has(r.unit)));
+    const f = measures('faithful') && rejects('faithful', r.faithful);
+    const c = measures('complete') && rejects('complete', r.complete);
+    const doubted = (measures('faithful') && doubtful(r.faithful)) || (measures('complete') && doubtful(r.complete));
+    const measured = measures('faithful') || measures('complete');
+    const caught = r.kind !== 'baseline' && (r.kind === 'correct' ? f || c || doubted : f || c);
+    const verdicts = (['faithful', 'complete'] as Which[]).filter(measures).map((w) => (r[w] as Verdict).verdict);
+    return { r, measured, caught, f, c, verdicts };
+  });
+}
+
+export function score(results: Result[], marks: PassMarks) {
+  const rows: Record<string, { cases: number; unmeasured: number; caught: number; faithful: number; complete: number; unsure: number; failed: number; pass: boolean }> = {};
+  for (const o of outcomes(results)) {
+    const row = (rows[o.r.kind] ??= { cases: 0, unmeasured: 0, caught: 0, faithful: 0, complete: 0, unsure: 0, failed: 0, pass: false });
+    if (!o.measured && o.r.kind !== 'baseline') {
+      row.unmeasured++;
+      continue;
     }
+    row.cases++;
+    if (o.f) row.faithful++;
+    if (o.c) row.complete++;
+    if (o.caught) row.caught++;
+    row.unsure += o.verdicts.filter((v) => v === 'unsure').length;
+    row.failed += o.verdicts.filter((v) => v === 'failed').length;
   }
   for (const [kind, row] of Object.entries(rows))
-    row.pass = kind === 'baseline' ? true : kind === 'correct'
+    row.pass = kind === 'baseline' || row.cases === 0 ? true : kind === 'correct'
       ? row.caught / row.cases <= marks.correctRejectedAtMost
       : row.caught / row.cases >= marks.damageCaughtPerKind;
   return rows;
+}
+
+// Measured damage that wasn't caught, and measured correct graphs that were rejected.
+export function misses(results: Result[]): Result[] {
+  return outcomes(results)
+    .filter((o) => o.measured && o.r.kind !== 'baseline' && o.caught === (o.r.kind === 'correct'))
+    .map((o) => o.r);
 }
 
 async function main() {
@@ -197,10 +212,7 @@ async function main() {
   const rows = score(results, set.passMarks);
   console.table(rows);
   for (const [kind, row] of Object.entries(rows)) console.log((row.pass ? 'PASS ' : 'BELOW ') + kind);
-  const flagged = (x: Result) =>
-    rejects('faithful', x.faithful) || rejects('complete', x.complete) ||
-    (x.kind === 'correct' && (doubtful(x.faithful) || doubtful(x.complete)));
-  for (const r of results.filter((x) => !x.unrun && x.kind !== 'baseline' && flagged(x) === (x.kind === 'correct')))
+  for (const r of misses(results))
     console.log('MISS ' + r.kind + ' | ' + r.about + ' | faithful ' + JSON.stringify(r.faithful) + ' | complete ' + JSON.stringify(r.complete));
   const unrun = results.filter((r) => r.unrun);
   if (unrun.length) console.log('UNRUN ' + unrun.length + ' cases, over the budget: ' + unrun.map((r) => r.about).join('; '));

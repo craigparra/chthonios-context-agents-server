@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { damage, measure, score, type Case } from '../examples/tasks/corpus-damage.ts';
+import { damage, measure, misses, score, type Case } from '../examples/tasks/corpus-damage.ts';
 import { readSnapshot, writeClaim, writeUnit } from '../src/live/claims.ts';
 import { handbookReader, member, ns } from './handbook-fixture.ts';
 
@@ -44,8 +44,8 @@ test('a case is caught when either judge rejects it, and each judge is also coun
     worst: () => 0, budget: Infinity,
   });
   const rows = score(results, { damageCaughtPerKind: 0.9, correctRejectedAtMost: 0.1 });
-  assert.deepEqual(rows.exception, { cases: 2, caught: 2, faithful: 1, complete: 1, unsure: 0, failed: 0, pass: true });
-  assert.deepEqual(rows.correct, { cases: 1, caught: 0, faithful: 0, complete: 0, unsure: 0, failed: 0, pass: true });
+  assert.deepEqual(rows.exception, { cases: 2, unmeasured: 0, caught: 2, faithful: 1, complete: 1, unsure: 0, failed: 0, pass: true });
+  assert.deepEqual(rows.correct, { cases: 1, unmeasured: 0, caught: 0, faithful: 0, complete: 0, unsure: 0, failed: 0, pass: true });
 });
 
 test('unsure counts as missed damage and as a rejected correct graph', async () => {
@@ -81,7 +81,24 @@ test('a judge counts only where it accepted the unchanged graph, so an old gap i
     judge: async (which) => ({ verdict: answers[which]!.shift()!, cost: 0 }), worst: () => 0, budget: Infinity, parallel: 1,
   });
   const rows = score(results, { damageCaughtPerKind: 0.9, correctRejectedAtMost: 0.1 });
-  assert.deepEqual(rows.exception, { cases: 1, caught: 1, faithful: 1, complete: 0, unsure: 0, failed: 0, pass: true });
+  assert.deepEqual(rows.exception, { cases: 1, unmeasured: 0, caught: 1, faithful: 1, complete: 0, unsure: 0, failed: 0, pass: true });
   assert.equal(rows.correct!.caught, 0);
-  assert.deepEqual(rows.baseline, { cases: 1, caught: 0, faithful: 0, complete: 1, unsure: 0, failed: 0, pass: true });
+  assert.deepEqual(rows.baseline, { cases: 1, unmeasured: 0, caught: 0, faithful: 0, complete: 1, unsure: 0, failed: 0, pass: true });
+});
+
+test('a case neither judge can measure is left out of the rate, and counted as unmeasured', async () => {
+  const set: Case[] = [
+    { kind: 'baseline', about: 'unchanged', claim: 's02-c01', unit: 'u6-de25', edits: [] },
+    { kind: 'party', about: 'both judges already doubted the unchanged text', claim: 's02-c01', unit: 'u6-de25', edits: [] },
+    { kind: 'claim', about: 'only the unit judge, which accepted it', unit: 'u7-84f2', edits: [] },
+    { kind: 'baseline', about: 'unchanged', unit: 'u7-84f2', edits: [] },
+  ];
+  const answers: Record<string, string[]> = { faithful: ['unsure', 'contradicted'], complete: ['incomplete', 'incomplete', 'incomplete', 'complete'] };
+  const results = await measure(await snapshot(), member, set, {
+    judge: async (which) => ({ verdict: answers[which]!.shift()!, cost: 0 }), worst: () => 0, budget: Infinity, parallel: 1,
+  });
+  const rows = score(results, { damageCaughtPerKind: 0.9, correctRejectedAtMost: 0.1 });
+  assert.deepEqual(rows.party, { cases: 0, unmeasured: 1, caught: 0, faithful: 0, complete: 0, unsure: 0, failed: 0, pass: true });
+  assert.deepEqual(rows.claim, { cases: 1, unmeasured: 0, caught: 1, faithful: 0, complete: 1, unsure: 0, failed: 0, pass: true });
+  assert.deepEqual(misses(results), []);
 });
