@@ -407,7 +407,7 @@ test('a split writes one request for each entry, then the record', async (t) => 
   const names = result(body)!.spec.context.items as string[];
   const items = names.map((n) => records.get(requests + '/Event/' + n) as any);
   assert.deepEqual(items.map((e) => e.spec.context), entries);
-  for (const n of names) assert.match(n, new RegExp('^' + check + '-[0-9a-f]{12}$'));
+  for (const n of names) assert.match(n, new RegExp('^' + check + '-[0-9a-f]{10}$'));
   for (const e of items) {
     assert.deepEqual(e.metadata.labels, { check });
     assert.equal(e.spec.reason, 'TaskRequested');
@@ -508,7 +508,7 @@ test('open requests are taken oldest first', async (t) => {
 test('item and summary names are accepted, and nothing else like them', async (t) => {
   const { server, send, result } = await setup(t);
   const [item, summary, other] = [request(), request(), request()];
-  item.metadata.name += '-0123456789ab';
+  item.metadata.name += '-0123456789';
   summary.metadata.name += '-summary';
   other.metadata.name += '-x';
   for (const b of [item, summary, other]) await send(b);
@@ -597,4 +597,17 @@ test('a failure to read the routes leaves the request open, to be taken again', 
   assert.equal(result(body), undefined);
   assert.equal((await until(() => result(body))).spec.reason, 'TaskCompleted');
   void records;
+});
+
+test("an item's result has a name the Chthonios server accepts", async (t) => {
+  const { kit, records, server, send, result } = await setup(t, { poll: 1 });
+  const body = checkRoute(records, kit, [entries[0]!]);
+  route(records, 'check-claim', { takes: 'claim', tool: 'write_claim', emit: 'result',
+    args: { namespace: 'context.claim.namespace', member: 'context.claim.member', claim: 'context.claim.id' } });
+  kit.answers.write_claim = () => ({ unchecked: 'no statements' });
+  await send(body);
+  await server.idle();
+  const [item] = result(body)!.spec.context.items as string[];
+  const done = await until(() => records.get(requests + '/Event/result-' + item) as any);
+  assert.equal(done.spec.context.failure, 'no statements');
 });

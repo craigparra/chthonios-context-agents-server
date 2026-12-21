@@ -139,7 +139,7 @@ In place of `statement`, a request may name one claim or one unit of a corpus me
 
 A request names exactly one. Claim IDs are unique only within one ledger, so `member` is required.
 
-A request is named `request-<uuid>`. A check's item requests are `<check>-<digest>`, where the digest is 12 hex digits of the SHA-256 of the entry's JSON, so the same entry always gets the same name. Its summary request is `<check>-summary`. Each item carries the label `check: <check>`.
+A request is named `request-<uuid>`. A check's item requests are `<check>-<digest>`, where the digest is 10 hex digits of the SHA-256 of the entry's JSON, so the same entry always gets the same name. Names stay within the Chthonios server's 63 characters, results included. Its summary request is `<check>-summary`. Each item carries the label `check: <check>`.
 
 The result is `result-<request name>`, with reason `TaskCompleted` or `TaskFailed`. Its context holds the request, the answer with its evidence and kit versions, or the `failure`. A failed model call adds a short `detail`, such as `Reply reached the output limit`.
 

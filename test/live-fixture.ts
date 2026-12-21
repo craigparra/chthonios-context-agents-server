@@ -122,6 +122,8 @@ function fixture() {
     async create(record) {
       // As the Chthonios server does, each write raises the stored revision.
       const { kind, metadata } = record as { kind: string; metadata: { namespace: string; name: string } };
+      // As the Chthonios server does, a name longer than 63 characters is refused.
+      if (metadata.name.length > 63) throw Error('HTTP 400: name longer than 63 characters');
       saved.push(record);
       const key = metadata.namespace + '/' + kind + '/' + metadata.name;
       const before = (records.get(key) as { metadata?: { annotations?: Record<string, unknown> } } | undefined)?.metadata?.annotations;

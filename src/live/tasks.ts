@@ -25,8 +25,9 @@ export const taskSettings = z.strictObject({
   pending: z.int().min(1).max(720).default(168), // hours a request stays open to be taken
 });
 const kind = 'Event';
-// A request a person or agent made, one item of a check, or a check's summary. An item is named by a digest of its entry.
-const REQUEST = /^request-[0-9a-f-]{36}(-(summary|[0-9a-f]{12}))?$/;
+// A request a person or agent made, one item of a check, or a check's summary. An item is named by a digest of its entry,
+// 10 hex digits so that its result's name stays within the Chthonios server's 63 characters.
+const REQUEST = /^request-[0-9a-f-]{36}(-(summary|[0-9a-f]{10}))?$/;
 // How far back a pull looks past the previous one, for Events written with a slightly earlier time.
 const SKEW = 5 * 60_000;
 const ctx = 'context.chthonios.org/';
@@ -277,7 +278,7 @@ export function taskServer(
   async function split(request: string, prepared: unknown) {
     const { requests: entries, items: _items, ...rest } = (prepared ?? {}) as { requests?: unknown; items?: unknown };
     if (!Array.isArray(entries) || !entries.every((e) => e && typeof e === 'object' && !Array.isArray(e))) throw new Failure('emit');
-    const items = entries.map((e) => `${request}-${createHash('sha256').update(JSON.stringify(e)).digest('hex').slice(0, 12)}`);
+    const items = entries.map((e) => `${request}-${createHash('sha256').update(JSON.stringify(e)).digest('hex').slice(0, 10)}`);
     if (new Set(items).size !== items.length) throw new Failure('emit', { detail: 'the tool listed one entry twice' });
     for (const [i, entry] of entries.entries())
       await store.create({
