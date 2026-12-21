@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { eventApp } from '../dispatch/http.ts';
 import { nativeType, type Publication, type Source } from '../dispatch/publication.ts';
@@ -25,8 +25,10 @@ export const taskSettings = z.strictObject({
   pending: z.int().min(1).max(720).default(168), // hours a request stays open to be taken
 });
 const kind = 'Event';
-// A request a person or agent made, one item of a check, or a check's summary.
-const REQUEST = /^request-[0-9a-f-]{36}(-(summary|[1-9][0-9]*))?$/;
+// A request a person or agent made, one item of a check, or a check's summary. An item is named by a digest of its entry.
+const REQUEST = /^request-[0-9a-f-]{36}(-(summary|[0-9a-f]{12}))?$/;
+// How far back a pull looks past the previous one, for Events written with a slightly earlier time.
+const SKEW = 5 * 60_000;
 const ctx = 'context.chthonios.org/';
 const protocol = { [ctx + 'protocol']: '1', [ctx + 'process']: 'task', [ctx + 'transition']: 'requested' };
 // A request names its task. The route that matches it says what else the request must carry.
@@ -231,7 +233,8 @@ export function taskServer(
     try {
       const wanted = await stage('request format', async () => asked.parse(context));
       task = wanted.task;
-      const route = matchRoute(await stage('route', routes), wanted.task);
+      // A failure to read the routes leaves the request open, to be taken again.
+      const route = matchRoute(await routes(), wanted.task);
       const taken = (route.takes ?? []).filter((key) => wanted[key] !== undefined);
       if (route.takes && taken.length !== 1) throw new Failure('task input');
       allowed(wanted);
@@ -268,13 +271,14 @@ export function taskServer(
       .parse(await store.get(c.requests, kind, result));
   }
 
-  // Writes one request for each entry in the tool's requests list, named <request>-<n> in order, and returns the record
-  // the check's results are counted against. A write that fails leaves the request open, so running it again writes the
-  // same names over again rather than new ones.
+  // Writes one request for each entry in the tool's requests list, and returns the record the check's results are
+  // counted against. Each item is named by a digest of its entry, so the same entry always gets the same name. A write
+  // that fails leaves the request open, and running it again never gives a written name to another entry.
   async function split(request: string, prepared: unknown) {
     const { requests: entries, items: _items, ...rest } = (prepared ?? {}) as { requests?: unknown; items?: unknown };
     if (!Array.isArray(entries) || !entries.every((e) => e && typeof e === 'object' && !Array.isArray(e))) throw new Failure('emit');
-    const items = entries.map((_, i) => `${request}-${i + 1}`);
+    const items = entries.map((e) => `${request}-${createHash('sha256').update(JSON.stringify(e)).digest('hex').slice(0, 12)}`);
+    if (new Set(items).size !== items.length) throw new Failure('emit', { detail: 'the tool listed one entry twice' });
     for (const [i, entry] of entries.entries())
       await store.create({
         apiVersion: core,
@@ -345,10 +349,33 @@ export function taskServer(
     }
   }
 
-  // Takes open requests from the Chthonios server, oldest first, while there are places for them. Requests and results
-  // of the last c.pending hours come in one list; a request without a result is open.
+  // Takes open requests from the Chthonios server, oldest first, while there are places for them. The first look lists
+  // the Events of the last c.pending hours; later looks list only those since the one before, and remember which
+  // requests are open and which are answered. A request without a result is open.
   let pulling: Promise<void> | undefined;
   let again = false;
+  let looked: number | undefined;
+  const open = new Map<string, Publication['resource']>();
+  const answered = new Map<string, number>();
+  const timeOf = (r: Publication['resource']) => Number((r as { spec?: { time?: unknown } }).spec?.time) || 0;
+  async function look() {
+    const now = Date.now();
+    const since = looked === undefined ? now - c.pending * 3_600_000 : looked - SKEW;
+    const events = (await store.list(core, c.requests, kind, { where: ['time > ' + since], sort: 'time' })) as Publication['resource'][];
+    for (const e of events) {
+      const { name } = e.metadata;
+      if (name.startsWith('result-')) {
+        answered.set(name.slice(7), now);
+        open.delete(name.slice(7));
+      } else if (REQUEST.test(name) && !answered.has(name) && (e as { spec?: { reason?: unknown } }).spec?.reason === 'TaskRequested') {
+        open.set(name, e);
+      }
+    }
+    looked = now;
+    const oldest = now - c.pending * 3_600_000;
+    for (const [name, e] of open) if (timeOf(e) <= oldest) open.delete(name);
+    for (const [name, time] of answered) if (time <= oldest) answered.delete(name);
+  }
   function pull() {
     if (stop.signal.aborted) return;
     if (pulling) {
@@ -359,15 +386,12 @@ export function taskServer(
       do {
         again = false;
         if (held.size >= c.concurrent + c.waiting) return;
-        const since = Date.now() - c.pending * 3_600_000;
-        const events = (await store.list(core, c.requests, kind, { where: ['time > ' + since], sort: 'time' })) as Publication['resource'][];
-        const answered = new Set(events.map((e) => e.metadata.name).filter((n) => n.startsWith('result-')));
-        for (const resource of events) {
+        await look();
+        for (const resource of [...open.values()].sort((a, b) => timeOf(a) - timeOf(b))) {
           const { name } = resource.metadata;
           if (stop.signal.aborted || held.size >= c.concurrent + c.waiting) return;
-          if (!REQUEST.test(name) || answered.has('result-' + name) || held.has(name)) continue;
+          if (held.has(name)) continue;
           if ((tried.get(name) ?? 0) > Date.now() - c.poll * 1000) continue; // left open lately: wait for the next poll
-          if ((resource as { spec?: { reason?: unknown } }).spec?.reason !== 'TaskRequested') continue;
           pulled++;
           offer({ context: 'tasks', source: c.source, id: 'pulled-' + name, type: nativeType(core, kind), verb: 'create', resource });
         }

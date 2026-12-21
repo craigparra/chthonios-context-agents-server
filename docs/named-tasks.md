@@ -139,7 +139,7 @@ In place of `statement`, a request may name one claim or one unit of a corpus me
 
 A request names exactly one. Claim IDs are unique only within one ledger, so `member` is required.
 
-A request is named `request-<uuid>`. A check's item requests are `<check>-1`, `<check>-2` and so on, in the order the tool gave them, and its summary request is `<check>-summary`. Each item carries the label `check: <check>`.
+A request is named `request-<uuid>`. A check's item requests are `<check>-<digest>`, where the digest is 12 hex digits of the SHA-256 of the entry's JSON, so the same entry always gets the same name. Its summary request is `<check>-summary`. Each item carries the label `check: <check>`.
 
 The result is `result-<request name>`, with reason `TaskCompleted` or `TaskFailed`. Its context holds the request, the answer with its evidence and kit versions, or the `failure`. A failed model call adds a short `detail`, such as `Reply reached the output limit`.
 
@@ -154,7 +154,7 @@ They come from the first run that gave the final verdict. An `unsure` result has
 
 The agent server re-reads the request from Chthonios before acting. `note` is never sent to the model. An existing result prevents a second run.
 
-Besides the requests Chthonios publishes, the agent server looks for open requests every `poll` seconds, and when a place frees with nothing waiting. It takes the oldest of the last `pending` hours that have no result. A request left open, because its result could not be written, is tried again at the next look.
+Besides the requests Chthonios publishes, the agent server looks for open requests every `poll` seconds, and when a place frees with nothing waiting. Its first look lists the last `pending` hours of Events. Later looks list only the Events since the one before, and it remembers which requests are open. It takes the oldest open request first. A request left open, because its routes or its result could not be read or written, is tried again at the next look.
 
 ## How well the evidence check does
 

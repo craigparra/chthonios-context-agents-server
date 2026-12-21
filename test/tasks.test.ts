@@ -404,8 +404,10 @@ test('a split writes one request for each entry, then the record', async (t) => 
   await send(body);
   await server.idle();
   const check = body.metadata.name;
-  const items = [1, 2].map((n) => records.get(requests + '/Event/' + check + '-' + n) as any);
+  const names = result(body)!.spec.context.items as string[];
+  const items = names.map((n) => records.get(requests + '/Event/' + n) as any);
   assert.deepEqual(items.map((e) => e.spec.context), entries);
+  for (const n of names) assert.match(n, new RegExp('^' + check + '-[0-9a-f]{12}$'));
   for (const e of items) {
     assert.deepEqual(e.metadata.labels, { check });
     assert.equal(e.spec.reason, 'TaskRequested');
@@ -413,10 +415,9 @@ test('a split writes one request for each entry, then the record', async (t) => 
   }
   const { spec } = result(body)!;
   assert.equal(spec.reason, 'TaskCompleted');
-  assert.deepEqual(spec.context.items, [check + '-1', check + '-2']);
   assert.deepEqual(spec.context.output, { namespace, current: 1, unchecked: [] });
   const order = (saved as any[]).map((r) => r.metadata.name);
-  assert.ok(order.indexOf('result-' + check) > order.indexOf(check + '-2'), order.join(' '));
+  assert.ok(names.every((n) => order.indexOf('result-' + check) > order.indexOf(n)), order.join(' '));
   assert.equal(calls.length, 0);
 });
 
@@ -435,7 +436,7 @@ test('a split whose writes fail leaves the request open, and running it again wr
   const create = store.create;
   let refused = false;
   store.create = async (record) => {
-    if (!refused && (record as any).metadata.name.endsWith('-2')) {
+    if (!refused && (record as any).spec?.context?.unit) {
       refused = true;
       throw Error('HTTP 503');
     }
@@ -447,9 +448,10 @@ test('a split whose writes fail leaves the request open, and running it again wr
   await post(body);
   await server.idle();
   const check = body.metadata.name;
-  assert.deepEqual(result(body)!.spec.context.items, [check + '-1', check + '-2']);
+  const names = result(body)!.spec.context.items as string[];
+  assert.equal(names.length, 2);
   assert.deepEqual([...records.keys()].filter((k) => k.startsWith(requests + '/Event/' + check + '-')).sort(),
-    [requests + '/Event/' + check + '-1', requests + '/Event/' + check + '-2']);
+    names.map((n) => requests + '/Event/' + n).sort());
 });
 
 test('a tool answer without a requests list fails with emit', async (t) => {
@@ -506,7 +508,7 @@ test('open requests are taken oldest first', async (t) => {
 test('item and summary names are accepted, and nothing else like them', async (t) => {
   const { server, send, result } = await setup(t);
   const [item, summary, other] = [request(), request(), request()];
-  item.metadata.name += '-1';
+  item.metadata.name += '-0123456789ab';
   summary.metadata.name += '-summary';
   other.metadata.name += '-x';
   for (const b of [item, summary, other]) await send(b);
@@ -530,4 +532,69 @@ test('a request left open is not taken again until the next poll', async (t) => 
   await delay(500);
   await server.idle();
   assert.equal(kit.calls.length, 1);
+});
+
+test('a split retried with a shorter list never gives a written item to another entry', async (t) => {
+  const { kit, records, store, server, post, send, result } = await setup(t);
+  const body = checkRoute(records, kit, entries);
+  let first = true;
+  kit.answers.corpus_work = () => {
+    // Once the first item is judged, the tool lists only the second.
+    const listed = first ? entries : [entries[1]];
+    first = false;
+    return { namespace, items: [], requests: listed, current: 0, unchecked: [] };
+  };
+  const create = store.create;
+  let refused = false;
+  store.create = async (record) => {
+    const c = (record as any).spec?.context;
+    if (!refused && c?.unit) {
+      refused = true;
+      throw Error('HTTP 503');
+    }
+    return create(record);
+  };
+  await send(body);
+  await server.idle();
+  await post(body);
+  await server.idle();
+  const check = body.metadata.name;
+  const items = [...records].filter(([k]) => k.startsWith(requests + '/Event/' + check + '-')).map(([, v]) => (v as any).spec.context);
+  assert.deepEqual(items.sort((a, b) => a.task.localeCompare(b.task)), entries);
+  assert.equal(result(body)!.spec.context.items.length, 1);
+});
+
+test('after the first look, a pull lists only recent Events', async (t) => {
+  const { records, store, result } = await setup(t, { poll: 1 });
+  const bounds: number[] = [];
+  const list = store.list;
+  store.list = async (api: string, ns: string, kind: string, query?: { where?: string[]; sort?: string }) => {
+    const w = query?.where?.[0];
+    if (kind === 'Event' && w) bounds.push(Number(/time > (\d+)/.exec(w)![1]));
+    return list(api, ns, kind, query);
+  };
+  const body = request();
+  records.set(requests + '/Event/' + body.metadata.name, body);
+  assert.equal((await until(() => result(body))).spec.reason, 'TaskCompleted');
+  await until(() => (bounds.length >= 2 ? true : undefined));
+  assert.ok(bounds.at(-1)! > Date.now() - 15 * 60_000, String(bounds));
+});
+
+test('a failure to read the routes leaves the request open, to be taken again', async (t) => {
+  const { records, store, server, send, result } = await setup(t, { poll: 1 });
+  const list = store.list;
+  let failed = false;
+  store.list = async (api: string, ns: string, kind: string, query?: { where?: string[]; sort?: string }) => {
+    if (kind === 'AgentRoute' && !failed) {
+      failed = true;
+      throw Error('HTTP 503');
+    }
+    return list(api, ns, kind, query);
+  };
+  const body = request();
+  await send(body);
+  await server.idle();
+  assert.equal(result(body), undefined);
+  assert.equal((await until(() => result(body))).spec.reason, 'TaskCompleted');
+  void records;
 });
