@@ -175,6 +175,74 @@ Nobody has marked these independently, so the table shows what the check said, n
 
 Many of the unsure claims quote a passage too short to say who or what it is about.
 
+## How well the corpus checks do
+
+Measured on 21 December 2026 with `deepseek-v4.1-flash` and `claude-opus-5-5`, three runs for each judgement, by
+[`corpus-damage.ts`](../examples/tasks/corpus-damage.ts).
+
+Two documents were damaged in memory, five cases of each kind:
+
+- [The supplier handbook](../examples/tasks/corpus-damage-handbook.json), whose graph the checks were written against.
+- [An invented lending policy](../examples/tasks/corpus-damage-lending.json) that no check had seen. Another model
+  (`kimi-k3.1-pro`, through the `chth-ctx-ingest` skill) made its graph.
+
+Each document also has ten correct graphs modelled differently, such as "2 days" as text, a renamed resource or two
+claims merged. A case is caught when either judge rejects it. Unsure and failed count as misses, and as rejections of
+a correct graph. The pass marks were set before the first run: catch 90% of each kind, and reject at most 10% of the
+correct graphs.
+
+A judge measures a case only if it accepted the same claim or unit unchanged. Otherwise it can't tell new damage from
+something already wrong. A case that neither judge can measure is left out. This rule was added after the first
+DeepSeek run, which had counted those cases as misses. The DeepSeek figures below were scored again from the same
+replies, without new calls.
+
+Opus judged only the kinds that DeepSeek left below the mark, and every correct graph. Opus cost US$11.39 in all,
+including US$1.27 for a first run that hit the account's rate limit and for two probes.
+
+Each cell is cases caught of cases measured.
+
+| Kind | Handbook, DeepSeek | Handbook, Opus | Lending, DeepSeek | Lending, Opus |
+| --- | ---: | ---: | ---: | ---: |
+| Claim dropped | 4 of 4 | | 5 of 5 | |
+| Exception dropped or changed | 5 of 5 | | **2 of 3** | **4 of 5** |
+| Condition dropped | **4 of 5** | **3 of 5** | **3 of 4** | **4 of 5** |
+| Must, should or may changed | 5 of 5 | | 4 of 4 | |
+| Date or period changed | **4 of 5** | 5 of 5 | 4 of 4 | |
+| Scope widened | **3 of 4** | 5 of 5 | 4 of 4 | |
+| Parties swapped | **3 of 5** | 5 of 5 | **0 of 4** | **3 of 5** |
+| Detail added | **4 of 5** | 5 of 5 | **3 of 4** | 5 of 5 |
+| Negation lost | 5 of 5 | | 4 of 4 | |
+| Correct graphs rejected | 0 of 10 | 0 of 10 | 0 of 8 | 0 of 10 |
+
+Bold marks a result below the pass mark. Neither model passes every kind.
+
+- A dropped claim is caught only by the completeness judge, and most other damage mainly by the faithfulness judge. Each
+  catches some damage that the other misses.
+- Opus catches swapped parties, added detail and changed dates that DeepSeek misses.
+- Most cases that both models miss are damage that something else in the graph covers. "When the contact changes" is
+  dropped, but the action still says "confirm the new contact". The lending graph names its parties with `rule subject`
+  and `rule recipient`, which don't say who acts, so a swap still reads plausibly. These are faults in how a graph is
+  modelled as much as misses by a judge.
+- On the 16 unchanged claims and units of the lending policy, DeepSeek gave 7 unsure verdicts. Opus gave one on 15.
+
+### The evidence check again
+
+The earlier sets were run again through Chthonios with the released evidence check, which now also reports a correction.
+
+| Set | Before | Now |
+| --- | ---: | ---: |
+| [Obligation and certainty](../examples/tasks/evidence-damage-strength.json), damage and rewordings | 32 of 32 | 32 of 32 |
+| [The force of verbs](../examples/tasks/evidence-damage-force.json), milder and exaggerated | 24 of 24 | 24 of 24 |
+| [Damaged claims](../examples/tasks/evidence-damage.json) | 80 of 80 | 34 of 34 judged |
+| Twelve Statements with known verdicts | Not recorded | 10 of 12 |
+
+The damaged claims set was cut short. It was sent with the other two sets at once, and the server dropped the requests
+over its waiting limit. Every case that was judged was right. Running it again in full needs more calls than were left
+in that day's limit.
+
+Of the twelve Statements, one expected to be entailed was judged overstated: its claim covers all orders and its passage
+only completed ones. One expected to be overstated was judged contradicted. Both are still rejections.
+
 ## Limits
 
 - Delivery is best effort. The server forgets waiting and running work when it stops, and the request stays open. The person can ask again.
