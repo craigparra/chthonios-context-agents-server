@@ -87,8 +87,9 @@ export async function measure(s: Snapshot, member: string, cases: Case[], deps: 
     reserved += worst;
     const task: Promise<void> = Promise.all(
       judged.map(async ([which, w]) => {
+        // A judge that throws may still have made paid calls, so it is charged its worst cost.
         const v = await deps.judge(which, w, (which === 'faithful' ? r.claim : r.unit)!).catch((e: Error) => ({
-          verdict: 'failed', cost: 0,
+          verdict: 'failed', cost: deps.worst(w),
           failure: [e.message, (e.cause as Error | undefined)?.message].filter(Boolean).join(': ').slice(0, 300),
         }));
         spent += v.cost;
@@ -104,19 +105,20 @@ export async function measure(s: Snapshot, member: string, cases: Case[], deps: 
   return results;
 }
 
-// A judge measures a case only if it judged the case and accepted the same claim or unit unchanged: otherwise it can't
+// A judge measures a case only if it judged the case and accepted the same claim or unit unchanged, in a baseline case
+// of the same set: otherwise it can't
 // tell damage there from what was already wrong. A case no judge measures is unmeasured and left out of the rate.
 // Damage is caught by a plain rejection. A correct graph is rejected by anything but acceptance.
 function outcomes(results: Result[]) {
   const run = results.filter((x) => !x.unrun);
   const accepted = (which: Which, v?: Result['faithful']) => !!v && 'verdict' in v && v.verdict === ACCEPT[which];
   const base = run.filter((x) => x.kind === 'baseline');
-  const gapClaims = new Set(base.filter((b) => b.claim && !accepted('faithful', b.faithful)).map((b) => b.claim));
-  const gapUnits = new Set(base.filter((b) => b.unit && !accepted('complete', b.complete)).map((b) => b.unit));
+  const fineClaims = new Set(base.filter((b) => b.claim && accepted('faithful', b.faithful)).map((b) => b.claim));
+  const fineUnits = new Set(base.filter((b) => b.unit && accepted('complete', b.complete)).map((b) => b.unit));
   return run.map((r) => {
     const judged = (which: Which) => !!r[which] && 'verdict' in r[which]!;
     const measures = (which: Which) =>
-      judged(which) && (r.kind === 'baseline' || !(which === 'faithful' ? gapClaims.has(r.claim) : gapUnits.has(r.unit)));
+      judged(which) && (r.kind === 'baseline' || (which === 'faithful' ? fineClaims.has(r.claim) : fineUnits.has(r.unit)));
     const f = measures('faithful') && rejects('faithful', r.faithful);
     const c = measures('complete') && rejects('complete', r.complete);
     const doubted = (measures('faithful') && doubtful(r.faithful)) || (measures('complete') && doubtful(r.complete));
@@ -143,7 +145,7 @@ export function score(results: Result[], marks: PassMarks) {
     row.failed += o.verdicts.filter((v) => v === 'failed').length;
   }
   for (const [kind, row] of Object.entries(rows))
-    row.pass = kind === 'baseline' || row.cases === 0 ? true : kind === 'correct'
+    row.pass = kind === 'baseline' ? true : row.cases === 0 ? false : kind === 'correct'
       ? row.caught / row.cases <= marks.correctRejectedAtMost
       : row.caught / row.cases >= marks.damageCaughtPerKind;
   return rows;
@@ -162,6 +164,7 @@ async function main() {
     options: {
       live: { type: 'boolean' }, profile: { type: 'string' }, out: { type: 'string' },
       'budget-usd': { type: 'string' }, 'price-in': { type: 'string' }, 'price-out': { type: 'string' },
+      parallel: { type: 'string' },
     },
   });
   const [file, base = 'http://127.0.0.1:18080/iac'] = positionals;
@@ -173,8 +176,10 @@ async function main() {
   const profiles = JSON.parse(await readFile(process.env.CHTHONIOS_AGENT_PROFILES ?? '', 'utf8')) as Record<string, Profile>;
   const profile = profiles[values.profile];
   if (!profile) throw Error('No profile ' + values.profile);
-  const model = (id: string) => resolveProfile(profile, process.env, id);
-  model('preflight');
+  const resolve = (id: string) => resolveProfile(profile, process.env, id);
+  resolve('preflight');
+  const parallel = Number(values.parallel ?? 4);
+  if (!(Number.isInteger(parallel) && parallel >= 1)) throw Error('--parallel takes a whole number of cases, 1 or more');
 
   const set = JSON.parse(await readFile(file, 'utf8')) as { namespace: string; member: string; passMarks: PassMarks; cases: Case[] };
   const store = connect(base);
@@ -182,13 +187,36 @@ async function main() {
   const tasks = { faithful: await loadTask(store, 'evidence-check'), complete: await loadTask(store, 'completeness-check') };
   const fixed = (t: typeof tasks.faithful) => Buffer.byteLength(t.skill.text + t.persona.text) + 4096;
   const outputTokens = 4096;
-  const runs = (which: Which) => tasks[which].runs + 1; // one retry may follow
+  const runs = (which: Which) => tasks[which].runs * 2; // each run may be tried once more
   let tokensIn = 0;
   let tokensOut = 0;
   let calls = 0;
+  // Every call the model answers is counted here, retries and unusable replies included. A call without usage is
+  // counted at its bound: the prompt's bytes in, and the output limit out.
+  const counted = (meter: { cost: number }, bound: number) => (id: string) => {
+    const model = resolve(id);
+    return new Proxy(model, {
+      get(target, key, receiver) {
+        if (key !== 'doGenerate') {
+          const value = Reflect.get(target, key, receiver);
+          return typeof value === 'function' ? value.bind(target) : value;
+        }
+        return async (options: Parameters<typeof model.doGenerate>[0]) => {
+          const reply = await target.doGenerate(options);
+          const input = reply.usage?.inputTokens?.total ?? bound;
+          const output = reply.usage?.outputTokens?.total ?? outputTokens;
+          calls++;
+          tokensIn += input;
+          tokensOut += output;
+          meter.cost += input * priceIn + output * priceOut;
+          return reply;
+        };
+      },
+    });
+  };
 
   const results = await measure(snapshot, set.member, set.cases, {
-    budget,
+    budget, parallel,
     // Input tokens can't exceed the prompt's bytes, and output is capped at the turn's limit.
     worst: (w) =>
       Math.max(...(['faithful', 'complete'] as Which[]).map((k) =>
@@ -196,25 +224,19 @@ async function main() {
     async judge(which, w, id) {
       const name = set.member + '/' + id;
       const source = writtenMaterial(set.namespace, which === 'faithful' ? 'Claim' : 'Unit', name, w.sourceDigest, w.text);
-      let cost = 0;
+      const meter = { cost: 0 };
+      const model = counted(meter, fixed(tasks[which]) + Buffer.byteLength(w.text));
       const out = await judge(model, tasks[which], source, w.context, AbortSignal.timeout(180_000), {
         affordable: () => true, spend: () => {},
       });
-      for (const run of out.runs ?? []) {
-        calls++;
-        const input = typeof run.usage?.input === 'number' ? run.usage.input : fixed(tasks[which]) + Buffer.byteLength(w.text);
-        const output = typeof run.usage?.output === 'number' ? run.usage.output : outputTokens;
-        tokensIn += input;
-        tokensOut += output;
-        cost += input * priceIn + output * priceOut;
-      }
-      return { verdict: out.verdict ?? 'failed', cost };
+      return { verdict: out.verdict ?? 'failed', cost: meter.cost };
     },
   });
 
   const rows = score(results, set.passMarks);
   console.table(rows);
-  for (const [kind, row] of Object.entries(rows)) console.log((row.pass ? 'PASS ' : 'BELOW ') + kind);
+  for (const [kind, row] of Object.entries(rows))
+    console.log((row.pass ? 'PASS ' : row.cases ? 'BELOW ' : 'UNMEASURED ') + kind);
   for (const r of misses(results))
     console.log('MISS ' + r.kind + ' | ' + r.about + ' | faithful ' + JSON.stringify(r.faithful) + ' | complete ' + JSON.stringify(r.complete));
   const unrun = results.filter((r) => r.unrun);

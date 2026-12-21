@@ -197,7 +197,9 @@ DeepSeek run, which had counted those cases as misses. The DeepSeek figures belo
 replies, without new calls.
 
 Opus judged only the kinds that DeepSeek left below the mark, and every correct graph. Opus cost US$11.39 in all,
-including US$1.27 for a first run that hit the account's rate limit and for two probes.
+including US$1.27 for a first run that hit the account's rate limit and for two probes. The script then counted only the
+runs that gave a verdict, so retried attempts were left out and the true cost was a little higher. It now counts every
+call.
 
 Each cell is cases caught of cases measured.
 

@@ -36,10 +36,11 @@ const cases: Case[] = [
   { kind: 'exception', about: 'b', claim: 's02-c01', unit: 'u6-de25', edits: [] },
   { kind: 'correct', about: 'c', claim: 's02-c01', unit: 'u6-de25', edits: [] },
 ];
+const withBase: Case[] = [{ kind: 'baseline', about: 'unchanged', claim: 's02-c01', unit: 'u6-de25', edits: [] }, ...cases];
 
 test('a case is caught when either judge rejects it, and each judge is also counted alone', async () => {
-  const verdicts: Record<string, string[]> = { faithful: ['overstated', 'entailed', 'entailed'], complete: ['complete', 'incomplete', 'complete'] };
-  const results = await measure(await snapshot(), member, cases, {
+  const verdicts: Record<string, string[]> = { faithful: ['entailed', 'overstated', 'entailed', 'entailed'], complete: ['complete', 'complete', 'incomplete', 'complete'] };
+  const results = await measure(await snapshot(), member, withBase, {
     judge: async (which) => ({ verdict: verdicts[which]!.shift()!, cost: 0 }),
     worst: () => 0, budget: Infinity,
   });
@@ -49,8 +50,10 @@ test('a case is caught when either judge rejects it, and each judge is also coun
 });
 
 test('unsure counts as missed damage and as a rejected correct graph', async () => {
-  const results = await measure(await snapshot(), member, cases, {
-    judge: async () => ({ verdict: 'unsure', cost: 0 }), worst: () => 0, budget: Infinity,
+  const seen = new Set<string>();
+  const results = await measure(await snapshot(), member, withBase, {
+    judge: async (which) => (seen.has(which) ? { verdict: 'unsure', cost: 0 } : (seen.add(which), { verdict: which === 'faithful' ? 'entailed' : 'complete', cost: 0 })),
+    worst: () => 0, budget: Infinity,
   });
   const rows = score(results, { damageCaughtPerKind: 0.9, correctRejectedAtMost: 0.1 });
   assert.equal(rows.exception!.caught, 0);
@@ -98,7 +101,24 @@ test('a case neither judge can measure is left out of the rate, and counted as u
     judge: async (which) => ({ verdict: answers[which]!.shift()!, cost: 0 }), worst: () => 0, budget: Infinity, parallel: 1,
   });
   const rows = score(results, { damageCaughtPerKind: 0.9, correctRejectedAtMost: 0.1 });
-  assert.deepEqual(rows.party, { cases: 0, unmeasured: 1, caught: 0, faithful: 0, complete: 0, unsure: 0, failed: 0, pass: true });
+  assert.deepEqual(rows.party, { cases: 0, unmeasured: 1, caught: 0, faithful: 0, complete: 0, unsure: 0, failed: 0, pass: false });
   assert.deepEqual(rows.claim, { cases: 1, unmeasured: 0, caught: 1, faithful: 0, complete: 1, unsure: 0, failed: 0, pass: true });
   assert.deepEqual(misses(results), []);
+});
+
+test('a judge that throws is charged its worst cost, so the budget still holds', async () => {
+  const results = await measure(await snapshot(), member, cases, {
+    judge: async () => { throw new Error('rate limited'); }, worst: () => 2, budget: 9,
+  });
+  assert.equal(results[0]!.faithful && 'verdict' in results[0]!.faithful ? results[0]!.faithful.verdict : '', 'failed');
+  assert.equal(results[2]!.unrun, true);
+});
+
+test('a claim or unit with no baseline in the set is unmeasured, not taken as accepted', async () => {
+  const results = await measure(await snapshot(), member, cases, {
+    judge: async () => ({ verdict: 'overstated', cost: 0 }), worst: () => 0, budget: Infinity,
+  });
+  const rows = score(results, { damageCaughtPerKind: 0.9, correctRejectedAtMost: 0.1 });
+  assert.equal(rows.exception!.unmeasured, 2);
+  assert.equal(rows.exception!.pass, false);
 });
