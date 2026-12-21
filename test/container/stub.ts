@@ -8,7 +8,15 @@ const { store, records } = fixture();
 add(records, 'task-ledger-field', 'Skill', 'SKILL.md', 'PersonaProfile/analyst');
 createServer(async (req, res) => {
   const body = await text(req);
-  const path = new URL(req.url!, 'http://stub').pathname;
+  const url = new URL(req.url!, 'http://stub');
+  const path = url.pathname;
+  const list = req.method === 'GET' && path.match(/^\/iac\/namespaces\/([^/]+)\/([^/]+)$/);
+  if (list) {
+    const where = url.searchParams.getAll('w');
+    const items = await store.list('', list[1]!, list[2]!, { where, sort: url.searchParams.get('s') ?? undefined });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ metadata: { continue: false }, spec: { items } }));
+  }
   if (req.method === 'POST' && path === '/iac/resources') {
     await store.create(JSON.parse(body));
     return res.writeHead(201).end('{}');

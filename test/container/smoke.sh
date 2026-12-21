@@ -31,6 +31,7 @@ cat > "$work/profiles.json" <<'JSON'
 { "routine": { "driver": "openai-compatible", "baseURL": "http://127.0.0.1:8080/v1",
   "model": "stub", "apiKeyEnv": "STUB_KEY" } }
 JSON
+cp "$root/deploy/config/kit-mcp.json" "$work/kit-mcp.json"
 chmod 755 "$work"
 chmod 644 "$work"/*
 
