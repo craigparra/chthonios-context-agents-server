@@ -16,7 +16,7 @@ async function setup(t: TestContext, front: string, replies: string[]) {
   const { calls, routine } = await endpoint(t, (call) =>
     JSON.stringify({ kind: 'answer', answer: replies.shift(), evidence: [submitted(call).ref] })
   );
-  const task = await loadTask(f.store, 'judge');
+  const task = await loadTask(f.store, 'task-judge');
   const source = await readClaim(f.store, namespace, 'mapping');
   let spent = 0;
   const budget = { affordable: () => true, spend: (n: number) => void (spent += n) };

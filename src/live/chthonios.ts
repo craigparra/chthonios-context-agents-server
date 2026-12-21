@@ -16,6 +16,7 @@ export interface Store {
   get(namespace: string, kind: string, name: string): Promise<unknown>;
   document(name: string): Promise<string>;
   create(record: object): Promise<void>;
+  list(apiVersion: string, ns: string, kind: string): Promise<unknown[]>;
 }
 
 export function connect(url: string, authorization?: string): Store & CorpusReader {
@@ -233,10 +234,12 @@ function judgement(text: string) {
 }
 
 // A task is a released Skill named task-<name>. It requires the persona of the agent that enacts it.
-export async function loadTask(store: Store, task: string) {
-  const { requires, material: skill } = await loadRelease(store, 'Skill', 'task-' + task);
+// A task's released skill and the one persona it requires. A route that names the persona must name that one.
+export async function loadTask(store: Store, skillName: string, personaName?: string) {
+  const { requires, material: skill } = await loadRelease(store, 'Skill', skillName);
   const [kind, agent, ...rest] = requires.join('/').split('/');
   if (kind !== 'PersonaProfile' || !agent || rest.length) throw Error('A task requires exactly one persona');
+  if (personaName !== undefined && personaName !== agent) throw Error('The route names another persona');
   return { skill, persona: await loadItem(store, 'PersonaProfile', agent), ...judgement(skill.text) };
 }
 
@@ -251,8 +254,9 @@ async function statement(store: Store, ns: string, name: string, revision?: stri
   return { spec: item.spec, evidence, ref: { ...ref(ns, ctx, 'Statement', name), revision: current } };
 }
 
-// A claim or unit of a corpus, as code wrote it out. Its revision is the digest of the source it was cut from.
-export function writtenMaterial(ns: string, kind: 'Claim' | 'Unit', name: string, revision: string, text: string) {
+// What a kit tool wrote out for a model: a claim or unit of a corpus, whose revision is the digest of the source it
+// was cut from, or a Statement at its revision.
+export function writtenMaterial(ns: string, kind: string, name: string, revision: string, text: string) {
   return material('initial', { ...ref(ns, ctx, kind, name), revision }, text);
 }
 

@@ -2,8 +2,9 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { eventApp } from '../dispatch/http.ts';
 import { nativeType, type Publication, type Source } from '../dispatch/publication.ts';
-import { core, identifier, loadTask, readClaim, resource, writtenMaterial, type Store } from './chthonios.ts';
-import { readSnapshot, writeClaim, writeUnit, type CorpusReader } from './claims.ts';
+import { core, identifier, loadTask, resource, writtenMaterial, type Store } from './chthonios.ts';
+import { ToolError, type Kit } from './kit.ts';
+import { AGENT, argsFor, Failure, matchRoute, parseRoute, type Route } from './routes.ts';
 import type { Material } from '../execution/context.ts';
 import type { LanguageModelV4 } from './provider.ts';
 import { AttemptError, runOnce, type Finding } from './run.ts';
@@ -23,17 +24,8 @@ export const taskSettings = z.strictObject({
 const kind = 'Event';
 const ctx = 'context.chthonios.org/';
 const protocol = { [ctx + 'protocol']: '1', [ctx + 'process']: 'task', [ctx + 'transition']: 'requested' };
-// One claim or one unit of a corpus member, by its ID in the member's ledger.
-const part = z.object({ namespace: identifier, member: identifier, id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(60) });
-const input = z
-  .object({
-    task: identifier.max(55),
-    statement: z.object({ namespace: identifier, name: z.string().min(1).max(253) }).optional(),
-    claim: part.optional(),
-    unit: part.optional(),
-  })
-  .refine((v) => [v.statement, v.claim, v.unit].filter(Boolean).length === 1);
-
+// A request names its task. The route that matches it says what else the request must carry.
+const asked = z.looseObject({ task: identifier.max(55) });
 const question = 'Carry out the task in the supplied skill. Cite only the Statement.';
 type Judged = Finding & { verdict?: string; retried?: string };
 
@@ -69,9 +61,10 @@ function tally(findings: Judged[], verdicts: string[]) {
   };
 }
 
-class Failure extends Error {}
 
 type Task = Awaited<ReturnType<typeof loadTask>>;
+// What a kit tool wrote out for a model to judge.
+type Prepared = { text?: string; statements?: { name: string; revision: string }[]; sourceDigest?: string; context?: string; source?: object };
 type Budget = { affordable(runs: number): boolean; spend(runs: number): void };
 type Omission = { kind: string; words: string; add: string };
 type Run = { attemptId: string; verdict?: string; answer: string; retried?: string; usage?: Finding['usage'] };
@@ -143,9 +136,10 @@ async function stage<T>(name: string, work: () => Promise<T>): Promise<T> {
 export function taskServer(
   c: z.infer<typeof taskSettings>,
   token: string,
-  store: Store & CorpusReader,
+  store: Store,
   publisher: Store,
-  resolve: (id: string) => LanguageModelV4
+  models: (profile: string, attemptId: string) => LanguageModelV4,
+  kit: Kit
 ) {
   if (!token.trim()) throw Error('Missing sender credential');
   const auth = Buffer.from('Bearer ' + token);
@@ -193,6 +187,28 @@ export function taskServer(
     return record.spec.context;
   }
 
+  // The routes, read for each request so that a change on the Chthonios server applies at once. A route that doesn't
+  // read is left out, so it matches nothing.
+  async function routes(): Promise<Route[]> {
+    const found = await store.list(AGENT, c.requests, 'AgentRoute');
+    return found.flatMap((r) => {
+      try {
+        return [parseRoute(r)];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  // Each value in the request that names a namespace must name one the settings allow.
+  function allowed(context: Record<string, unknown>) {
+    if (!c.corpora) return;
+    for (const value of Object.values(context)) {
+      const ns = value && typeof value === 'object' ? (value as { namespace?: unknown }).namespace : undefined;
+      if (ns !== undefined && !c.corpora.includes(ns as string)) throw new Failure('namespace');
+    }
+  }
+
   async function enact(event: Publication) {
     const request = event.resource.metadata.name;
     const result = 'result-' + request;
@@ -201,55 +217,33 @@ export function taskServer(
       return;
     }
     const context = await committed(event);
+    const labels = (event.resource.metadata as { labels?: Record<string, unknown> }).labels;
+    const check = typeof labels?.check === 'string' ? labels.check : undefined;
     const attemptId = randomUUID();
     let reason = 'TaskCompleted';
     let outcome: object;
     let task: string | undefined;
     try {
-      const wanted = await stage('request format', async () => input.parse(context));
+      const wanted = await stage('request format', async () => asked.parse(context));
       task = wanted.task;
-      const target = wanted.statement ?? wanted.claim ?? wanted.unit!;
-      const { namespace } = target;
-      if (c.corpora && !c.corpora.includes(namespace)) throw new Failure('statement namespace');
-      const loaded = await stage('task release', () => loadTask(store, wanted.task));
-      const { persona, skill } = loaded;
-      if (!loaded.takes.includes(wanted.statement ? 'statement' : wanted.claim ? 'claim' : 'unit'))
-        throw new Failure('task input');
-      let source;
-      let around: string | undefined; // the unit and its context, which omissions must quote
-      let judged: object | undefined;
-      if (wanted.statement) {
-        const { name } = wanted.statement;
-        source = await stage('statement evidence', () => readClaim(store, namespace, name));
-      } else {
-        const { member, id } = wanted.claim ?? wanted.unit!;
-        const snapshot = await stage('corpus', () => readSnapshot(store, namespace));
-        const written = wanted.claim ? writeClaim(snapshot, member, id) : writeUnit(snapshot, member, id);
-        if ('unchecked' in written) throw new Failure(written.unchecked);
-        const kind = wanted.claim ? 'Claim' : 'Unit';
-        source = writtenMaterial(namespace, kind, member + '/' + id, written.sourceDigest, written.text);
-        around = written.context;
-        judged = { member, sourceDigest: written.sourceDigest, statements: written.statements, text: written.text };
-      }
-      const judgement = await judge(resolve, loaded, source, around, stop.signal, { affordable, spend }, attemptId);
-      outcome = {
-        ...judgement,
-        ...(judged && { judged }),
-        versions: { persona: persona.ref.revision, skill: skill.ref.revision },
-      };
+      const route = matchRoute(await stage('route', routes), wanted.task);
+      const taken = (route.takes ?? []).filter((key) => wanted[key] !== undefined);
+      if (route.takes && taken.length !== 1) throw new Failure('task input');
+      allowed(wanted);
+      const prepared = route.tool ? await prepare(route, { context: wanted }) : undefined;
+      if (!route.skill) outcome = { output: prepared };
+      else outcome = await act(route, taken[0], wanted, prepared, attemptId);
     } catch (error) {
       if (stop.signal.aborted) return; // The request stays open.
       if (!(error instanceof Failure)) throw error;
       reason = 'TaskFailed';
-      outcome = {
-        failure: error.message,
-        ...(error.cause instanceof AttemptError && { detail: error.cause.message }),
-      };
+      const detail = error.detail ?? (error.cause instanceof AttemptError || error.cause instanceof ToolError ? error.cause.message : undefined);
+      outcome = { failure: error.message, ...(detail && { detail }) };
     }
     await store.create({
       apiVersion: core,
       kind,
-      metadata: { namespace: c.requests, name: result, labels: { attempt: attemptId, request } },
+      metadata: { namespace: c.requests, name: result, labels: { attempt: attemptId, request, ...(check && { check }) } },
       spec: {
         type: reason === 'TaskCompleted' ? 'Normal' : 'Warning',
         reason,
@@ -261,6 +255,35 @@ export function taskServer(
     resource(c.requests, core, kind, result)
       .extend({ spec: z.object({ reason: z.literal(reason), context: z.object({ attemptId: z.literal(attemptId) }) }) })
       .parse(await store.get(c.requests, kind, result));
+  }
+
+  // Calls the route's kit tool. A tool that answers {unchecked} has said why the input can't be judged.
+  async function prepare(route: Route, spec: object) {
+    const answer = await stage('prepare', () => kit.call(route.tool!, argsFor(route, spec), stop.signal));
+    const unchecked = (answer as { unchecked?: unknown } | null)?.unchecked;
+    if (typeof unchecked === 'string') throw new Failure(unchecked);
+    return answer as Prepared;
+  }
+
+  // Enacts the route's skill on what the tool wrote. The material is named after the input the request carries.
+  async function act(route: Route, key: string | undefined, wanted: Record<string, unknown>, prepared: Prepared | undefined, attemptId: string) {
+    if (!key || typeof prepared?.text !== 'string') throw new Failure('task input');
+    const input = wanted[key] as { namespace?: unknown; name?: unknown; member?: unknown; id?: unknown };
+    const revision = prepared.sourceDigest ?? prepared.statements?.[0]?.revision;
+    const source = await stage('prepare', async () =>
+      writtenMaterial(String(input.namespace), key[0]!.toUpperCase() + key.slice(1),
+        typeof input.name === 'string' ? input.name : `${input.member}/${input.id}`, String(revision), prepared.text!));
+    const loaded = await stage('task release', () => loadTask(store, route.skill!, route.persona));
+    const profile = route.profile ?? c.profile;
+    await stage('profile', async () => models(profile, 'preflight'));
+    const resolve = (id: string) => models(profile, id);
+    const judgement = await judge(resolve, loaded, source, prepared.context, stop.signal, { affordable, spend }, attemptId);
+    const { text, statements, sourceDigest } = prepared;
+    return {
+      ...judgement,
+      judged: { text, ...(statements && { statements }), ...(sourceDigest && { sourceDigest }) },
+      versions: { persona: loaded.persona.ref.revision, skill: loaded.skill.ref.revision },
+    };
   }
 
   function next() {

@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { taskServer, taskSettings } from '../src/live/tasks.ts';
 import { resolveProfile } from '../src/live/provider.ts';
-import { add, fixture, headers, namespace, request, requests, token } from './live-fixture.ts';
+import { add, fakeKit, fixture, headers, namespace, request, requests, route, token } from './live-fixture.ts';
 import { endpoint, submitted, type Call } from './live-http.ts';
 
 const config = taskSettings.parse({ requests, corpora: [namespace], source: 'urn:ledger-demo', profile: 'routine' });
@@ -14,10 +14,14 @@ async function setup(t: TestContext, options: object = {}, respond: (call: Call)
   const f = fixture();
   add(f.records, 'task-ledger-field', 'Skill', 'SKILL.md', 'PersonaProfile/analyst');
   const { calls, routine } = await endpoint(t, respond);
+  const frontier = await endpoint(t, respond);
+  const kit = fakeKit(f.records);
+  const profiles: Record<string, typeof routine> = { routine, frontier: frontier.routine };
   const start = () => {
-    const server = taskServer({ ...config, ...options }, token, f.store, f.store, (id) =>
-      resolveProfile(routine, { ROUTINE_KEY: 'test' }, id)
-    );
+    const server = taskServer({ ...config, ...options }, token, f.store, f.store, (profile, id) => {
+      if (!Object.hasOwn(profiles, profile)) throw Error('Missing model profile');
+      return resolveProfile(profiles[profile]!, { ROUTINE_KEY: 'test' }, id);
+    }, kit);
     t.after(() => server.app.close());
     return server;
   };
@@ -30,13 +34,13 @@ async function setup(t: TestContext, options: object = {}, respond: (call: Call)
   };
   const result = (body: ReturnType<typeof request>) =>
     f.records.get(requests + '/Event/result-' + body.metadata.name) as
-      | { metadata: { labels: object }; spec: { reason: string; context: Record<string, any> } }
+      | { metadata: { labels: Record<string, string> }; spec: { reason: string; context: Record<string, any> } }
       | undefined;
-  return { ...f, calls, server, start, post, send, result };
+  return { ...f, calls, frontier: frontier.calls, kit, server, start, post, send, result };
 }
 
-test('a request names a released task, whose own agent works on the current Statement', async (t) => {
-  const { calls, server, send, result } = await setup(t);
+test('a request runs the tool its route names, with the arguments its paths give, and the skill on what it wrote', async (t) => {
+  const { calls, kit, server, send, result } = await setup(t);
   const body = request();
   await send(body);
   await server.idle();
@@ -49,40 +53,36 @@ test('a request names a released task, whose own agent works on the current Stat
   assert.match(spec.context.versions.persona, /^analyst-[a-f0-9]{12}$/);
   assert.match(spec.context.versions.skill, /^task-ledger-field-[a-f0-9]{12}$/);
   assert.equal(calls.length, 1);
+  assert.deepEqual(kit.calls, [['write_statement', { namespace, name: 'mapping' }]]);
   assert.match(calls[0]!.body, /Hosted task-ledger-field/);
   assert.match(calls[0]!.body, /Hosted analyst/);
   assert.doesNotMatch(calls[0]!.body, /SECRET WORDING/);
 });
 
-test('the agent receives the claim beside its evidence, as data', async (t) => {
-  const { calls, records, server, send, result } = await setup(t);
-  const mapping = records.get(namespace + '/Statement/mapping') as { spec: object };
-  const ref = (ns: string, name: string) => ({ apiVersion: 'x/v1', kind: 'Entity', namespace: ns, name });
-  for (const [object, expected] of [
-    [{ value: 'Reads "orderNumber"', language: 'en' }, 'Reads "orderNumber"'],
-    [ref('ledger', 'order-number'), 'ledger:order-number'],
-    ['plain', 'plain'],
-    [{ amount: 3 }, { amount: 3 }],
-  ] as const) {
-    mapping.spec = { subject: ref('ledger', 'reader'), predicate: ref('dcterms', 'description'), object };
-    const body = request();
-    await send(body);
-    await server.idle();
-    assert.equal(result(body)!.spec.reason, 'TaskCompleted');
-    assert.deepEqual(JSON.parse(submitted(calls.at(-1)!).text), {
-      claim: { subject: 'ledger:reader', predicate: 'dcterms:description', object: expected },
-      evidence: 'const ledgerId = order.orderNumber',
-    });
-  }
+test("the model sees exactly the text the tool wrote", async (t) => {
+  const { calls, kit, server, send, result } = await setup(t);
+  kit.answers.write_statement = () => ({ text: '{"claim": "as the kit wrote it"}', statements: [{ name: 'mapping', revision: '7' }] });
+  const body = request();
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.reason, 'TaskCompleted');
+  assert.equal(submitted(calls[0]!).text, '{"claim": "as the kit wrote it"}');
+  assert.deepEqual([submitted(calls[0]!).ref.kind, submitted(calls[0]!).ref.name, submitted(calls[0]!).ref.revision], ['Statement', 'mapping', '7']);
 });
 
-test('releasing another task makes it available without a restart', async (t) => {
+test('a route and a task released later are used without a restart', async (t) => {
   const { records, server, send, result } = await setup(t);
   const early = request('newcomer');
   await send(early);
   await server.idle();
   assert.equal(result(early)!.spec.reason, 'TaskFailed');
-  assert.equal(result(early)!.spec.context.failure, 'task release');
+  assert.equal(result(early)!.spec.context.failure, 'route');
+  route(records, 'newcomer', { takes: 'statement', tool: 'write_statement', skill: 'task-newcomer',
+    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
+  const unreleased = request('newcomer');
+  await send(unreleased);
+  await server.idle();
+  assert.equal(result(unreleased)!.spec.context.failure, 'task release');
   add(records, 'reviewer', 'PersonaProfile', 'PERSONA.md');
   add(records, 'task-newcomer', 'Skill', 'SKILL.md', 'PersonaProfile/reviewer');
   const later = request('newcomer');
@@ -90,6 +90,82 @@ test('releasing another task makes it available without a restart', async (t) =>
   await server.idle();
   assert.equal(result(later)!.spec.reason, 'TaskCompleted');
   assert.match(result(later)!.spec.context.versions.persona, /^reviewer-/);
+});
+
+test('a request no route matches, or two routes match, fails and says which', async (t) => {
+  const { calls, records, server, send, result } = await setup(t);
+  route(records, 'twice', { tool: 'write_statement', name: 'twice-one' });
+  route(records, 'twice', { tool: 'write_statement', name: 'twice-two' });
+  const none = request('nowhere');
+  const both = request('twice');
+  await send(none);
+  await send(both);
+  await server.idle();
+  assert.deepEqual([result(none)!.spec.context.failure, result(none)!.spec.context.detail], ['route', 'no route matches task nowhere']);
+  assert.deepEqual([result(both)!.spec.context.failure, result(both)!.spec.context.detail], ['route', 'routes twice-one, twice-two all match task twice']);
+  assert.equal(calls.length, 0);
+});
+
+test("a tool's unchecked answer fails the request with that reason, and no model is called", async (t) => {
+  const { calls, kit, server, send, result } = await setup(t);
+  kit.answers.write_statement = () => ({ unchecked: 'the passage moved' });
+  const body = request();
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.context.failure, 'the passage moved');
+  assert.equal(calls.length, 0);
+});
+
+test("a tool that refuses fails the request with prepare and the tool's message", async (t) => {
+  const { calls, server, send, result } = await setup(t);
+  const body = request('ledger-field', { namespace, name: 'absent' });
+  await send(body);
+  await server.idle();
+  assert.deepEqual([result(body)!.spec.context.failure, result(body)!.spec.context.detail], ['prepare', 'HTTP 404 for Statement absent']);
+  assert.equal(calls.length, 0);
+});
+
+test("a request whose input the route doesn't take fails with task input", async (t) => {
+  const { calls, server, send, result } = await setup(t);
+  const body = request();
+  (body.spec.context as Record<string, unknown>) = { task: 'ledger-field', unit: { namespace, member: 'm', id: 'u1' } };
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.context.failure, 'task input');
+  assert.equal(calls.length, 0);
+});
+
+test("the route's profile chooses the model", async (t) => {
+  const { calls, frontier, records, server, send, result } = await setup(t);
+  route(records, 'ledger-field', { takes: 'statement', tool: 'write_statement', skill: 'task-ledger-field', profile: 'frontier',
+    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
+  const body = request();
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.reason, 'TaskCompleted');
+  assert.deepEqual([calls.length, frontier.length], [0, 1]);
+  route(records, 'ledger-field', { takes: 'statement', tool: 'write_statement', skill: 'task-ledger-field', profile: 'absent',
+    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
+  const unknown = request();
+  await send(unknown);
+  await server.idle();
+  assert.equal(result(unknown)!.spec.context.failure, 'profile');
+});
+
+test("a tool-only route writes the tool's answer as the result's output, and the result keeps the request's check label", async (t) => {
+  const { calls, kit, records, server, send, result } = await setup(t);
+  route(records, 'summarise', { tool: 'corpus_summary', args: { namespace: 'context.corpus.namespace', check: 'context.check' } });
+  kit.answers.corpus_summary = (args) => ({ summarised: args });
+  const body = request();
+  (body.metadata as Record<string, unknown>).labels = { check: 'request-1', step: 'summary' };
+  (body.spec.context as Record<string, unknown>) = { task: 'summarise', corpus: { namespace }, check: 'request-1' };
+  await send(body);
+  await server.idle();
+  const { metadata, spec } = result(body)!;
+  assert.equal(spec.reason, 'TaskCompleted');
+  assert.deepEqual(spec.context.output, { summarised: { namespace, check: 'request-1' } });
+  assert.equal(metadata.labels.check, 'request-1');
+  assert.equal(calls.length, 0);
 });
 
 test('repeated delivery, before or after a restart, never pays twice', async (t) => {
@@ -130,23 +206,21 @@ test('unrelated Events are ignored and unverified or unsuitable requests cost no
   await server.idle();
   assert.equal(result(missing), undefined);
   assert.equal(result(altered), undefined);
-  assert.equal(result(outside)!.spec.context.failure, 'statement namespace');
-  assert.equal(result(absent)!.spec.context.failure, 'statement evidence');
+  assert.equal(result(outside)!.spec.context.failure, 'namespace');
+  assert.equal(result(absent)!.spec.context.failure, 'prepare');
   assert.equal(result(malformed)!.spec.context.failure, 'request format');
   assert.equal(calls.length, 0);
 });
 
 test('several requests run side by side within the concurrency, waiting and daily limits', async (t) => {
-  const { calls, store, server, send, result } = await setup(t, { concurrent: 2, waiting: 1, daily: 2 });
+  const { calls, kit, server, send, result } = await setup(t, { concurrent: 2, waiting: 1, daily: 2 });
   const gate = Promise.withResolvers<void>();
-  const get = store.get;
+  const call = kit.call;
   let reading = 0;
-  store.get = async (ns, kind, name) => {
-    if (kind === 'Statement') {
-      reading++;
-      await gate.promise;
-    }
-    return get(ns, kind, name);
+  kit.call = async (tool, args, signal) => {
+    reading++;
+    await gate.promise;
+    return call(tool, args, signal);
   };
   const health = async () => (await server.app.inject({ url: '/health' })).json();
   const bodies = [request(), request(), request(), request()];
@@ -180,13 +254,19 @@ test('an unusable model answer is tried once more, then recorded as a failure', 
 });
 
 const judged = '---\nname: task-judge\nverdicts: entailed, overstated, unsupported\nruns: 3\n---\n';
+// A route for a judging task on one Statement, and the task's release.
+function judgeRoute(records: Map<string, unknown>, task = 'judge') {
+  if (task === 'judge') add(records, 'task-judge', 'Skill', 'SKILL.md', 'PersonaProfile/analyst', judged);
+  route(records, task, { takes: 'statement', tool: 'write_statement', skill: 'task-' + task,
+    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
+}
 
 test('a task with verdicts runs three times and is unsure only when the runs split on accepting', async (t) => {
   const replies: string[] = [];
   const { calls, records, server, send, result } = await setup(t, { daily: 13 }, (call) =>
     JSON.stringify({ kind: 'answer', answer: replies.shift(), evidence: [submitted(call).ref] })
   );
-  add(records, 'task-judge', 'Skill', 'SKILL.md', 'PersonaProfile/analyst', judged);
+  judgeRoute(records);
   const ask = async (...answers: string[]) => {
     replies.splice(0, Infinity, ...answers);
     const body = request('judge');
@@ -227,7 +307,7 @@ test('a run that fails once is replaced, and says so', async (t) => {
   const { calls, records, server, send, result } = await setup(t, {}, (call) =>
     replies++ ? JSON.stringify({ kind: 'answer', answer: 'entailed: yes', evidence: [submitted(call).ref] }) : 'nonsense'
   );
-  add(records, 'task-judge', 'Skill', 'SKILL.md', 'PersonaProfile/analyst', judged);
+  judgeRoute(records);
   const body = request('judge');
   await send(body);
   await server.idle();
@@ -243,7 +323,8 @@ test('an answer outside the declared verdicts is a failure', async (t) => {
   const { records, server, send, result } = await setup(t, {}, (call) =>
     JSON.stringify({ kind: 'answer', answer: 'entailedish: yes', evidence: [submitted(call).ref] })
   );
-  add(records, 'task-judge', 'Skill', 'SKILL.md', 'PersonaProfile/analyst', judged);
+  judgeRoute(records);
+  judgeRoute(records, 'vague');
   add(records, 'task-vague', 'Skill', 'SKILL.md', 'PersonaProfile/analyst', '---\nruns: 3\n---\n');
   const body = request('judge');
   const vague = request('vague');

@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { settings } from '../src/live/triggered.ts';
 import type { Store } from '../src/live/chthonios.ts';
 import type { CorpusReader } from '../src/live/claims.ts';
+import { ToolError, type Kit } from '../src/live/kit.ts';
+import { writeStatement } from '@chthonios/context-agents/src/checks/statement.js';
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const kit = 'kit.chthonios.org/v1';
 const apiVersion = 'iac.chthonios.org/v1';
@@ -103,16 +105,16 @@ function fixture() {
     async read(_api, ns, kind, key) {
       return records.get([ns, kind, key].join('/'));
     },
-    async list() {
-      return [];
+    async list(_api, ns, kind) {
+      return [...records].filter(([key]) => key.startsWith(ns + '/' + kind + '/')).map(([, value]) => value);
     },
     async file() {
       return undefined;
     },
     async create(record) {
-      const { metadata } = record as { metadata: { namespace: string; name: string } };
+      const { kind, metadata } = record as { kind: string; metadata: { namespace: string; name: string } };
       saved.push(record);
-      records.set(metadata.namespace + '/Event/' + metadata.name, record);
+      records.set(metadata.namespace + '/' + kind + '/' + metadata.name, structuredClone(record));
     },
   };
   const doc = add(records, 'analyst', 'PersonaProfile', 'PERSONA.md');
@@ -131,7 +133,49 @@ function fixture() {
     },
     spec: { object: { value: 'mapping' } },
   });
+  route(records, 'ledger-field', { takes: 'statement', tool: 'write_statement', skill: 'task-ledger-field',
+    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
   return { records, store, saved, doc };
 }
 
-export { add, request, requests, config, token, headers, payload, fixture, namespace, name };
+// Puts an AgentRoute in the requests namespace. The route is named after its task unless a name is given.
+function route(records: Map<string, unknown>, task: string, agent: {
+  takes?: string | string[]; tool?: string; args?: Record<string, string>; skill?: string; persona?: string;
+  profile?: string; emit?: string; name?: string;
+}) {
+  const { name = task, args, skill, persona, emit = 'result', ...rest } = agent;
+  const kitRef = (kind: string, item: string) => ({ namespace: 'context-kit', apiVersion: kit, kind, name: item });
+  records.set(requests + '/AgentRoute/' + name, {
+    apiVersion: 'agent.chthonios.org/v1',
+    kind: 'AgentRoute',
+    metadata: { namespace: requests, name },
+    spec: { agent: { task, ...rest, emit, ...(args && { args: JSON.stringify(args) }),
+      ...(skill && { skill: kitRef('Skill', skill) }), ...(persona && { persona: kitRef('PersonaProfile', persona) }) } },
+  });
+}
+
+// A kit that answers write_statement from the fixture's Statements, as the toolkit does, and anything else from
+// the answers given.
+function fakeKit(records: Map<string, unknown>, answers: Record<string, (args: Record<string, unknown>) => unknown> = {}) {
+  const calls: [string, Record<string, unknown>][] = [];
+  const kit: Kit & { calls: typeof calls; answers: typeof answers } = {
+    calls,
+    answers,
+    async call(tool, args) {
+      calls.push([tool, args]);
+      if (answers[tool]) return answers[tool](args);
+      if (tool !== 'write_statement') throw new ToolError('Unknown tool ' + tool);
+      const found = records.get(args.namespace + '/Statement/' + args.name);
+      if (!found) throw new ToolError(`HTTP 404 for Statement ${args.name}`);
+      try {
+        return writeStatement(found);
+      } catch (e) {
+        throw new ToolError((e as Error).message);
+      }
+    },
+    async close() {},
+  };
+  return kit;
+}
+
+export { add, route, fakeKit, request, requests, config, token, headers, payload, fixture, namespace, name };

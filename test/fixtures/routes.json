@@ -1,0 +1,119 @@
+[
+ {
+  "apiVersion": "agent.chthonios.org/v1",
+  "kind": "AgentRoute",
+  "metadata": {
+   "name": "check-corpus",
+   "namespace": "context-requests"
+  },
+  "spec": {
+   "dcterms": {
+    "description": {
+     "value": "Check that a corpus's claims say what their source says, and that no claimed unit leaves anything out.",
+     "language": "en"
+    }
+   },
+   "agent": {
+    "task": "check-corpus",
+    "takes": "corpus",
+    "tool": "corpus_work",
+    "args": "{\"namespace\": \"context.corpus.namespace\", \"again\": \"context.again\"}",
+    "emit": "requests"
+   }
+  }
+ },
+ {
+  "apiVersion": "agent.chthonios.org/v1",
+  "kind": "AgentRoute",
+  "metadata": {
+   "name": "check-claim",
+   "namespace": "context-requests"
+  },
+  "spec": {
+   "agent": {
+    "task": "check-claim",
+    "takes": "claim",
+    "tool": "write_claim",
+    "args": "{\"namespace\": \"context.claim.namespace\", \"member\": \"context.claim.member\", \"claim\": \"context.claim.id\"}",
+    "skill": {
+     "namespace": "context-kit",
+     "apiVersion": "kit.chthonios.org/v1",
+     "kind": "Skill",
+     "name": "task-evidence-check"
+    },
+    "profile": "routine",
+    "emit": "verdict"
+   }
+  }
+ },
+ {
+  "apiVersion": "agent.chthonios.org/v1",
+  "kind": "AgentRoute",
+  "metadata": {
+   "name": "check-unit",
+   "namespace": "context-requests"
+  },
+  "spec": {
+   "agent": {
+    "task": "check-unit",
+    "takes": "unit",
+    "tool": "write_unit",
+    "args": "{\"namespace\": \"context.unit.namespace\", \"member\": \"context.unit.member\", \"unit\": \"context.unit.id\"}",
+    "skill": {
+     "namespace": "context-kit",
+     "apiVersion": "kit.chthonios.org/v1",
+     "kind": "Skill",
+     "name": "task-completeness-check"
+    },
+    "profile": "routine",
+    "emit": "verdict"
+   }
+  }
+ },
+ {
+  "apiVersion": "agent.chthonios.org/v1",
+  "kind": "AgentRoute",
+  "metadata": {
+   "name": "summarise-check",
+   "namespace": "context-requests"
+  },
+  "spec": {
+   "agent": {
+    "task": "summarise-check",
+    "tool": "corpus_summary",
+    "args": "{\"namespace\": \"context.corpus.namespace\", \"check\": \"context.check\"}",
+    "emit": "result"
+   }
+  }
+ },
+ {
+  "apiVersion": "agent.chthonios.org/v1",
+  "kind": "AgentRoute",
+  "metadata": {
+   "name": "ledger-field",
+   "namespace": "context-requests"
+  },
+  "spec": {
+   "dcterms": {
+    "description": {
+     "value": "Check which field Ledger reads for a Statement.",
+     "language": "en"
+    }
+   },
+   "agent": {
+    "task": "ledger-field",
+    "takes": "statement",
+    "tool": "write_statement",
+    "args": "{\"namespace\": \"context.statement.namespace\", \"name\": \"context.statement.name\"}",
+    "skill": {
+     "namespace": "context-kit",
+     "apiVersion": "kit.chthonios.org/v1",
+     "kind": "Skill",
+     "name": "task-ledger-field"
+    },
+    "profile": "routine",
+    "emit": "result"
+   }
+  }
+ }
+]

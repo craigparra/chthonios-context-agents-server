@@ -184,7 +184,7 @@ async function main() {
   const set = JSON.parse(await readFile(file, 'utf8')) as { namespace: string; member: string; passMarks: PassMarks; cases: Case[] };
   const store = connect(base);
   const snapshot = await readSnapshot(store, set.namespace);
-  const tasks = { faithful: await loadTask(store, 'evidence-check'), complete: await loadTask(store, 'completeness-check') };
+  const tasks = { faithful: await loadTask(store, 'task-evidence-check'), complete: await loadTask(store, 'task-completeness-check') };
   const fixed = (t: typeof tasks.faithful) => Buffer.byteLength(t.skill.text + t.persona.text) + 4096;
   const outputTokens = 4096;
   const runs = (which: Which) => tasks[which].runs * 2; // each run may be tried once more
