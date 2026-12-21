@@ -5,6 +5,7 @@ import { nativeType, type Publication, type Source } from '../dispatch/publicati
 import { core, identifier, loadTask, resource, writtenMaterial, type Store } from './chthonios.ts';
 import { ToolError, type Kit } from './kit.ts';
 import { AGENT, argsFor, Failure, matchRoute, parseRoute, type Route } from './routes.ts';
+import { verdictFor } from './verdict.ts';
 import type { Material } from '../execution/context.ts';
 import type { LanguageModelV4 } from './provider.ts';
 import { AttemptError, runOnce, type Finding } from './run.ts';
@@ -230,9 +231,14 @@ export function taskServer(
       const taken = (route.takes ?? []).filter((key) => wanted[key] !== undefined);
       if (route.takes && taken.length !== 1) throw new Failure('task input');
       allowed(wanted);
+      // A Verdict is about one claim or one unit, so a verdict route needs one before anything is spent.
+      if (route.emit === 'verdict' && (!route.skill || (!wanted.claim && !wanted.unit))) throw new Failure('emit');
       const prepared = route.tool ? await prepare(route, { context: wanted }) : undefined;
       if (!route.skill) outcome = { output: prepared };
-      else outcome = await act(route, taken[0], wanted, prepared, attemptId);
+      else {
+        const acted = await act(route, taken[0], wanted, prepared, attemptId);
+        outcome = route.emit === 'verdict' ? { ...acted, verdict: await stage('emit', () => storeVerdict(wanted, prepared!, acted)) } : acted;
+      }
     } catch (error) {
       if (stop.signal.aborted) return; // The request stays open.
       if (!(error instanceof Failure)) throw error;
@@ -255,6 +261,13 @@ export function taskServer(
     resource(c.requests, core, kind, result)
       .extend({ spec: z.object({ reason: z.literal(reason), context: z.object({ attemptId: z.literal(attemptId) }) }) })
       .parse(await store.get(c.requests, kind, result));
+  }
+
+  // Stores the Verdict on a judged claim or unit, and returns where it is.
+  async function storeVerdict(wanted: Record<string, unknown>, prepared: Prepared, acted: Awaited<ReturnType<typeof act>>) {
+    const verdict = verdictFor(wanted, prepared, acted, acted.versions, new Date()) as { metadata: { namespace: string; name: string } };
+    await store.create(verdict);
+    return { namespace: verdict.metadata.namespace, name: verdict.metadata.name };
   }
 
   // Calls the route's kit tool. A tool that answers {unchecked} has said why the input can't be judged.

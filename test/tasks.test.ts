@@ -348,3 +348,41 @@ test('the task server also offers clients no way in', async (t) => {
   const routes = server.app.printRoutes({ commonPrefix: false }).match(/\/\S+ \(.*\)/g);
   assert.deepEqual(routes?.sort(), ['/events (POST)', '/health (GET, HEAD)']);
 });
+
+// A judging task on a claim of a corpus, whose route stores a Verdict.
+function claimRoute(records: Map<string, unknown>, kit: ReturnType<typeof fakeKit>) {
+  add(records, 'task-judge', 'Skill', 'SKILL.md', 'PersonaProfile/analyst', judged);
+  route(records, 'check-claim', { takes: 'claim', tool: 'write_claim', skill: 'task-judge', emit: 'verdict',
+    args: { namespace: 'context.claim.namespace', member: 'context.claim.member', claim: 'context.claim.id' } });
+  kit.answers.write_claim = () => ({ text: 'Passage: five days.\nClaim: five days.', statements: [{ name: 's1', revision: '2' }],
+    sourceDigest: 'abc', source: { namespace, apiVersion: 'bibo.chthonios.org/v1', kind: 'Manual', name: 'm' }, context: '' });
+}
+
+test('a verdict route stores the Verdict, then the result names it', async (t) => {
+  const { kit, records, server, send, result } = await setup(t, {}, (call) =>
+    JSON.stringify({ kind: 'answer', answer: 'entailed: it says five days', evidence: [submitted(call).ref] }));
+  claimRoute(records, kit);
+  const body = request();
+  (body.spec.context as Record<string, unknown>) = { task: 'check-claim', claim: { namespace, member: 'm', id: 'c1' } };
+  await send(body);
+  await server.idle();
+  const { spec } = result(body)!;
+  assert.equal(spec.reason, 'TaskCompleted', JSON.stringify(spec.context));
+  assert.deepEqual(spec.context.verdict, { namespace, name: 'faithful-m-c1' });
+  const stored = records.get(namespace + '/Verdict/faithful-m-c1') as { spec: { eval: Record<string, string> } };
+  assert.deepEqual([stored.spec.eval.answer, stored.spec.eval.sourceDigest, stored.spec.eval.revisions], ['entailed', 'abc', '[{"name":"s1","revision":"2"}]']);
+  assert.match(stored.spec.eval.skillVersion!, /^task-judge-/);
+});
+
+test('a verdict route for a request that carries neither claim nor unit fails with emit', async (t) => {
+  const { kit, records, server, send, result } = await setup(t, {}, (call) =>
+    JSON.stringify({ kind: 'answer', answer: 'entailed: yes', evidence: [submitted(call).ref] }));
+  claimRoute(records, kit);
+  route(records, 'check-claim', { takes: 'statement', tool: 'write_statement', skill: 'task-judge', emit: 'verdict',
+    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
+  const body = request('check-claim');
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.context.failure, 'emit');
+  assert.equal([...records.keys()].filter((k) => k.includes('/Verdict/')).length, 0);
+});
