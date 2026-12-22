@@ -7,8 +7,8 @@ import { ToolError, type Kit } from './kit.ts';
 import { AGENT, argsFor, Failure, matchRoute, parseRoute, type Route } from './routes.ts';
 import { verdictFor } from './verdict.ts';
 import type { Material } from '../execution/context.ts';
-import type { LanguageModelV4 } from './provider.ts';
-import { AttemptError, runOnce, type Finding } from './run.ts';
+import type { LanguageModelV4, Limits } from './provider.ts';
+import { AttemptError, fits, runOnce, type Finding } from './run.ts';
 
 export const taskSettings = z.strictObject({
   requests: identifier, // the namespace that holds requests and results
@@ -74,6 +74,15 @@ type Task = Awaited<ReturnType<typeof loadTask>>;
 // What a kit tool wrote out for a model to judge.
 type Prepared = { text?: string; statements?: { name: string; revision: string }[]; sourceDigest?: string; context?: string; source?: object };
 type Budget = { affordable(runs: number): boolean; spend(runs: number): void };
+
+// The settings, with the overall daily limit from AGENT_DAILY_CALLS when it is set and not empty.
+export function settingsFromEnv(settings: z.infer<typeof taskSettings>, env: NodeJS.ProcessEnv) {
+  const value = env.AGENT_DAILY_CALLS ?? '';
+  if (value === '') return settings;
+  const daily = /^[1-9][0-9]{0,4}$/.test(value) ? Number(value) : NaN;
+  if (!(daily <= 10000)) throw Error('Invalid AGENT_DAILY_CALLS');
+  return { ...settings, daily };
+}
 type Omission = { kind: string; words: string; add: string };
 type Run = { attemptId: string; verdict?: string; answer: string; retried?: string; usage?: Finding['usage'] };
 export type Outcome = Pick<Finding, 'provider' | 'model' | 'evidence' | 'answer'> & Partial<Finding> & {
@@ -98,15 +107,17 @@ function omissionsOf(answer: string, context: string) {
 // server and the measurement script share it.
 export async function judge(
   resolve: (id: string) => LanguageModelV4, task: Task, source: Material, context: string | undefined,
-  signal: AbortSignal, budget: Budget, attemptId: string = randomUUID()
+  signal: AbortSignal, budget: Budget, attemptId: string = randomUUID(), limits?: Limits
 ): Promise<Outcome> {
   const { persona, skill, verdicts, runs, reports } = task;
+  if (!fits(resolve(attemptId), { attemptId, persona, skill, source, question }, limits))
+    throw new Failure('task input', { detail: 'contextBytes' });
   budget.spend(runs);
   const findings: (Judged & { omissions?: Omission[] })[] = await stage('model or citation', () =>
     Promise.all(
       Array.from({ length: runs }, async (_, i) => {
         const attempt = async (id: string) => {
-          const finding = await runOnce(resolve(id), { attemptId: id, persona, skill, source, question }, signal);
+          const finding = await runOnce(resolve(id), { attemptId: id, persona, skill, source, question }, signal, limits);
           const verdict = verdicts.length ? verdictOf(finding.answer, verdicts) : undefined;
           if (reports !== 'omissions' || verdict === verdicts[0]) return { ...finding, verdict };
           const omissions = omissionsOf(finding.answer, context ?? '');
@@ -147,7 +158,8 @@ export function taskServer(
   store: Store,
   publisher: Store,
   models: (profile: string, attemptId: string) => LanguageModelV4,
-  kit: Kit
+  kit: Kit,
+  limits: (profile: string) => Limits
 ) {
   if (!token.trim()) throw Error('Missing sender credential');
   const auth = Buffer.from('Bearer ' + token);
@@ -163,18 +175,62 @@ export function taskServer(
   const held = new Set<string>();
   const queue: Publication[] = [];
   const running = new Set<Promise<void>>();
+  // When each model call of the last day was made, in total and for each profile.
+  const DAY = 86_400_000;
   let recent: number[] = [];
+  const byProfile = new Map<string, number[]>();
+  let primed: Promise<void> | undefined;
 
-  function affordable(runs: number) {
-    const now = Date.now();
-    recent = recent.filter((time) => now - time < 86_400_000);
-    return recent.length + runs <= c.daily;
+  // Reads the last day's calls from the results on the Chthonios server, once, so a restart keeps the count. A result
+  // records its profile and how many calls it made. An older one without them counts as one call in total.
+  function prime() {
+    primed ??= (async () => {
+      const since = Date.now() - DAY;
+      const found = await store.list(core, c.requests, kind, { where: ['time > ' + since] });
+      for (const r of found as { metadata?: { name?: unknown }; spec?: { time?: unknown; reason?: unknown; context?: { profile?: unknown; calls?: unknown } } }[]) {
+        if (typeof r.metadata?.name !== 'string' || !r.metadata.name.startsWith('result-')) continue;
+        if (r.spec?.reason !== 'TaskCompleted' && r.spec?.reason !== 'TaskFailed') continue;
+        const time = Number(r.spec.time);
+        const calls = Number.isSafeInteger(r.spec.context?.calls) ? (r.spec.context!.calls as number) : 1;
+        const times = Array<number>(calls).fill(time);
+        recent.push(...times);
+        const profile = r.spec.context?.profile;
+        if (typeof profile === 'string') byProfile.set(profile, [...(byProfile.get(profile) ?? []), ...times]);
+      }
+    })().catch((error) => {
+      primed = undefined;
+      throw error;
+    });
+    return primed;
   }
 
-  function spend(runs: number) {
-    if (!affordable(runs)) throw new Failure('daily limit');
-    recent.push(...Array<number>(runs).fill(Date.now()));
-    counts.attempts += runs;
+  function within(profile: string, runs: number) {
+    const now = Date.now();
+    recent = recent.filter((time) => now - time < DAY);
+    const mine = (byProfile.get(profile) ?? []).filter((time) => now - time < DAY);
+    byProfile.set(profile, mine);
+    const cap = limits(profile).dailyCalls;
+    if (recent.length + runs > c.daily) return 'daily';
+    if (cap !== undefined && mine.length + runs > cap) return 'dailyCalls';
+    return undefined;
+  }
+
+  // A budget for one request on one profile. It counts the calls the request makes.
+  function budget(profile: string) {
+    const spent = { calls: 0 };
+    return {
+      spent,
+      affordable: (runs: number) => within(profile, runs) === undefined,
+      spend(runs: number) {
+        const over = within(profile, runs);
+        if (over) throw new Failure('daily limit', { detail: over });
+        const times = Array<number>(runs).fill(Date.now());
+        recent.push(...times);
+        byProfile.get(profile)!.push(...times);
+        spent.calls += runs;
+        counts.attempts += runs;
+      },
+    };
   }
 
   // Trust only what Chthonios has stored. Anything else leaves no result.
@@ -231,6 +287,7 @@ export function taskServer(
     let reason = 'TaskCompleted';
     let outcome: object;
     let task: string | undefined;
+    const used: { profile?: string; calls?: number } = {};
     try {
       const wanted = await stage('request format', async () => asked.parse(context));
       task = wanted.task;
@@ -245,7 +302,7 @@ export function taskServer(
       if (route.emit === 'requests') outcome = await split(request, prepared);
       else if (!route.skill) outcome = { output: prepared };
       else {
-        const acted = await act(route, taken[0], wanted, prepared, attemptId);
+        const acted = await act(route, taken[0], wanted, prepared, attemptId, used);
         outcome = route.emit === 'verdict' ? { ...acted, verdict: await stage('emit', () => storeVerdict(wanted, prepared!, acted)) } : acted;
       }
     } catch (error) {
@@ -264,7 +321,7 @@ export function taskServer(
         reason,
         time: Date.now(),
         note: 'Outcome of ' + (task ? 'task ' + task : 'a request'),
-        context: { request, task, attemptId, publication: event.id, ...outcome },
+        context: { request, task, attemptId, publication: event.id, ...used, ...outcome },
       },
     });
     resource(c.requests, core, kind, result)
@@ -306,7 +363,9 @@ export function taskServer(
   }
 
   // Enacts the route's skill on what the tool wrote. The material is named after the input the request carries.
-  async function act(route: Route, key: string | undefined, wanted: Record<string, unknown>, prepared: Prepared | undefined, attemptId: string) {
+  // used records the profile and the calls made, whether the request completes or fails.
+  async function act(route: Route, key: string | undefined, wanted: Record<string, unknown>, prepared: Prepared | undefined, attemptId: string,
+    used: { profile?: string; calls?: number }) {
     if (!key || typeof prepared?.text !== 'string') throw new Failure('task input');
     const input = wanted[key] as { namespace?: unknown; name?: unknown; member?: unknown; id?: unknown };
     const revision = prepared.sourceDigest ?? prepared.statements?.[0]?.revision;
@@ -317,7 +376,12 @@ export function taskServer(
     const profile = route.profile ?? c.profile;
     await stage('profile', async () => models(profile, 'preflight'));
     const resolve = (id: string) => models(profile, id);
-    const judgement = await judge(resolve, loaded, source, prepared.context, stop.signal, { affordable, spend }, attemptId);
+    // A failure to read the last day's results leaves the request open, to be taken again.
+    await prime();
+    const allowance = budget(profile);
+    used.profile = profile;
+    const judgement = await judge(resolve, loaded, source, prepared.context, stop.signal, allowance, attemptId, limits(profile))
+      .finally(() => { used.calls = allowance.spent.calls; });
     const { text, statements, sourceDigest } = prepared;
     return {
       ...judgement,

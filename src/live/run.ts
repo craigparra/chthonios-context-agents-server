@@ -6,7 +6,7 @@ import { parseDecision } from '../execution/protocol.ts';
 import { selectModel, type ModelPolicy } from '../execution/selection.ts';
 import { supervise } from '../execution/supervisor.ts';
 import type { ResourceRef } from '../execution/terms.ts';
-import type { LanguageModelV4 } from './provider.ts';
+import { DEFAULT_LIMITS, type LanguageModelV4, type Limits } from './provider.ts';
 
 export type Finding = {
   attemptId: string; provider: string; model: string; elapsedMs: number;
@@ -27,7 +27,10 @@ function material(purpose: 'initial' | 'persona', name: string, text: string): M
   };
 }
 
-function assemble(model: LanguageModelV4, input: Input, deadline: number): Context {
+// The tariff a call within the limits may cost: one unit for each started 32 KiB of input and 4 KiB of output.
+const charge = (limits: Limits) => Math.ceil(limits.contextBytes / 32768) + Math.ceil(limits.outputBytes / 4096);
+
+function assemble(model: LanguageModelV4, input: Input, deadline: number, limits: Limits): Context {
   const source = 'source' in input ? input.source : material('initial', input.attemptId, input.text);
   const projection: Projection = {
     task: input.question + '\nAnswer in one turn. Return only {"kind":"answer","answer":"...",' +
@@ -38,9 +41,9 @@ function assemble(model: LanguageModelV4, input: Input, deadline: number): Conte
   };
   const policy: ModelPolicy = {
     revision: 'local-1', preferred: model.modelId, models: [model.modelId], providers: [model.provider],
-    deadline, contextBytes: 32768, sensitivity: 'public', locations: source.locations,
+    deadline, contextBytes: limits.contextBytes, sensitivity: 'public', locations: source.locations,
     catalogue: [{ model: model.modelId, provider: model.provider, location: 'external', sensitivity: 'public',
-      tools: false, reasoning: [], maximum: 2, contextBytes: 32768 }],
+      tools: false, reasoning: [], maximum: charge(limits), contextBytes: limits.contextBytes }],
   };
   return { projection, policy, bytes: Buffer.byteLength(JSON.stringify(projection)), delivered: [source.ref],
     sensitivity: source.sensitivity, locations: source.locations };
@@ -48,30 +51,36 @@ function assemble(model: LanguageModelV4, input: Input, deadline: number): Conte
 
 export class AttemptError extends Error {}
 
-export async function runOnce(model: LanguageModelV4, input: Input, signal: AbortSignal): Promise<Finding> {
+// Whether the input fits the limits, checked before any call is counted.
+export function fits(model: LanguageModelV4, input: Input, limits: Limits = DEFAULT_LIMITS) {
+  const context = assemble(model, input, Date.now() + 60_000, limits);
+  return selectModel(context.policy, context, charge(limits), Date.now()).kind === 'selected';
+}
+
+export async function runOnce(model: LanguageModelV4, input: Input, signal: AbortSignal, limits: Limits = DEFAULT_LIMITS): Promise<Finding> {
   const started = performance.now();
   const limit = 60_000;
   const stop = AbortSignal.any([signal, AbortSignal.timeout(limit)]);
-  const context = assemble(model, input, Date.now() + limit);
-  const selection = selectModel(context.policy, context, 2, Date.now());
-  if (selection.kind !== 'selected') throw new AttemptError('Model or input outside limits');
+  const context = assemble(model, input, Date.now() + limit, limits);
+  const selection = selectModel(context.policy, context, charge(limits), Date.now());
+  if (selection.kind !== 'selected') throw new AttemptError('Model or input outside limits: contextBytes');
   const adapter = modelAdapter(() => model);
   // Hidden reasoning counts towards this limit, so leave room for it.
-  const turn = { context, selection, outputBytes: 4096 };
+  const turn = { context, selection, outputBytes: limits.outputBytes };
   adapter.maximumCharge(turn);
 
   let failure = 'Worker failed';
   let usage: Finding['usage'] | undefined;
   let answer: Pick<Finding, 'answer' | 'evidence'> | undefined;
   const exit = await supervise({
-    projection: context.projection, messageBytes: 65536, fixedModel: model.modelId,
+    projection: context.projection, messageBytes: 65536 + limits.outputBytes, fixedModel: model.modelId,
   }, async (request, child) => {
     if (request.kind === 'turn' && !usage) {
       failure = 'Provider request failed';
       const reply = await adapter.generate(turn, AbortSignal.any([stop, child]));
       failure = 'Invalid provider response';
       if (reply.failure) {
-        if (reply.usage.output === turn.outputBytes) failure = 'Reply reached the output limit';
+        if (reply.usage.output === turn.outputBytes) failure = 'Reply reached the output limit: outputBytes';
         return { kind: 'cancel' };
       }
       failure = 'Expected a valid answer decision';

@@ -12,8 +12,36 @@ const profileSchema = z.strictObject({
   baseURL: z.string().url().optional(),
   sessionHeader: z.string().regex(/^x-[a-z0-9]+(?:-[a-z0-9]+)*$/i)
     .refine(name => !/^x-(api-key|auth|forwarded|real-ip|http-method-override)(-|$)/i.test(name)).optional(),
+  contextBytes: z.int().positive().optional(),
+  outputBytes: z.int().positive().optional(),
+  dailyCalls: z.int().positive().optional(),
 });
 export type Profile = z.infer<typeof profileSchema>;
+
+// How big one model call may be, and how many calls a day a profile may make. A profile is one model at one
+// provider, so these are per model and per provider.
+export type Limits = { contextBytes: number; outputBytes: number; dailyCalls?: number };
+export const DEFAULT_LIMITS: Limits = { contextBytes: 262144, outputBytes: 32768 };
+
+// The profile's limits, each overridden by AGENT_LIMITS_<PROFILE>_<LIMIT> in the environment. <PROFILE> is the
+// profile's name in capitals, with every other character than A-Z and 0-9 as _. An empty variable is unset.
+export function limitsFor(name: string, profile: Profile, env: NodeJS.ProcessEnv): Limits {
+  const prefix = 'AGENT_LIMITS_' + name.toUpperCase().replace(/[^A-Z0-9]/g, '_') + '_';
+  const read = (key: string, given: number | undefined) => {
+    const variable = prefix + key;
+    // Empty is unset, as Compose passes ${VAR:-} when VAR isn't set.
+    const value = env[variable] ?? '';
+    if (value === '') return given;
+    if (!/^[1-9][0-9]{0,9}$/.test(value)) throw Error('Invalid ' + variable);
+    return Number(value);
+  };
+  const dailyCalls = read('DAILY_CALLS', profile.dailyCalls);
+  return {
+    contextBytes: read('CONTEXT_BYTES', profile.contextBytes) ?? DEFAULT_LIMITS.contextBytes,
+    outputBytes: read('OUTPUT_BYTES', profile.outputBytes) ?? DEFAULT_LIMITS.outputBytes,
+    ...(dailyCalls !== undefined && { dailyCalls }),
+  };
+}
 
 export function resolveProfile(profile: Profile, env: NodeJS.ProcessEnv, attemptId: string): LanguageModelV4 {
   const parsed = profileSchema.safeParse(profile);

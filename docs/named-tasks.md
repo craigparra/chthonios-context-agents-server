@@ -85,7 +85,7 @@ Background, about objects of this claim:
 - Background is every Statement of another claim about an object of this claim, one step away.
 - A unit is written with every claim that the ledger links to it. A claim with no Statements shows `(no Statements)`.
 
-A claim with no Statements, or only `rdf:type` Statements, isn't judged. Neither is a text over 8 KB, which is never cut short. The request fails with the reason and costs nothing.
+A claim with no Statements, or only `rdf:type` Statements, isn't judged. Neither is a text too big for the profile's [`contextBytes`](live-agents.md#limits), which is never cut short. The request fails with the reason and costs nothing.
 
 ## Configure
 
@@ -99,9 +99,11 @@ Start from [`examples/tasks/server.json`](../examples/tasks/server.json).
 | `profile` | The [model profile](live-agents.md#configure-a-profile) for a route that names none |
 | `base`, `publisher`, `port` | As for the [triggered analyst](triggered-analyst.md) |
 | `concurrent`, `waiting` | How many requests run and wait at once. Defaults are 2 and 32 |
-| `daily` | Model calls allowed in any 24 hours. The default is 50. A restart resets the count |
+| `daily` | Model calls allowed in any 24 hours, across all profiles. The default is 50. `AGENT_DAILY_CALLS` overrides it. A profile may also set its own [`dailyCalls`](live-agents.md#limits) |
 | `poll` | Seconds between looks for open requests on the Chthonios server. The default is 30 |
 | `pending` | Hours a request stays open to be taken. The default is 168 |
+
+Each result records the `profile` it used and the model `calls` it made. On its first request after a start, the agent server counts the results of the last 24 hours on the Chthonios server, so a restart keeps the count. An older result without `calls` counts as one call, towards `daily` only. A request over either limit fails with `daily limit`, and the detail `daily` or `dailyCalls`.
 
 `CHTHONIOS_MCP_CONFIG` names the toolkit's MCP configuration, whose profile points at the Chthonios server. The image sets it to `/config/kit-mcp.json`.
 
@@ -141,7 +143,7 @@ A request names exactly one. Claim IDs are unique only within one ledger, so `me
 
 A request is named `request-<uuid>`. A check's item requests are `<check>-<digest>`, where the digest is 10 hex digits of the SHA-256 of the entry's JSON, so the same entry always gets the same name. Names stay within the Chthonios server's 63 characters, results included. Its summary request is `<check>-summary`. Each item carries the label `check: <check>`.
 
-The result is `result-<request name>`, with reason `TaskCompleted` or `TaskFailed`. Its context holds the request, the answer with its evidence and kit versions, or the `failure`. A failed model call adds a short `detail`, such as `Reply reached the output limit`.
+The result is `result-<request name>`, with reason `TaskCompleted` or `TaskFailed`. Its context holds the request, the answer with its evidence and kit versions, or the `failure`. A failed model call adds a short `detail`, such as `Reply reached the output limit: outputBytes`.
 
 A route without a skill puts the tool's answer in `output`. A `requests` route's result also lists the item requests it wrote in `items`, and is the record a check's results are counted against. A `verdict` route's result names the stored `Verdict` in `verdict`. A result keeps the request's `check` label.
 

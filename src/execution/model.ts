@@ -88,7 +88,8 @@ function prepare({ context, history, selection, outputBytes }: Turn) {
   if (selection.kind !== 'selected') throw Error('No model selected');
   const { model, provider, reasoning, maximum, contextBytes } = selection;
   const { text: prompt, instructions, bytes } = buildPrompt(context, history);
-  const tokens = Math.min(outputBlock, outputBytes);
+  // A token is at least one byte, so a reply within outputBytes always fits.
+  const tokens = outputBytes;
   const quote = price(bytes, tokens);
   if (!Number.isSafeInteger(outputBytes) || outputBytes <= 0 ||
       !Number.isSafeInteger(maximum) || maximum < quote ||

@@ -7,6 +7,11 @@ import { endpoint, submitted } from './live-http.ts';
 
 const input = { attemptId: 'first', question: 'Which field does Ledger read?', text: 'const ledgerId = order.orderNumber\n' };
 const env = { ROUTINE_KEY: 'routine-secret' };
+const skillOf = (text: string) => ({
+  purpose: 'loadSkill' as const, text, bytes: Buffer.byteLength(text), sensitivity: 'public' as const, locations: ['external'],
+  digest: createHash('sha256').update(text).digest('hex'),
+  ref: { context: 'chthonios', apiVersion: 'kit.chthonios.org/v1', namespace: 'context-kit', kind: 'Skill', name: 'big', revision: 'big-0123456789ab' },
+});
 
 test('answer cites this input, unknown usage stays unknown', async t => {
   const { calls, routine } = await endpoint(t, call =>
@@ -65,4 +70,33 @@ test('partial usage preserves unknown totals and explicit zeros independently', 
     { input: 7, output: 'unknown' }, { input: 'unknown', output: 5 },
     { input: 'unknown', output: 'unknown' }, { input: 0, output: 0 },
   ]);
+});
+
+test('a large skill fits the default limits, and not a small context', async t => {
+  const { calls, routine } = await endpoint(t, call =>
+    JSON.stringify({ kind: 'answer', answer: 'orderNumber', evidence: [submitted(call).ref] }));
+  const big = { ...input, skill: skillOf('x'.repeat(36000)) };
+  const result = await runOnce(resolveProfile(routine, env, input.attemptId), big, new AbortController().signal,
+    { contextBytes: 262144, outputBytes: 32768 });
+  assert.equal(result.answer, 'orderNumber');
+  assert.equal(calls.length, 1);
+  await assert.rejects(runOnce(resolveProfile(routine, env, input.attemptId), big, new AbortController().signal,
+    { contextBytes: 32768, outputBytes: 32768 }), /Model or input outside limits/);
+});
+
+test('a long reply is accepted within the output limit', async t => {
+  const long = 'y'.repeat(20000);
+  const { routine } = await endpoint(t, call =>
+    JSON.stringify({ kind: 'answer', answer: long, evidence: [submitted(call).ref] }));
+  const result = await runOnce(resolveProfile(routine, env, input.attemptId), input, new AbortController().signal,
+    { contextBytes: 262144, outputBytes: 32768 });
+  assert.equal(result.answer, long);
+});
+
+test('a reply that fills the output limit fails, naming outputBytes', async t => {
+  const { routine } = await endpoint(t, call =>
+    JSON.stringify({ kind: 'answer', answer: 'z'.repeat(2000), evidence: [submitted(call).ref] }), 200,
+    { prompt_tokens: 10, completion_tokens: 1000 });
+  await assert.rejects(runOnce(resolveProfile(routine, env, input.attemptId), input, new AbortController().signal,
+    { contextBytes: 262144, outputBytes: 1000 }), /^Error: Reply reached the output limit: outputBytes$/);
 });

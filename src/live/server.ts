@@ -4,8 +4,8 @@ import { z } from 'zod';
 import { parseUnique } from '../json.ts';
 import { connect } from './chthonios.ts';
 import { kitClient } from './kit.ts';
-import { resolveProfile, type Profile } from './provider.ts';
-import { taskServer, taskSettings } from './tasks.ts';
+import { DEFAULT_LIMITS, limitsFor, resolveProfile, type Profile } from './provider.ts';
+import { settingsFromEnv, taskServer, taskSettings } from './tasks.ts';
 import { settings, triggered } from './triggered.ts';
 
 async function start() {
@@ -21,7 +21,7 @@ async function start() {
     throw Error('Supply a settings file, CHTHONIOS_AGENT_PROFILES and AGENT_SENDER_TOKEN');
   const raw = z.record(z.string(), z.unknown()).parse(parseUnique(await readFile(file, 'utf8')));
   // Named tasks, or the earlier demonstration with one preconfigured ingest Event.
-  const tasks = 'requests' in raw ? taskSettings.parse(raw) : undefined;
+  const tasks = 'requests' in raw ? settingsFromEnv(taskSettings.parse(raw), process.env) : undefined;
   const config = tasks ?? settings.parse(raw);
   const profiles = parseUnique(await readFile(CHTHONIOS_AGENT_PROFILES, 'utf8')) as Record<string, Profile>;
   if (!profiles || !Object.hasOwn(profiles, config.profile)) throw Error('Missing model profile');
@@ -29,6 +29,8 @@ async function start() {
     if (!Object.hasOwn(profiles, profile)) throw Error('Missing model profile');
     return resolveProfile(profiles[profile]!, process.env, id);
   };
+  // Every profile's limits, read once, so a malformed limit stops the agent server at start.
+  const limits = Object.fromEntries(Object.entries(profiles).map(([name, p]) => [name, limitsFor(name, p, process.env)]));
   const model = (id: string) => models(config.profile, id);
   model('preflight');
   const store = connect(config.base, CHTHONIOS_AUTHORIZATION);
@@ -47,7 +49,7 @@ async function start() {
   }
   const kit = tasks ? toolkit() : undefined;
   const { app, ...started } = tasks
-    ? { ...taskServer(tasks, AGENT_SENDER_TOKEN, store, publisher, models, kit!), requests: tasks.requests }
+    ? { ...taskServer(tasks, AGENT_SENDER_TOKEN, store, publisher, models, kit!, (profile) => limits[profile] ?? DEFAULT_LIMITS), requests: tasks.requests }
     : await triggered(settings.parse(raw), AGENT_SENDER_TOKEN, store, publisher, model);
   if (kit) app.addHook('onClose', () => kit.close());
   const url = await app.listen({ host: process.env.AGENT_HOST || '127.0.0.1', port: config.port });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { generateText } from 'ai';
-import { resolveProfile, type Profile } from '../src/live/provider.ts';
+import { limitsFor, resolveProfile, type Profile } from '../src/live/provider.ts';
 import { endpoint } from './live-http.ts';
 
 const env = { ROUTINE_KEY: 'routine-secret', REASONING_KEY: 'reasoning-secret' };
@@ -43,4 +43,27 @@ test('profiles reject unsafe connection options', async t => {
     { sessionHeader: 'x-invalid header' }, { model: ' ' }, { apiKeyEnv: 'toString' },
   ];
   for (const change of changes) assert.throws(() => resolveProfile({ ...routine, ...change }, env, 'attempt'));
+});
+
+test('a profile with no limits gets the defaults', async t => {
+  const { routine } = await endpoint(t, () => 'unused');
+  assert.deepEqual(limitsFor('routine', routine, {}), { contextBytes: 262144, outputBytes: 32768 });
+});
+
+test('a profile sets its own limits, and the environment overrides them', async t => {
+  const { routine } = await endpoint(t, () => 'unused');
+  const own = { ...routine, contextBytes: 100000, outputBytes: 9000, dailyCalls: 40 };
+  assert.deepEqual(limitsFor('routine', own, {}), { contextBytes: 100000, outputBytes: 9000, dailyCalls: 40 });
+  assert.deepEqual(limitsFor('routine', own, { AGENT_LIMITS_ROUTINE_OUTPUT_BYTES: '65536', AGENT_LIMITS_ROUTINE_DAILY_CALLS: '7' }),
+    { contextBytes: 100000, outputBytes: 65536, dailyCalls: 7 });
+  assert.equal(limitsFor('a-b', routine, { AGENT_LIMITS_A_B_CONTEXT_BYTES: '5000' }).contextBytes, 5000);
+});
+
+test('a malformed limit in the environment is refused, naming the variable', async t => {
+  const { routine } = await endpoint(t, () => 'unused');
+  assert.equal(limitsFor('routine', routine, { AGENT_LIMITS_ROUTINE_CONTEXT_BYTES: '' }).contextBytes, 262144);
+  for (const bad of ['abc', '0', '-1', '1.5', ' 5'])
+    assert.throws(() => limitsFor('routine', routine, { AGENT_LIMITS_ROUTINE_CONTEXT_BYTES: bad }),
+      /^Error: Invalid AGENT_LIMITS_ROUTINE_CONTEXT_BYTES$/);
+  assert.throws(() => resolveProfile({ ...routine, outputBytes: 0 }, env, 'a'), /Invalid provider profile/);
 });

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { taskServer, taskSettings } from '../src/live/tasks.ts';
-import { resolveProfile } from '../src/live/provider.ts';
+import { settingsFromEnv, taskServer, taskSettings } from '../src/live/tasks.ts';
+import { DEFAULT_LIMITS, resolveProfile, type Limits } from '../src/live/provider.ts';
 import { add, fakeKit, fixture, headers, namespace, request, requests, route, token } from './live-fixture.ts';
 import { endpoint, submitted, type Call } from './live-http.ts';
 
@@ -10,18 +10,20 @@ const config = taskSettings.parse({ requests, corpora: [namespace], source: 'urn
 const answer = (call: Call) =>
   JSON.stringify({ kind: 'answer', answer: 'orderNumber', evidence: [submitted(call).ref] });
 
-async function setup(t: TestContext, options: object = {}, respond: (call: Call) => string | undefined = answer) {
+async function setup(t: TestContext, options: object = {}, respond: (call: Call) => string | undefined = answer,
+  limits: Record<string, Limits> = {}, before: (records: Map<string, unknown>) => void = () => {}) {
   const f = fixture();
   add(f.records, 'task-ledger-field', 'Skill', 'SKILL.md', 'PersonaProfile/analyst');
   const { calls, routine } = await endpoint(t, respond);
   const frontier = await endpoint(t, respond);
   const kit = fakeKit(f.records);
   const profiles: Record<string, typeof routine> = { routine, frontier: frontier.routine };
+  before(f.records);
   const start = () => {
     const server = taskServer({ ...config, ...options }, token, f.store, f.store, (profile, id) => {
       if (!Object.hasOwn(profiles, profile)) throw Error('Missing model profile');
       return resolveProfile(profiles[profile]!, { ROUTINE_KEY: 'test' }, id);
-    }, kit);
+    }, kit, (profile) => limits[profile] ?? DEFAULT_LIMITS);
     t.after(() => server.app.close());
     return server;
   };
@@ -245,7 +247,7 @@ test('an unusable model answer is tried once more, then recorded as a failure', 
   assert.equal(result(body)!.spec.context.failure, 'model or citation');
   assert.equal(result(body)!.spec.context.detail, 'Expected a valid answer decision');
   assert.equal(calls.length, 2);
-  assert.equal(JSON.parse(calls[0]!.body).max_tokens, 4096); // leaves room for hidden reasoning
+  assert.equal(JSON.parse(calls[0]!.body).max_tokens, 32768); // the profile's outputBytes, which leaves room for hidden reasoning
   // One call is left, so the next failure keeps its own reason and isn't retried.
   const last = request();
   await send(last);
@@ -610,4 +612,66 @@ test("an item's result has a name the Chthonios server accepts", async (t) => {
   const [item] = result(body)!.spec.context.items as string[];
   const done = await until(() => records.get(requests + '/Event/result-' + item) as any);
   assert.equal(done.spec.context.failure, 'no statements');
+});
+
+test('each profile has its own daily limit within the overall one', async (t) => {
+  const { send, server, result, records } = await setup(t, { daily: 3 }, answer,
+    { routine: { ...DEFAULT_LIMITS, dailyCalls: 1 } });
+  route(records, 'other', { takes: 'statement', tool: 'write_statement', skill: 'task-ledger-field', profile: 'frontier',
+    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
+  const first = request(), second = request(), third = request('other');
+  for (const body of [first, second, third]) { await send(body); await server.idle(); }
+  assert.equal(result(first)!.spec.reason, 'TaskCompleted');
+  assert.equal(result(first)!.spec.context.profile, 'routine');
+  assert.equal(result(first)!.spec.context.calls, 1);
+  assert.equal(result(second)!.spec.context.failure, 'daily limit');
+  assert.equal(result(second)!.spec.context.detail, 'dailyCalls');
+  assert.equal(result(third)!.spec.reason, 'TaskCompleted');
+  assert.equal(result(third)!.spec.context.profile, 'frontier');
+});
+
+test('the environment sets the overall daily limit', () => {
+  assert.equal(settingsFromEnv({ ...config }, { AGENT_DAILY_CALLS: '9' }).daily, 9);
+  assert.equal(settingsFromEnv({ ...config }, {}).daily, config.daily);
+  assert.equal(settingsFromEnv({ ...config }, { AGENT_DAILY_CALLS: '' }).daily, config.daily);
+  for (const bad of ['x', '0', '10001']) assert.throws(() => settingsFromEnv({ ...config }, { AGENT_DAILY_CALLS: bad }), /^Error: Invalid AGENT_DAILY_CALLS$/);
+});
+
+test('after a restart, the last day of results still counts against the daily limits', async (t) => {
+  const now = Date.now();
+  const past = (name: string, time: number, context: object) => ({ apiVersion: 'iac.chthonios.org/v1', kind: 'Event',
+    metadata: { namespace: requests, name }, spec: { reason: 'TaskCompleted', time, context } });
+  // Two calls on routine a minute ago, one older call with no profile, and five calls more than a day ago.
+  const earlier = (records: Map<string, unknown>) => {
+    records.set(requests + '/Event/result-a', past('result-a', now - 60_000, { profile: 'routine', calls: 2 }));
+    records.set(requests + '/Event/result-b', past('result-b', now - 7_200_000, {}));
+    records.set(requests + '/Event/result-c', past('result-c', now - 90_000_000, { profile: 'routine', calls: 5 }));
+  };
+  const run = async (daily: number, dailyCalls?: number) => {
+    const { send, server, result } = await setup(t, { daily }, answer,
+      dailyCalls ? { routine: { ...DEFAULT_LIMITS, dailyCalls } } : {}, earlier);
+    const first = request(), second = request();
+    for (const body of [first, second]) { await send(body); await server.idle(); }
+    return [result(first)!.spec.context, result(second)!.spec.context] as const;
+  };
+  // The call with no profile counts only towards the total.
+  const [one, two] = await run(10, 3);
+  assert.equal(one.calls, 1);
+  assert.equal(two.failure, 'daily limit');
+  assert.equal(two.detail, 'dailyCalls');
+  const [three, four] = await run(4);
+  assert.equal(three.calls, 1);
+  assert.equal(four.detail, 'daily');
+});
+
+test('an input too big for the profile fails with task input, naming the limit, and makes no call', async (t) => {
+  const { calls, send, server, result } = await setup(t, {}, answer, { routine: { contextBytes: 200, outputBytes: 32768 } });
+  const body = request();
+  await send(body);
+  await server.idle();
+  const { context } = result(body)!.spec;
+  assert.equal(context.failure, 'task input');
+  assert.equal(context.detail, 'contextBytes');
+  assert.equal(context.calls, 0);
+  assert.equal(calls.length, 0);
 });

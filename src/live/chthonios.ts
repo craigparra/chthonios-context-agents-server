@@ -121,7 +121,8 @@ function material(
   text: string
 ): Material {
   const bytes = Buffer.byteLength(text);
-  if (!text.trim() || bytes > 8192) throw Error('Invalid material size');
+  // A material has no size limit of its own. The whole call must fit the profile's contextBytes.
+  if (!text.trim()) throw Error('Invalid material size');
   return {
     purpose,
     ref: { ...reference, context: 'chthonios' },
