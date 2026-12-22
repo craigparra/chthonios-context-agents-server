@@ -7,7 +7,7 @@ import { add, asking, refArgs, fakeKit, fixture, headers, namespace, poetryRoute
 import { ToolError } from '../src/live/kit.ts';
 import { endpoint, materials, submitted, type Call } from './live-http.ts';
 
-const config = taskSettings.parse({ requests, corpora: [namespace], source: 'urn:ledger-demo', profile: 'routine', poll: 3600 });
+const config = taskSettings.parse({ requests, namespaces: [namespace], source: 'urn:ledger-demo', profile: 'routine', poll: 3600 });
 const answer = (call: Call) =>
   JSON.stringify({ kind: 'answer', answer: 'orderNumber', evidence: [submitted(call).ref] });
 
@@ -825,8 +825,8 @@ test('a task skill must require exactly one persona', async (t) => {
   assert.equal(calls.length, 0);
 });
 
-test('refs may name the requests namespace or a listed corpus, and nothing else', async (t) => {
-  const { calls, server, send, result, records } = await setup(t, { corpora: [namespace] }, citing(0));
+test('refs may name the requests namespace or a listed one, and nothing else', async (t) => {
+  const { calls, server, send, result, records } = await setup(t, { namespaces: [namespace] }, citing(0));
   poetryRoutes(records);
   const ok = earlier(records, 'result-request-6', 'TaskCompleted', { answer: 'fine' });
   const allowed = asking('review', { refs: [ok] });

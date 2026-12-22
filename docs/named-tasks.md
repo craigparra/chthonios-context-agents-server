@@ -47,7 +47,7 @@ Repeats show whether the model is steady. They aren't independent evidence, beca
 A request carries what its route's `takes` asks for, and nothing else. Otherwise it fails with `task input` before anything is read or spent.
 
 - `text` is what the person wants, in their words: 1 to 8,000 characters, not blank.
-- `refs` are 1 to 10 links to resources on the Chthonios server, each `{apiVersion, kind, namespace, name}`. A ref may also name a `part`, which only a route with a tool can read. If the settings list `corpora`, a ref must name one of them or the requests namespace.
+- `refs` are 1 to 10 links to resources on the Chthonios server, each `{apiVersion, kind, namespace, name}`. A ref may also name a `part`, which only a route with a tool can read. If the settings list `namespaces`, a ref must name one of them or the requests namespace.
 
 Without a tool, the model gets the text as a material, then each ref. A ref to a finished result gives its answer. A ref to anything else gives its kind, name and `spec` as YAML. A ref that doesn't exist, that the Chthonios server refuses, such as one of a kind it doesn't know, or to a result that failed, fails the request at `refs`, naming it. A request with neither `text` nor `refs` fails at `task input`. The model may cite any of these materials, and must cite at least one. It can't cite a skill.
 
@@ -57,7 +57,7 @@ With a tool, the model gets exactly the `text` the tool wrote, as one material. 
 
 A route with `emit: record` calls its `record` tool with `{request, prepared, judgement, versions}`: the request's context, what the route's `tool` returned, the answer with its `verdict`, `votes`, `model` and `provider`, and the versions of the skill and persona. The tool returns one of these:
 
-- `{resource}`: the agent server stores it and names it in the result's `record`. If the settings list `corpora`, its namespace must be one of them.
+- `{resource}`: the agent server stores it and names it in the result's `record`. If the settings list `namespaces`, its namespace must be one of them.
 - `{refused: <reason>}`: the answer can't be used.
 
 The tool sees each run's answer as it arrives. One it refuses is unusable, and is tried once more. Then it sees the final judgement, and returns what to store. If it refuses a second time or fails, the request fails at `record` and nothing is stored.
@@ -75,7 +75,7 @@ Start from [`examples/server.json`](../examples/server.json).
 | Setting | Means |
 | --- | --- |
 | `requests` | The namespace that holds requests and results |
-| `corpora` | If given, the only namespaces a request may name. Leave it out to allow any |
+| `namespaces` | If given, the only namespaces a request may name. Leave it out to allow any |
 | `source` | The `ce-source` that Chthonios sends |
 | `profile` | The [model profile](live-agents.md#configure-a-profile) for a route that names none |
 | `base`, `publisher`, `port` | As for the [triggered analyst](triggered-analyst.md) |

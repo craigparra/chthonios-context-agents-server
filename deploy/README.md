@@ -38,9 +38,9 @@ A praxis is one area of agent work, with its routes, personas and skills. `chtho
 ```sh
 export CHTHONIOS_MCP_CONFIG="$PWD/deploy/mcp.json"
 node ../chthonios-context-agents/bin/cli.js kit publish    # the packaged skills
-../chthonios-context-praxes/tools/publish.sh poetry
+../chthonios-context-praxes/tools/publish.sh <praxis>
 node ../chthonios-context-agents/bin/cli.js kit release <version> --reason "Reviewed"
-node deploy/setup.mjs ../chthonios-context-praxes/poetry
+node deploy/setup.mjs ../chthonios-context-praxes/<praxis>
 ```
 
 An install refuses while a kit item isn't released, and prints the commands that release it.
@@ -69,7 +69,7 @@ claude
 | `AGENT_LIMITS_ROUTINE_CONTEXT_BYTES`, `AGENT_LIMITS_ROUTINE_OUTPUT_BYTES`, `AGENT_LIMITS_ROUTINE_DAILY_CALLS` | The `routine` profile's [limits](../docs/live-agents.md#limits) |
 | `AGENT_LIMITS_FRONTIER_CONTEXT_BYTES`, `AGENT_LIMITS_FRONTIER_OUTPUT_BYTES`, `AGENT_LIMITS_FRONTIER_DAILY_CALLS` | The `frontier` profile's limits |
 
-[`config/`](config) holds the [task settings](../docs/named-tasks.md#configure) and [model profiles](../docs/live-agents.md#configure-a-profile). Tasks may read any namespace. To limit them, list the namespaces in `corpora` and restart `agents`. The `frontier` profile uses Claude and needs `ANTHROPIC_API_KEY`. The stack runs `routine` unless you change `profile`.
+[`config/`](config) holds the [task settings](../docs/named-tasks.md#configure) and [model profiles](../docs/live-agents.md#configure-a-profile). Tasks may read any namespace. To limit them, list the namespaces in `namespaces` and restart `agents`. The `frontier` profile uses Claude and needs `ANTHROPIC_API_KEY`. The stack runs `routine` unless you change `profile`.
 
 ## Remove
 

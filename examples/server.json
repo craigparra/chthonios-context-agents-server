@@ -1,8 +1,8 @@
 {
   "base": "http://127.0.0.1:8080/iac",
   "requests": "context-requests",
-  "corpora": ["ledger-secretary-demo"],
-  "source": "urn:ledger-demo",
+  "namespaces": ["my-namespace"],
+  "source": "urn:chthonios-agents",
   "profile": "routine",
   "concurrent": 2,
   "waiting": 32,

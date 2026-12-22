@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
-import type { CorpusReader } from '../src/live/chthonios.ts';
+import type { ResourceReader } from '../src/live/chthonios.ts';
 
 export const ns = 'context-bench-supplier-handbook-r4';
 export const member = 'supplier-handbook';
 const load = (name: string) => JSON.parse(readFileSync(new URL('fixtures/handbook/' + name, import.meta.url), 'utf8'));
 
 // A reader over the handbook as the demo stack held it on 21 December 2026.
-export function handbookReader(change: (files: Record<string, Buffer>) => void = () => {}): CorpusReader {
+export function handbookReader(change: (files: Record<string, Buffer>) => void = () => {}): ResourceReader {
   const records: Record<string, unknown> = load('records.json');
   const lists: Record<string, unknown[]> = load('lists.json');
   const files = Object.fromEntries(

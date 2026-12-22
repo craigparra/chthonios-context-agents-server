@@ -2,7 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { eventApp } from '../dispatch/http.ts';
 import { nativeType, type Publication, type Source } from '../dispatch/publication.ts';
-import { core, identifier, loadTask, readRef, RefError, resource, textMaterial, writtenMaterial, type CorpusReader, type Ref, type Store } from './chthonios.ts';
+import { core, identifier, loadTask, readRef, RefError, resource, textMaterial, writtenMaterial, type ResourceReader, type Ref, type Store } from './chthonios.ts';
 import { ToolError, type Kit } from './kit.ts';
 import { AGENT, argsFor, Failure, matchRoute, parseRoute, type Route } from './routes.ts';
 import type { Material } from '../execution/context.ts';
@@ -11,7 +11,7 @@ import { AttemptError, fits, runOnce, type Finding } from './run.ts';
 
 export const taskSettings = z.strictObject({
   requests: identifier, // the namespace that holds requests and results
-  corpora: z.array(identifier).nonempty().optional(), // if given, the only namespaces that may reach the provider
+  namespaces: z.array(identifier).nonempty().optional(), // if given, the only namespaces that may reach the provider
   source: z.string().min(1),
   profile: identifier,
   base: z.string().default('http://127.0.0.1:8080/iac'),
@@ -152,7 +152,7 @@ async function stage<T>(name: string, work: () => Promise<T>): Promise<T> {
 export function taskServer(
   c: z.infer<typeof taskSettings>,
   token: string,
-  store: Store & Pick<CorpusReader, 'read'>,
+  store: Store & Pick<ResourceReader, 'read'>,
   publisher: Store,
   models: (profile: string, attemptId: string) => LanguageModelV4,
   kit: Kit,
@@ -268,7 +268,7 @@ export function taskServer(
   // A ref, or a resource to store, must be in a namespace the settings allow. A ref may also name the requests
   // namespace, where earlier results are.
   function allowed(namespaces: string[]) {
-    if (c.corpora && !namespaces.every((ns) => c.corpora!.includes(ns))) throw new Failure('namespace');
+    if (c.namespaces && !namespaces.every((ns) => c.namespaces!.includes(ns))) throw new Failure('namespace');
   }
 
   async function enact(event: Publication) {

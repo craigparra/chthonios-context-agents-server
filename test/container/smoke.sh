@@ -24,7 +24,7 @@ wait_for() {
 }
 
 cat > "$work/assignment.json" <<'JSON'
-{ "base": "http://chthonios:8080/iac", "requests": "context-requests", "corpora": ["ledger-demo"],
+{ "base": "http://chthonios:8080/iac", "requests": "context-requests", "namespaces": ["ledger-demo"],
   "source": "urn:ledger-demo", "profile": "routine" }
 JSON
 cat > "$work/profiles.json" <<'JSON'

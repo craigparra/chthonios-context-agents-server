@@ -12,8 +12,8 @@ export const identifier = z
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
   .max(60);
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
-// Reads a corpus's records and files, as the toolkit's readSnapshot needs.
-export interface CorpusReader {
+// Reads any resource, and the files kept beside them.
+export interface ResourceReader {
   read(apiVersion: string, ns: string, kind: string, name: string): Promise<unknown>;
   list(apiVersion: string, ns: string, kind: string): Promise<unknown[]>;
   file(ns: string, name: string): Promise<Uint8Array | undefined>;
@@ -26,7 +26,7 @@ export interface Store {
   list(apiVersion: string, ns: string, kind: string, query?: { where?: string[]; sort?: string }): Promise<unknown[]>;
 }
 
-export function connect(url: string, authorization?: string): Store & CorpusReader {
+export function connect(url: string, authorization?: string): Store & ResourceReader {
   const base = new URL(url);
   // Plain HTTP relies on the host or cluster network for protection (docs/container.md).
   if (
@@ -262,7 +262,7 @@ export function textMaterial(ns: string, request: string, text: string) {
 
 // What a ref points at, as the model reads it. A finished result gives its answer. Anything else gives its kind, name
 // and spec as YAML. The revision is the resource's own.
-export async function readRef(store: Store & Pick<CorpusReader, 'read'>, r: Ref): Promise<Material> {
+export async function readRef(store: Store & Pick<ResourceReader, 'read'>, r: Ref): Promise<Material> {
   // A 4xx, such as an unknown kind, won't change by asking again, so it fails the ref. Anything else is thrown, and
   // the request stays open.
   const found = (await store.read(r.apiVersion, r.namespace, r.kind, r.name).catch((error: unknown) => {
