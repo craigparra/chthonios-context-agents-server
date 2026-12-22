@@ -227,7 +227,7 @@ async function main() {
       const source = writtenMaterial(set.namespace, which === 'faithful' ? 'Claim' : 'Unit', name, w.sourceDigest, w.text);
       const meter = { cost: 0 };
       const model = counted(meter, fixed(tasks[which]) + Buffer.byteLength(w.text));
-      const out = await judge(model, tasks[which], source, w.context, AbortSignal.timeout(180_000), {
+      const out = await judge(model, tasks[which], [source], w.context, AbortSignal.timeout(180_000), {
         affordable: () => true, spend: () => {},
       });
       return { verdict: out.verdict ?? 'failed', cost: meter.cost };

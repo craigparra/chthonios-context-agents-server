@@ -43,7 +43,12 @@ export async function endpoint(t: TestContext, respond: (call: Call) => string |
 
 // Read the reference sent by the parent in either provider's user message.
 export function submitted(call: Call) {
+  return materials(call)[0];
+}
+
+// Every material sent, in order.
+export function materials(call: Call) {
   const messages = JSON.parse(call.body).messages;
   const { content } = messages.find((m: { role: string }) => m.role === 'user');
-  return JSON.parse(typeof content === 'string' ? content : content[0].text).context.materials[0];
+  return JSON.parse(typeof content === 'string' ? content : content[0].text).context.materials;
 }

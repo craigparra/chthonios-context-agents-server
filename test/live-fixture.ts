@@ -61,11 +61,12 @@ function request(task = 'ledger-field', statement: object = { namespace, name: '
   };
 }
 
-// Releases one kit item. requires is one '<kind>/<name>', as the toolkit stores it.
-function add(records: Map<string, unknown>, item: string, kind: string, main: string, requires?: string, front = '') {
+// Releases one kit item. requires is '<kind>/<name>', or a list of them, as the toolkit stores it.
+function add(records: Map<string, unknown>, item: string, kind: string, main: string, requires?: string | string[], front = '') {
   const text = front + 'Hosted ' + item;
   const files = [{ path: main, sha256: sha(text) }];
-  const contentHash = sha(JSON.stringify({ description: item, files, main, ...(requires && { requires: [requires] }) }));
+  const needs = [requires ?? []].flat().sort();
+  const contentHash = sha(JSON.stringify({ description: item, files, main, ...(needs.length && { requires: needs }) }));
   const version = item + '-' + contentHash.slice(0, 12);
   const document = version + '--' + main;
   const ref = (kind: string, name: string) => ({ apiVersion: kit, namespace: 'context-kit', kind, name });
@@ -76,7 +77,7 @@ function add(records: Map<string, unknown>, item: string, kind: string, main: st
       metadata: { name, namespace: 'context-kit' },
       spec,
     });
-  const [requiredKind, requiredName] = requires?.split('/') ?? [];
+  const refs = needs.map((n) => ref(n.split('/')[0]!, n.split('/')[1]!));
   put(kind, item, {});
   put('Release', item, { kit: { releases: ref('Version', version) } });
   put('Version', version, {
@@ -85,7 +86,7 @@ function add(records: Map<string, unknown>, item: string, kind: string, main: st
       main,
       contentHash,
       manifest: JSON.stringify({ files: [{ ...files[0], document }] }),
-      ...(requires && { requires: ref(requiredKind!, requiredName!) }),
+      ...(refs.length && { requires: refs.length === 1 ? refs[0] : refs }),
     },
   });
   records.set(document, text);
@@ -156,14 +157,14 @@ function fixture() {
 // Puts an AgentRoute in the requests namespace. The route is named after its task unless a name is given.
 function route(records: Map<string, unknown>, task: string, agent: {
   takes?: string | string[]; tool?: string; args?: Record<string, string>; skill?: string; persona?: string;
-  profile?: string; emit?: string; name?: string;
+  profile?: string; emit?: string; name?: string; refKinds?: string[]; labels?: Record<string, string>;
 }) {
-  const { name = task, args, skill, persona, emit = 'result', ...rest } = agent;
+  const { name = task, args, skill, persona, emit = 'result', labels, ...rest } = agent;
   const kitRef = (kind: string, item: string) => ({ namespace: 'context-kit', apiVersion: kit, kind, name: item });
   records.set(requests + '/AgentRoute/' + name, {
     apiVersion: 'agent.chthonios.org/v1',
     kind: 'AgentRoute',
-    metadata: { namespace: requests, name },
+    metadata: { namespace: requests, name, ...(labels && { labels }) },
     spec: { agent: { task, ...rest, emit, ...(args && { args: JSON.stringify(args) }),
       ...(skill && { skill: kitRef('Skill', skill) }), ...(persona && { persona: kitRef('PersonaProfile', persona) }) } },
   });
@@ -193,4 +194,21 @@ function fakeKit(records: Map<string, unknown>, answers: Record<string, (args: R
   return kit;
 }
 
-export { add, route, fakeKit, request, requests, config, token, headers, payload, fixture, namespace, name };
+// The demo praxis: draft takes text, review takes refs to results and optional text. Its task skill requires a persona
+// and a craft skill.
+function poetryRoutes(records: Map<string, unknown>) {
+  add(records, 'craft', 'Skill', 'SKILL.md');
+  add(records, 'task-demo', 'Skill', 'SKILL.md', ['PersonaProfile/analyst', 'Skill/craft']);
+  const labels = { praxis: 'demo' };
+  route(records, 'draft', { takes: 'text', skill: 'task-demo', labels });
+  route(records, 'review', { takes: ['refs', 'text?'], refKinds: ['iac.chthonios.org/v1/Event'], skill: 'task-demo', labels });
+}
+
+// A request that carries text, refs or both.
+function asking(task: string, context: { text?: string; refs?: object[] }) {
+  const body = request(task);
+  body.spec.context = { task, ...context } as any;
+  return body;
+}
+
+export { add, route, poetryRoutes, asking, fakeKit, request, requests, config, token, headers, payload, fixture, namespace, name };

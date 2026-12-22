@@ -22,7 +22,7 @@ async function setup(t: TestContext, front: string, replies: string[]) {
   let spent = 0;
   const budget = { affordable: () => true, spend: (n: number) => void (spent += n) };
   const run = (context?: string) =>
-    judge((id) => resolveProfile(routine, { ROUTINE_KEY: 'test' }, id), task, source, context, new AbortController().signal, budget);
+    judge((id) => resolveProfile(routine, { ROUTINE_KEY: 'test' }, id), task, [source], context, new AbortController().signal, budget);
   return { run, calls, spent: () => spent };
 }
 

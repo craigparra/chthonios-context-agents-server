@@ -11,7 +11,7 @@ test("every example route in the pack's agent vocabulary reads", () => {
   assert.deepEqual(routes.map((r) => r.task), ['check-corpus', 'check-claim', 'check-unit', 'summarise-check', 'ledger-field']);
   const claim = routes[1]!;
   assert.deepEqual(claim, {
-    name: 'check-claim', task: 'check-claim', takes: ['claim'], tool: 'write_claim',
+    name: 'check-claim', task: 'check-claim', takes: [{ input: 'claim', optional: false }], tool: 'write_claim',
     args: { namespace: 'context.claim.namespace', member: 'context.claim.member', claim: 'context.claim.id' },
     skill: 'task-evidence-check', profile: 'routine', emit: 'verdict',
   });
@@ -19,9 +19,21 @@ test("every example route in the pack's agent vocabulary reads", () => {
   assert.deepEqual([routes[4]!.tool, routes[4]!.args], ['write_statement', { namespace: 'context.statement.namespace', name: 'context.statement.name' }]);
 });
 
-test('takes may be one input or several', () => {
-  assert.deepEqual(parseRoute(route({ task: 't', takes: 'corpus', tool: 'x', emit: 'result' })).takes, ['corpus']);
-  assert.deepEqual(parseRoute(route({ task: 't', takes: ['claim', 'unit'], tool: 'x', emit: 'result' })).takes, ['claim', 'unit']);
+test('takes may be one input or several, each optional with ?', () => {
+  const take = (input: string, optional = false) => ({ input, optional });
+  assert.deepEqual(parseRoute(route({ task: 't', takes: 'corpus', tool: 'x', emit: 'result' })).takes, [take('corpus')]);
+  assert.deepEqual(parseRoute(route({ task: 't', takes: ['claim', 'unit'], tool: 'x', emit: 'result' })).takes, [take('claim'), take('unit')]);
+  assert.deepEqual(parseRoute(route({ task: 't', takes: ['refs', 'text?'], skill: { name: 's' }, emit: 'result' })).takes,
+    [take('refs'), take('text', true)]);
+  assert.throws(() => parseRoute(route({ task: 't', takes: 'poem', tool: 'x', emit: 'result' })), /unknown input poem/);
+});
+
+test('a route may limit the kinds of its refs, and carries its praxis label', () => {
+  const r = route({ task: 't', takes: 'refs', refKinds: 'iac.chthonios.org/v1/Event', skill: { name: 's' }, emit: 'result' });
+  (r.metadata as any).labels = { praxis: 'poetry' };
+  const parsed = parseRoute(r);
+  assert.deepEqual(parsed.refKinds, ['iac.chthonios.org/v1/Event']);
+  assert.equal(parsed.praxis, 'poetry');
 });
 
 test('a route with neither tool nor skill, or with unreadable args, is refused', () => {

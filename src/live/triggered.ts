@@ -178,7 +178,7 @@ export async function triggered(
           attemptId,
           persona,
           skill,
-          source,
+          sources: [source],
           question:
             'Follow the supplied skill. Which property is assigned to ledgerId? Cite only the Statement.',
         },

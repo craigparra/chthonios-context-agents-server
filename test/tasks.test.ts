@@ -3,8 +3,8 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { settingsFromEnv, taskServer, taskSettings } from '../src/live/tasks.ts';
 import { DEFAULT_LIMITS, resolveProfile, type Limits } from '../src/live/provider.ts';
-import { add, fakeKit, fixture, headers, namespace, request, requests, route, token } from './live-fixture.ts';
-import { endpoint, submitted, type Call } from './live-http.ts';
+import { add, asking, fakeKit, fixture, headers, namespace, poetryRoutes, request, requests, route, token } from './live-fixture.ts';
+import { endpoint, materials, submitted, type Call } from './live-http.ts';
 
 const config = taskSettings.parse({ requests, corpora: [namespace], source: 'urn:ledger-demo', profile: 'routine', poll: 3600 });
 const answer = (call: Call) =>
@@ -674,4 +674,150 @@ test('an input too big for the profile fails with task input, naming the limit, 
   assert.equal(context.detail, 'contextBytes');
   assert.equal(context.calls, 0);
   assert.equal(calls.length, 0);
+});
+
+// A result already on the Chthonios server, for a ref to point at.
+function earlier(records: Map<string, unknown>, name: string, reason: string, context: object) {
+  records.set(requests + '/Event/' + name, { apiVersion: 'iac.chthonios.org/v1', kind: 'Event',
+    metadata: { namespace: requests, name, annotations: { 'iac.chthonios.org/revision': 3 } },
+    spec: { reason, time: Date.now() - 1000, context } });
+  return { apiVersion: 'iac.chthonios.org/v1', kind: 'Event', namespace: requests, name };
+}
+const citing = (i: number) => (call: Call) =>
+  JSON.stringify({ kind: 'answer', answer: 'A poem', evidence: [materials(call)[i].ref] });
+
+test('a draft request carries text, which the model reads as a material beside the task and craft skills', async (t) => {
+  const { calls, server, send, result, records } = await setup(t, {}, citing(0));
+  poetryRoutes(records);
+  const body = asking('draft', { text: 'A heron' });
+  await send(body);
+  await server.idle();
+  const r = result(body)!;
+  assert.equal(r.spec.reason, 'TaskCompleted');
+  assert.equal(r.spec.context.answer, 'A poem');
+  assert.equal(r.spec.context.text, 'A heron');
+  assert.equal(r.spec.context.profile, 'routine');
+  assert.equal(r.spec.context.calls, 1);
+  assert.equal(r.metadata.labels.praxis, 'demo');
+  const sent = materials(calls[0]!);
+  assert.deepEqual(sent.map((m: any) => m.ref.kind), ['Text', 'Skill', 'Skill']);
+  assert.equal(sent[0].text, 'A heron');
+  assert.deepEqual(sent.map((m: any) => m.ref.name).slice(1), ['task-demo', 'craft']);
+  assert.match(calls[0]!.body, /Cite the materials you used/);
+});
+
+test('a review request reads a ref to a completed result as its answer', async (t) => {
+  const { calls, server, send, result, records } = await setup(t, {}, citing(1));
+  poetryRoutes(records);
+  const ref = earlier(records, 'result-request-1', 'TaskCompleted', { answer: 'The heron waits' });
+  const body = asking('review', { refs: [ref], text: 'Is the ending earned?' });
+  await send(body);
+  await server.idle();
+  const r = result(body)!;
+  assert.equal(r.spec.reason, 'TaskCompleted');
+  assert.deepEqual(r.spec.context.refs, [ref]);
+  const sent = materials(calls[0]!);
+  assert.equal(sent[0].text, 'Is the ending earned?');
+  assert.equal(sent[1].text, 'The heron waits');
+  assert.equal(sent[1].ref.revision, '3');
+});
+
+test('a ref to anything else is read as its spec', async (t) => {
+  const { calls, server, send, result, records } = await setup(t, {}, citing(0));
+  poetryRoutes(records);
+  route(records, 'look', { takes: 'refs', skill: 'task-demo' });
+  const body = asking('look', { refs: [{ apiVersion: 'context.chthonios.org/v1', kind: 'Statement', namespace, name: 'mapping' }] });
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.reason, 'TaskCompleted');
+  assert.match(materials(calls[0]!)[0].text, /kind: Statement[\s\S]*value: mapping/);
+});
+
+test('a missing ref, or one to a failed result, fails at refs and costs nothing', async (t) => {
+  const { calls, server, send, result, records } = await setup(t, {}, citing(0));
+  poetryRoutes(records);
+  const missing = asking('review', { refs: [{ apiVersion: 'iac.chthonios.org/v1', kind: 'Event', namespace: requests, name: 'result-gone' }] });
+  const failed = asking('review', { refs: [earlier(records, 'result-request-2', 'TaskFailed', { failure: 'route' })] });
+  for (const body of [missing, failed]) { await send(body); await server.idle(); }
+  assert.deepEqual([result(missing)!.spec.context.failure, result(missing)!.spec.context.detail],
+    ['refs', 'Event context-requests/result-gone not found']);
+  assert.deepEqual([result(failed)!.spec.context.failure, result(failed)!.spec.context.detail],
+    ['refs', 'result-request-2 failed']);
+  assert.equal(calls.length, 0);
+});
+
+test('inputs a route does not take, or takes wrongly, fail at task input', async (t) => {
+  const { calls, server, send, result, records } = await setup(t, {}, citing(0));
+  poetryRoutes(records);
+  const ok = earlier(records, 'result-request-3', 'TaskCompleted', { answer: 'x' });
+  const cases = [
+    asking('review', { refs: [{ ...ok, part: 's02' }] }),
+    asking('review', { refs: [{ apiVersion: 'context.chthonios.org/v1', kind: 'Statement', namespace, name: 'mapping' }] }),
+    asking('review', { text: 'no refs' }),
+    asking('review', { refs: Array(11).fill(ok) }),
+    asking('draft', { text: '   ' }),
+    asking('draft', { text: 'a'.repeat(8001) }),
+    asking('draft', {}),
+    asking('draft', { text: 'x', refs: [ok] }),
+  ];
+  for (const body of cases) { await send(body); await server.idle(); }
+  assert.deepEqual(cases.map((b) => result(b)!.spec.context.failure), Array(cases.length).fill('task input'));
+  assert.equal(calls.length, 0);
+});
+
+test('8,000 four-byte characters are within the text limit', async (t) => {
+  const { server, send, result, records } = await setup(t, {}, citing(0));
+  poetryRoutes(records);
+  const body = asking('draft', { text: '\u{1F426}'.repeat(8000) });
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.reason, 'TaskCompleted');
+});
+
+test('an answer may cite any material it was given, and nothing else', async (t) => {
+  const answers: ((call: Call) => string)[] = [
+    citing(1),
+    (call) => JSON.stringify({ kind: 'answer', answer: 'x', evidence: [] }),
+    (call) => JSON.stringify({ kind: 'answer', answer: 'x', evidence: [{ ...materials(call)[1].ref, name: 'other' }] }),
+    (call) => JSON.stringify({ kind: 'answer', answer: 'x', evidence: [materials(call)[3].ref] }),
+  ];
+  const outcomes = [];
+  for (const respond of answers) {
+    const { server, send, result, records } = await setup(t, {}, respond);
+    poetryRoutes(records);
+    const a = earlier(records, 'result-request-4', 'TaskCompleted', { answer: 'one' });
+    const b = earlier(records, 'result-request-5', 'TaskCompleted', { answer: 'two' });
+    const body = asking('review', { refs: [a, b], text: 'Compare' });
+    await send(body);
+    await server.idle();
+    outcomes.push(result(body)!.spec.context.detail ?? result(body)!.spec.reason);
+  }
+  // An empty evidence list isn't a valid decision at all.
+  assert.deepEqual(outcomes, ['TaskCompleted', 'Expected a valid answer decision', 'Invalid evidence reference', 'Invalid evidence reference']);
+});
+
+test('a task skill must require exactly one persona', async (t) => {
+  const { calls, server, send, result, records } = await setup(t, {}, citing(0));
+  add(records, 'editor', 'PersonaProfile', 'PERSONA.md');
+  add(records, 'task-two', 'Skill', 'SKILL.md', ['PersonaProfile/analyst', 'PersonaProfile/editor']);
+  add(records, 'task-none', 'Skill', 'SKILL.md', ['Skill/research']);
+  route(records, 'two', { takes: 'text', skill: 'task-two' });
+  route(records, 'none', { takes: 'text', skill: 'task-none' });
+  const two = asking('two', { text: 'x' }), none = asking('none', { text: 'x' });
+  for (const body of [two, none]) { await send(body); await server.idle(); }
+  assert.equal(result(two)!.spec.context.failure, 'task release');
+  assert.equal(result(none)!.spec.context.failure, 'task release');
+  assert.equal(calls.length, 0);
+});
+
+test('refs may name the requests namespace or a listed corpus, and nothing else', async (t) => {
+  const { calls, server, send, result, records } = await setup(t, { corpora: [namespace] }, citing(0));
+  poetryRoutes(records);
+  const ok = earlier(records, 'result-request-6', 'TaskCompleted', { answer: 'fine' });
+  const allowed = asking('review', { refs: [ok] });
+  const other = asking('review', { refs: [{ ...ok, namespace: 'other' }] });
+  for (const body of [allowed, other]) { await send(body); await server.idle(); }
+  assert.equal(result(allowed)!.spec.reason, 'TaskCompleted');
+  assert.equal(result(other)!.spec.context.failure, 'namespace');
+  assert.equal(calls.length, 1);
 });

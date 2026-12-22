@@ -7,7 +7,8 @@
 A task is an `AgentRoute` (`agent.chthonios.org/v1`) in the requests namespace. A route says:
 
 - `task`: the name a request gives in `spec.context.task`. Exactly one route must match it.
-- `takes`: what the request must carry, such as `statement`, `claim`, `unit` or `corpus`. Exactly one of them.
+- `takes`: what the request must carry: `text`, `refs` or both, with `?` after an optional one, such as `[refs, text?]`. For the checks of a corpus, exactly one of `statement`, `claim`, `unit` or `corpus`.
+- `refKinds`: if given, the kinds a ref may be, as `<apiVersion>/<kind>`, such as `iac.chthonios.org/v1/Event`.
 - `tool` and `args`: the kit tool that prepares the input, and a JSON object of its arguments, each a dotted path into the request's `spec`.
 - `skill` and `persona`: the released kit Skill a model enacts on what the tool wrote, and optionally its persona.
 - `profile`: the [model profile](live-agents.md#configure-a-profile). Without it, the settings' `profile`.
@@ -15,7 +16,9 @@ A task is an `AgentRoute` (`agent.chthonios.org/v1`) in the requests namespace. 
 
 A route needs a tool, a skill or both. The agent server reads the routes for each request, so a new or changed route applies without a restart. [`deploy/routes.yaml`](../deploy/routes.yaml) holds the routes for every task the deployment offers. To add a task, add a route there, or apply one to the Chthonios server.
 
-A skill is a released kit Skill. It holds one `SKILL.md` and requires exactly one PersonaProfile, the agent that does the work. The agent server loads both when a request arrives.
+A skill is a released kit Skill. It holds one `SKILL.md` and requires exactly one PersonaProfile, the agent that does the work. It may also require other Skills, its craft skills, which the model gets after the task skill. The agent server loads them all when a request arrives, and the result's `versions` names each.
+
+A route that carries the label `praxis: <name>` belongs to that praxis. Its results carry the same label, so a praxis's work can be listed by it.
 
 | Task | Tool | Skill | Does |
 | --- | --- | --- | --- |
@@ -50,7 +53,14 @@ Repeats show whether the model is steady. They aren't independent evidence, beca
 
 ### What a task takes
 
-A request names one Statement, one claim or one unit of a corpus, or a corpus. The route's `takes` says which, and the request fails with `task input` if it carries none of them, or more than one.
+A request carries what its route's `takes` asks for, and nothing else. Otherwise it fails with `task input` before anything is read or spent.
+
+- `text` is what the person wants, in their words: 1 to 8,000 characters, not blank.
+- `refs` are 1 to 10 links to resources on the Chthonios server, each `{apiVersion, kind, namespace, name}`. A ref may also name a `part`, which only a route with a tool can read. If the settings list `corpora`, a ref must name one of them or the requests namespace.
+
+Without a tool, the model gets the text as a material, then each ref. A ref to a finished result gives its answer. A ref to anything else gives its kind, name and `spec` as YAML. A ref that doesn't exist, or to a result that failed, fails the request at `refs`, naming it. The model may cite any of these materials, and must cite at least one. It can't cite a skill.
+
+For the checks of a corpus, a request names one Statement, one claim or one unit of a corpus, or a corpus. It fails with `task input` if it carries none of them, or more than one.
 
 ### What the agent sees
 
@@ -143,7 +153,7 @@ A request names exactly one. Claim IDs are unique only within one ledger, so `me
 
 A request is named `request-<uuid>`. A check's item requests are `<check>-<digest>`, where the digest is 10 hex digits of the SHA-256 of the entry's JSON, so the same entry always gets the same name. Names stay within the Chthonios server's 63 characters, results included. Its summary request is `<check>-summary`. Each item carries the label `check: <check>`.
 
-The result is `result-<request name>`, with reason `TaskCompleted` or `TaskFailed`. Its context holds the request, the answer with its evidence and kit versions, or the `failure`. A failed model call adds a short `detail`, such as `Reply reached the output limit: outputBytes`.
+The result is `result-<request name>`, with reason `TaskCompleted` or `TaskFailed`. Its context holds the request, its `text` and `refs` if it had them, the `profile` and model `calls`, and the answer with its evidence and kit versions, or the `failure`. A failed model call adds a short `detail`, such as `Reply reached the output limit: outputBytes`.
 
 A route without a skill puts the tool's answer in `output`. A `requests` route's result also lists the item requests it wrote in `items`, and is the record a check's results are counted against. A `verdict` route's result names the stored `Verdict` in `verdict`. A result keeps the request's `check` label.
 

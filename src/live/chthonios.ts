@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { stringify } from 'yaml';
 import { z } from 'zod';
 import { parseUnique } from '../json.ts';
 import type { Material } from '../execution/context.ts';
@@ -244,13 +245,45 @@ function judgement(text: string) {
 
 // A task is a released Skill named task-<name>. It requires the persona of the agent that enacts it.
 // A task's released skill and the one persona it requires. A route that names the persona must name that one.
+// It may also require craft skills, which are given to the model after it, in the order the release lists them.
 export async function loadTask(store: Store, skillName: string, personaName?: string) {
   const { requires, material: skill } = await loadRelease(store, 'Skill', skillName);
-  const [kind, agent, ...rest] = requires.join('/').split('/');
-  if (kind !== 'PersonaProfile' || !agent || rest.length) throw Error('A task requires exactly one persona');
+  const split = requires.map((r) => r.split('/') as [string, string]);
+  const personas = split.filter(([kind]) => kind === 'PersonaProfile').map(([, name]) => name);
+  const crafts = split.filter(([kind]) => kind === 'Skill').map(([, name]) => name);
+  if (personas.length !== 1 || personas.length + crafts.length !== split.length) throw Error('A task requires exactly one persona');
+  const agent = personas[0]!;
   if (personaName !== undefined && personaName !== agent) throw Error('The route names another persona');
-  return { skill, persona: await loadItem(store, 'PersonaProfile', agent), ...judgement(skill.text) };
+  const skills = await Promise.all(crafts.map((name) => loadItem(store, 'Skill', name)));
+  return { skill, skills, persona: await loadItem(store, 'PersonaProfile', agent), ...judgement(skill.text) };
 }
+
+// A link from a request to a resource on the Chthonios server. part names a piece of it, which only a tool can cut.
+export type Ref = { apiVersion: string; kind: string; namespace: string; name: string; part?: string };
+
+// The text a request carries, as a material named after the request.
+export function textMaterial(ns: string, request: string, text: string) {
+  return material('initial', { ...ref(ns, 'local/v1', 'Text', request), revision: sha(text) }, text);
+}
+
+// What a ref points at, as the model reads it. A finished result gives its answer. Anything else gives its kind, name
+// and spec as YAML. The revision is the resource's own.
+export async function readRef(store: Store & Pick<CorpusReader, 'read'>, r: Ref): Promise<Material> {
+  const found = (await store.read(r.apiVersion, r.namespace, r.kind, r.name)) as
+    | { metadata?: { annotations?: Record<string, unknown> }; spec?: { reason?: unknown; context?: { answer?: unknown } } }
+    | undefined;
+  if (!found || typeof found !== 'object') throw new RefError(`${r.kind} ${r.namespace}/${r.name} not found`);
+  const revision = String(found.metadata?.annotations?.['iac.chthonios.org/revision'] ?? '0');
+  const result = r.apiVersion === core && r.kind === 'Event' && /^result-/.test(r.name);
+  if (result && found.spec?.reason === 'TaskFailed') throw new RefError(`${r.name} failed`);
+  const answer = found.spec?.context?.answer;
+  const text = result && found.spec?.reason === 'TaskCompleted' && typeof answer === 'string' ? answer
+    : stringify({ apiVersion: r.apiVersion, kind: r.kind, metadata: { namespace: r.namespace, name: r.name }, spec: found.spec ?? null });
+  return material('initial', { ...ref(r.namespace, r.apiVersion, r.kind, r.name), revision }, text);
+}
+
+// A ref that can't be read: missing, or a result that failed.
+export class RefError extends Error {}
 
 async function statement(store: Store, ns: string, name: string, revision?: string) {
   const item = resource(ns, ctx, 'Statement', name)

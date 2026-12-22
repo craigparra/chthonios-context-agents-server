@@ -13,8 +13,10 @@ export type Finding = {
   usage: { input: number | 'unknown'; output: number | 'unknown' };
   answer: string; evidence: ResourceRef[];
 };
+// The command line gives text. A task gives its sources, its task skill and any craft skills.
 type Input = { attemptId: string; question: string } & (
-  { text: string; persona?: Material; skill?: Material } | { source: Material; persona: Material; skill: Material }
+  { text: string; persona?: Material; skill?: Material } |
+  { sources: Material[]; persona: Material; skill: Material; skills?: Material[] }
 );
 
 // These are local references for one invocation. They have no service authority.
@@ -31,13 +33,18 @@ function material(purpose: 'initial' | 'persona', name: string, text: string): M
 const charge = (limits: Limits) => Math.ceil(limits.contextBytes / 32768) + Math.ceil(limits.outputBytes / 4096);
 
 function assemble(model: LanguageModelV4, input: Input, deadline: number, limits: Limits): Context {
-  const source = 'source' in input ? input.source : material('initial', input.attemptId, input.text);
+  const sources = 'sources' in input ? input.sources : [material('initial', input.attemptId, input.text)];
+  if (!sources.length) throw new AttemptError('No material to work on');
+  const source = sources[0]!;
+  const skills = 'sources' in input ? [input.skill, ...(input.skills ?? [])] : input.skill ? [input.skill] : [];
+  const cite = sources.length === 1
+    ? 'with the exact full object from context.materials[0].ref as the sole evidence item.'
+    : `citing in evidence the exact full ref object of each of context.materials[0] to [${sources.length - 1}] that you used.`;
   const projection: Projection = {
-    task: input.question + '\nAnswer in one turn. Return only {"kind":"answer","answer":"...",' +
-      '"evidence":[...]} with the exact full object from context.materials[0].ref as the sole evidence item.',
+    task: input.question + '\nAnswer in one turn. Return only {"kind":"answer","answer":"...",' + '"evidence":[...]} ' + cite,
     result: 'finding-with-evidence', tools: [], offered: [], skills: [],
     persona: input.persona ?? material('persona', 'analyst', 'Give a concise answer grounded in the supplied code.'),
-    materials: input.skill ? [source, input.skill] : [source],
+    materials: [...sources, ...skills],
   };
   const policy: ModelPolicy = {
     revision: 'local-1', preferred: model.modelId, models: [model.modelId], providers: [model.provider],
@@ -45,7 +52,7 @@ function assemble(model: LanguageModelV4, input: Input, deadline: number, limits
     catalogue: [{ model: model.modelId, provider: model.provider, location: 'external', sensitivity: 'public',
       tools: false, reasoning: [], maximum: charge(limits), contextBytes: limits.contextBytes }],
   };
-  return { projection, policy, bytes: Buffer.byteLength(JSON.stringify(projection)), delivered: [source.ref],
+  return { projection, policy, bytes: Buffer.byteLength(JSON.stringify(projection)), delivered: sources.map((m) => m.ref),
     sensitivity: source.sensitivity, locations: source.locations };
 }
 
@@ -87,7 +94,9 @@ export async function runOnce(model: LanguageModelV4, input: Input, signal: Abor
       const decision = parseDecision(reply.text);
       if (decision.kind !== 'answer') return { kind: 'cancel' };
       failure = 'Invalid evidence reference';
-      if (!isDeepStrictEqual(decision.evidence, context.delivered)) return { kind: 'cancel' };
+      // Any material given may be cited, and nothing else. A skill is guidance, not a source.
+      const cited = decision.evidence;
+      if (!cited.length || !cited.every((e) => context.delivered.some((d) => isDeepStrictEqual(e, d)))) return { kind: 'cancel' };
       usage = { input: reply.usage.input ?? 'unknown', output: reply.usage.output ?? 'unknown' };
       failure = 'Worker did not confirm answer';
       return { kind: 'ok', text: reply.text };

@@ -14,10 +14,17 @@ export class Failure extends Error {
   detail?: string;
 }
 
+// What a request may carry. text and refs are general. The others serve the checks of a corpus.
+export const INPUTS = ['text', 'refs', 'statement', 'corpus', 'claim', 'unit'] as const;
+export type Input = (typeof INPUTS)[number];
+export type Take = { input: Input; optional: boolean };
+
 export type Route = {
   name: string;
   task: string;
-  takes?: string[];
+  takes?: Take[];
+  refKinds?: string[];
+  praxis?: string;
   tool?: string;
   args: Record<string, string>;
   skill?: string;
@@ -29,11 +36,12 @@ export type Route = {
 const name = z.string().min(1).max(253);
 const named = z.object({ name });
 const shape = z.object({
-  metadata: z.object({ name }),
+  metadata: z.object({ name, labels: z.record(z.string(), z.unknown()).optional() }),
   spec: z.object({
     agent: z.object({
       task: name,
       takes: z.union([name, z.array(name).nonempty()]).optional(),
+      refKinds: z.union([name, z.array(name).nonempty()]).optional(),
       tool: name.optional(),
       args: z.string().optional(),
       skill: named.optional(),
@@ -53,7 +61,9 @@ export function parseRoute(resource: unknown): Route {
   return {
     name: metadata.name,
     task: a.task,
-    ...(a.takes !== undefined && { takes: typeof a.takes === 'string' ? [a.takes] : a.takes }),
+    ...(a.takes !== undefined && { takes: [a.takes].flat().map((t) => take(metadata.name, t)) }),
+    ...(a.refKinds !== undefined && { refKinds: [a.refKinds].flat() }),
+    ...(typeof metadata.labels?.praxis === 'string' && { praxis: metadata.labels.praxis }),
     ...(a.tool && { tool: a.tool }),
     args: a.args ? argsShape.parse(JSON.parse(a.args)) : {},
     ...(a.skill && { skill: a.skill.name }),
@@ -61,6 +71,13 @@ export function parseRoute(resource: unknown): Route {
     ...(a.profile && { profile: a.profile }),
     emit: a.emit,
   };
+}
+
+// An input a route takes, with ? when it is optional.
+function take(route: string, value: string): Take {
+  const input = value.replace(/\?$/, '');
+  if (!(INPUTS as readonly string[]).includes(input)) throw Error(`Route ${route} takes an unknown input ${value}`);
+  return { input: input as Input, optional: value.endsWith('?') };
 }
 
 export function matchRoute(routes: Route[], task: string): Route {
