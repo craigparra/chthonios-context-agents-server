@@ -4,7 +4,7 @@ import { eventApp } from '../dispatch/http.ts';
 import { nativeType, type Publication, type Source } from '../dispatch/publication.ts';
 import { core, identifier, loadTask, readRef, RefError, resource, textMaterial, writtenMaterial, type ResourceReader, type Ref, type Store } from './chthonios.ts';
 import { ToolError, type Kit } from './kit.ts';
-import { AGENT, argsFor, Failure, matchRoute, parseRoute, type Route } from './routes.ts';
+import { AGENT, argsFor, Failure, matchRoute, parseRoute, refsRead, type Route } from './routes.ts';
 import type { Material } from '../execution/context.ts';
 import type { LanguageModelV4, Limits } from './provider.ts';
 import { AttemptError, fits, runOnce, type Finding } from './run.ts';
@@ -370,8 +370,13 @@ export function taskServer(
     // The record tool sees each answer as it comes, so one it refuses is asked for again, and then the final judgement.
     const record = async (judgement: Outcome) => {
       const { verdict, votes, answer, model, provider } = judgement;
-      const said = await stage('record', () => kit.call(route.record!, { request: wanted, prepared: prepared ?? {},
-        judgement: { verdict, votes: votes ?? (verdict ? { [verdict]: 1 } : {}), answer, model, provider }, versions }, stop.signal));
+      const ask = () => kit.call(route.record!, { request: wanted, prepared: prepared ?? {},
+        judgement: { verdict, votes: votes ?? (verdict ? { [verdict]: 1 } : {}), answer, model, provider }, versions }, stop.signal);
+      // The tool stores nothing, and the answer is already paid for, so a call that fails is made once more.
+      const said = await stage('record', () => ask().catch((error) => {
+        if (stop.signal.aborted || !(error instanceof ToolError)) throw error;
+        return ask();
+      }));
       return (said ?? {}) as { refused?: unknown; resource?: unknown };
     };
     const refusal = (said: { refused?: unknown }) => (typeof said.refused === 'string' ? said.refused : undefined);
@@ -417,9 +422,12 @@ export function taskServer(
     if (wanted.refs !== undefined) {
       const parsed = z.array(refShape).min(1).max(REFS).safeParse(wanted.refs);
       if (!parsed.success) throw fail(`refs must be 1 to ${REFS} links, each with apiVersion, kind, namespace and name`);
-      for (const r of parsed.data) {
+      const reads = route.tool ? refsRead(route) : undefined;
+      if (reads && parsed.data.length > reads.count)
+        throw fail(`the task reads ${reads.count} ${reads.count === 1 ? 'ref' : 'refs'}, not ${parsed.data.length}`);
+      for (const [i, r] of parsed.data.entries()) {
         if (route.refKinds && !route.refKinds.includes(r.apiVersion + '/' + r.kind)) throw fail(`a ref may not be a ${r.kind}`);
-        if (r.part !== undefined && !route.tool) throw fail('only a task with a tool reads part of a resource');
+        if (r.part !== undefined && !reads?.part(i)) throw fail("the task doesn't read part of a ref");
       }
       out.refs = parsed.data;
     }

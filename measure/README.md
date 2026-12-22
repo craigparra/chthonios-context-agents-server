@@ -10,6 +10,9 @@ released skills `task-evidence-check` and `task-completeness-check`.
 | [`evidence-damage.mjs`](evidence-damage.mjs) | The evidence check through Chthonios, on damaged claims |
 | [`evidence-trial.mjs`](evidence-trial.mjs) | The evidence check through Chthonios, on 12 Statements with known verdicts |
 
+The last two write to the namespace `ledger-demo`. Apply `chthonios-context-praxes/corpus/demo/ledger.yaml` first, which
+creates it.
+
 Each needs `--live`, because it makes model calls.
 
 ## How well the evidence check does

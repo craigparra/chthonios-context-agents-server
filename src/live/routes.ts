@@ -93,6 +93,17 @@ export function matchRoute(routes: Route[], task: string): Route {
   });
 }
 
+// What a tool route's args read of a request's refs: how many from the first, and whether each one's part is read. The
+// rest would be ignored, so a request may not carry it.
+export function refsRead(route: Route): { count: number; part: (index: number) => boolean } {
+  const paths = Object.values(route.args).map((p) => p.split('.')).filter(([a, b]) => a === 'context' && (b === undefined || b === 'refs'));
+  const whole = paths.some((p) => p.length < 3);
+  return {
+    count: whole ? Infinity : Math.max(0, ...paths.map((p) => Number(p[2]) + 1)),
+    part: (index) => whole || paths.some((p) => Number(p[2]) === index && (p.length === 3 || p[3] === 'part')),
+  };
+}
+
 // Each argument is the value at its dotted path into the request's spec. A path that leads nowhere is left out.
 export function argsFor(route: Route, spec: object): Record<string, unknown> {
   const out: Record<string, unknown> = {};

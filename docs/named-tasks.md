@@ -7,9 +7,9 @@
 A task is an `AgentRoute` (`agent.chthonios.org/v1`) in the requests namespace. A route says:
 
 - `task`: the name a request gives in `spec.context.task`. Exactly one route must match it.
-- `takes`: what the request must carry: `text`, `refs` or both, with `?` after an optional one, such as `[refs, text?]`.
+- `takes`: what the request must carry: `text`, `refs` or both, with `?` after an optional one, such as `[refs, "text?"]`.
 - `refKinds`: if given, the kinds a ref may be, as `<apiVersion>/<kind>`, such as `iac.chthonios.org/v1/Event`.
-- `tool` and `args`: the kit tool that prepares the input, and a JSON object of its arguments, each a dotted path into the request's `spec`, such as `context.refs.0.name`.
+- `tool` and `args`: the kit tool that prepares the input, and a JSON object of its arguments, each a dotted path into the request's `spec`, such as `context.refs.0.name`. A request may carry only the refs and parts these paths read.
 - `skill` and `persona`: the released kit Skill a model enacts on what the tool wrote, and optionally its persona.
 - `profile`: the [model profile](live-agents.md#configure-a-profile). Without it, the settings' `profile`.
 - `emit`: what the agent server writes. `result` writes the result Event. `record` also stores a resource made from the answer. `requests` writes one request for each entry in the tool's `requests` list.
@@ -47,7 +47,7 @@ Repeats show whether the model is steady. They aren't independent evidence, beca
 A request carries what its route's `takes` asks for, and nothing else. Otherwise it fails with `task input` before anything is read or spent.
 
 - `text` is what the person wants, in their words: 1 to 8,000 characters, not blank.
-- `refs` are 1 to 10 links to resources on the Chthonios server, each `{apiVersion, kind, namespace, name}`. A ref may also name a `part`, which only a route with a tool can read. If the settings list `namespaces`, a ref must name one of them or the requests namespace.
+- `refs` are 1 to 10 links to resources on the Chthonios server, each `{apiVersion, kind, namespace, name}`. A ref may also name a `part`, if the route's `args` read it. With a tool, a request may carry only as many refs as `args` read: `context.refs.0.name` reads one. If the settings list `namespaces`, a ref must name one of them or the requests namespace.
 
 Without a tool, the model gets the text as a material, then each ref. A ref to a finished result gives its answer. A ref to anything else gives its kind, name and `spec` as YAML. A ref that doesn't exist, that the Chthonios server refuses, such as one of a kind it doesn't know, or to a result that failed, fails the request at `refs`, naming it. A request with neither `text` nor `refs` fails at `task input`. The model may cite any of these materials, and must cite at least one. It can't cite a skill.
 
@@ -55,7 +55,7 @@ With a tool, the model gets exactly the `text` the tool wrote, as one material. 
 
 ### Tasks that store something
 
-A route with `emit: record` calls its `record` tool with `{request, prepared, judgement, versions}`: the request's context, what the route's `tool` returned, the answer with its `verdict`, `votes`, `model` and `provider`, and the versions of the skill and persona. The tool returns one of these:
+A route with `emit: record` calls its `record` tool with `{request, prepared, judgement, versions}`: the request's context, what the route's `tool` returned, the answer with its `verdict`, `votes`, `model` and `provider`, and the versions of the skill and persona. The tool stores nothing itself, and a call that fails is made once more. It returns one of these:
 
 - `{resource}`: the agent server stores it and names it in the result's `record`. If the settings list `namespaces`, its namespace must be one of them.
 - `{refused: <reason>}`: the answer can't be used.

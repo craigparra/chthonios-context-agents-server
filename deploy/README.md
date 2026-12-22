@@ -37,6 +37,7 @@ A praxis is one area of agent work, with its routes, personas and skills. `chtho
 
 ```sh
 export CHTHONIOS_MCP_CONFIG="$PWD/deploy/mcp.json"
+export CHTH_CTX="node $PWD/../chthonios-context-agents/bin/cli.js"    # the toolkit publish.sh runs
 node ../chthonios-context-agents/bin/cli.js kit publish    # the packaged skills
 ../chthonios-context-praxes/tools/publish.sh <praxis>
 node ../chthonios-context-agents/bin/cli.js kit release <version> --reason "Reviewed"

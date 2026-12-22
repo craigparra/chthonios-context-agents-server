@@ -882,3 +882,36 @@ test('a ref the Chthonios server refuses fails at refs, and a request with no in
   assert.equal(result(empty)?.spec.context.failure, 'task input');
   assert.equal(calls.length, 0);
 });
+
+test("a tool route refuses refs and parts its args don't read, before the tool or a model runs", async (t) => {
+  const { calls, kit, records, server, send, result } = await setup(t);
+  route(records, 'whole', { takes: 'refs', tool: 'write_whole', args: { refs: 'context.refs' } });
+  kit.answers.write_whole = () => ({ text: 'all of them' });
+  const ref = { apiVersion: 'context.chthonios.org/v1', kind: 'Statement', namespace, name: 'mapping' };
+  const run = async (task: string, refs: object[]) => {
+    const body = asking(task, { refs });
+    await send(body);
+    await server.idle();
+    const { reason, context } = result(body)!.spec;
+    return [reason, context.failure, context.detail];
+  };
+  assert.deepEqual(await run('ledger-field', [ref, ref]), ['TaskFailed', 'task input', 'the task reads 1 ref, not 2']);
+  assert.deepEqual(await run('ledger-field', [{ ...ref, part: 'p1' }]), ['TaskFailed', 'task input', "the task doesn't read part of a ref"]);
+  assert.equal(kit.calls.length, 0);
+  assert.equal((await run('whole', [ref, { ...ref, part: 'p1' }]))[0], 'TaskCompleted');
+  assert.equal(calls.length, 0);
+});
+
+test('a record tool that fails once is called again, and no model call is repeated', async (t) => {
+  let failed = false;
+  const { calls, kit, records, server, send, result } = await setup(t, {}, says('entailed: yes'));
+  gradeRoute(records, kit, () => {
+    if (!failed) { failed = true; throw new ToolError('the kit stopped'); }
+    return { resource: grade };
+  });
+  const body = request('grade');
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.reason, 'TaskCompleted');
+  assert.equal(calls.length, 3);
+});
