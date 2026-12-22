@@ -196,13 +196,17 @@ export function taskServer(
   // records its profile and how many calls it made. An older one without them counts as one call in total.
   function prime() {
     primed ??= (async () => {
-      const since = Date.now() - DAY;
+      const now = Date.now();
+      const since = now - DAY;
       const found = await store.list(core, c.requests, kind, { where: ['time > ' + since] });
       for (const r of found as { metadata?: { name?: unknown }; spec?: { time?: unknown; reason?: unknown; context?: { profile?: unknown; calls?: unknown } } }[]) {
         if (typeof r.metadata?.name !== 'string' || !r.metadata.name.startsWith('result-')) continue;
         if (r.spec?.reason !== 'TaskCompleted' && r.spec?.reason !== 'TaskFailed') continue;
         const time = Number(r.spec.time);
-        const calls = Number.isSafeInteger(r.spec.context?.calls) ? (r.spec.context!.calls as number) : 1;
+        // Anyone may write a result, so a time outside the last day, or a count out of range, is bounded.
+        if (!(time > since && time <= now)) continue;
+        const given = r.spec.context?.calls;
+        const calls = given === undefined ? 1 : Number.isSafeInteger(given) ? Math.min(Math.max(given as number, 0), c.daily) : 0;
         const times = Array<number>(calls).fill(time);
         recent.push(...times);
         const profile = r.spec.context?.profile;
@@ -300,7 +304,8 @@ export function taskServer(
     let reason = 'TaskCompleted';
     let outcome: object;
     let task: string | undefined;
-    const used: { profile?: string; calls?: number } = {};
+    // Every result records its calls, 0 when no model was called, so a restart counts it exactly.
+    const used: { profile?: string; calls: number } = { calls: 0 };
     const given: { text?: string; refs?: Ref[] } = {};
     let praxis: string | undefined;
     try {
@@ -386,7 +391,7 @@ export function taskServer(
   // Enacts the route's skill on what the tool wrote. The material is named after the input the request carries.
   // used records the profile and the calls made, whether the request completes or fails.
   async function act(route: Route, key: string | undefined, wanted: Record<string, unknown>, prepared: Prepared | undefined, attemptId: string,
-    used: { profile?: string; calls?: number }) {
+    used: { profile?: string; calls: number }) {
     if (!key || typeof prepared?.text !== 'string') throw new Failure('task input');
     const input = wanted[key] as { namespace?: unknown; name?: unknown; member?: unknown; id?: unknown };
     const revision = prepared.sourceDigest ?? prepared.statements?.[0]?.revision;
@@ -400,7 +405,7 @@ export function taskServer(
 
   // Enacts the route's skill on the sources, with the persona and craft skills its release requires.
   async function actOn(route: Route, sources: Material[], prepared: Prepared | undefined, attemptId: string,
-    used: { profile?: string; calls?: number }) {
+    used: { profile?: string; calls: number }) {
     const loaded = await stage('task release', () => loadTask(store, route.skill!, route.persona));
     const profile = route.profile ?? c.profile;
     await stage('profile', async () => models(profile, 'preflight'));
@@ -430,6 +435,7 @@ export function taskServer(
         if (take && !take.optional) throw fail(`the task needs ${key}`);
       } else if (!take) throw fail(`the task doesn't take ${key}`);
     }
+    if (wanted.text === undefined && wanted.refs === undefined) throw fail('the request carries neither text nor refs');
     if (wanted.text !== undefined) {
       const text = wanted.text;
       if (typeof text !== 'string' || !text.trim() || [...text].length > TEXT) throw fail(`text must be 1 to ${TEXT} characters`);

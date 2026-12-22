@@ -104,6 +104,8 @@ function fixture() {
       return String(records.get(key));
     },
     async read(_api, ns, kind, key) {
+      // As the Chthonios server does, a kind it doesn't know is refused with 400.
+      if (kind === 'Unknown') throw Error('Chthonios /namespaces/' + ns + '/' + kind + ' HTTP 400');
       return records.get([ns, kind, key].join('/'));
     },
     // Filters on time only, as the agent server asks for it: 'time > <ms>', sorted by time.

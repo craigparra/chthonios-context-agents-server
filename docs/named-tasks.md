@@ -58,7 +58,7 @@ A request carries what its route's `takes` asks for, and nothing else. Otherwise
 - `text` is what the person wants, in their words: 1 to 8,000 characters, not blank.
 - `refs` are 1 to 10 links to resources on the Chthonios server, each `{apiVersion, kind, namespace, name}`. A ref may also name a `part`, which only a route with a tool can read. If the settings list `corpora`, a ref must name one of them or the requests namespace.
 
-Without a tool, the model gets the text as a material, then each ref. A ref to a finished result gives its answer. A ref to anything else gives its kind, name and `spec` as YAML. A ref that doesn't exist, or to a result that failed, fails the request at `refs`, naming it. The model may cite any of these materials, and must cite at least one. It can't cite a skill.
+Without a tool, the model gets the text as a material, then each ref. A ref to a finished result gives its answer. A ref to anything else gives its kind, name and `spec` as YAML. A ref that doesn't exist, that the Chthonios server refuses, such as one of a kind it doesn't know, or to a result that failed, fails the request at `refs`, naming it. A request with neither `text` nor `refs` fails at `task input`. The model may cite any of these materials, and must cite at least one. It can't cite a skill.
 
 For the checks of a corpus, a request names one Statement, one claim or one unit of a corpus, or a corpus. It fails with `task input` if it carries none of them, or more than one.
 
@@ -113,7 +113,7 @@ Start from [`examples/tasks/server.json`](../examples/tasks/server.json).
 | `poll` | Seconds between looks for open requests on the Chthonios server. The default is 30 |
 | `pending` | Hours a request stays open to be taken. The default is 168 |
 
-Each result records the `profile` it used and the model `calls` it made. On its first request after a start, the agent server counts the results of the last 24 hours on the Chthonios server, so a restart keeps the count. An older result without `calls` counts as one call, towards `daily` only. A request over either limit fails with `daily limit`, and the detail `daily` or `dailyCalls`.
+Each result records the `profile` it used and the model `calls` it made, 0 if it made none. On its first request after a start, the agent server counts the results of the last 24 hours on the Chthonios server, so a restart keeps the count. An older result without `calls` counts as one call, towards `daily` only. A count below 0 counts as 0 and one above `daily` as `daily`, and a result timed in the future isn't counted. A request over either limit fails with `daily limit`, and the detail `daily` or `dailyCalls`.
 
 `CHTHONIOS_MCP_CONFIG` names the toolkit's MCP configuration, whose profile points at the Chthonios server. The image sets it to `/config/kit-mcp.json`.
 

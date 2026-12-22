@@ -269,7 +269,13 @@ export function textMaterial(ns: string, request: string, text: string) {
 // What a ref points at, as the model reads it. A finished result gives its answer. Anything else gives its kind, name
 // and spec as YAML. The revision is the resource's own.
 export async function readRef(store: Store & Pick<CorpusReader, 'read'>, r: Ref): Promise<Material> {
-  const found = (await store.read(r.apiVersion, r.namespace, r.kind, r.name)) as
+  // A 4xx, such as an unknown kind, won't change by asking again, so it fails the ref. Anything else is thrown, and
+  // the request stays open.
+  const found = (await store.read(r.apiVersion, r.namespace, r.kind, r.name).catch((error: unknown) => {
+    const status = / HTTP (4[0-9][0-9])$/.exec(String((error as Error)?.message))?.[1];
+    if (status) throw new RefError(`${r.kind} ${r.namespace}/${r.name} refused: HTTP ${status}`);
+    throw error;
+  })) as
     | { metadata?: { annotations?: Record<string, unknown> }; spec?: { reason?: unknown; context?: { answer?: unknown } } }
     | undefined;
   if (!found || typeof found !== 'object') throw new RefError(`${r.kind} ${r.namespace}/${r.name} not found`);

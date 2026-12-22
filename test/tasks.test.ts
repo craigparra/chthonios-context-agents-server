@@ -821,3 +821,49 @@ test('refs may name the requests namespace or a listed corpus, and nothing else'
   assert.equal(result(other)!.spec.context.failure, 'namespace');
   assert.equal(calls.length, 1);
 });
+
+test('after a restart, results that made no call do not count against the daily limit', async (t) => {
+  const { send, server, result, records, start, post } = await setup(t, { daily: 1 }, citing(0));
+  poetryRoutes(records);
+  const bad = asking('draft', { text: '   ' });
+  await send(bad);
+  await server.idle();
+  assert.equal(result(bad)!.spec.context.failure, 'task input');
+  assert.equal(result(bad)!.spec.context.calls, 0);
+  await server.app.close();
+  const again = start();
+  const good = asking('draft', { text: 'A heron' });
+  records.set(requests + '/Event/' + good.metadata.name, good);
+  assert.equal((await post(good, again)).statusCode, 202);
+  await again.idle();
+  assert.equal(result(good)!.spec.reason, 'TaskCompleted');
+});
+
+test('stored results with impossible calls or times neither stop the server nor count forever', async (t) => {
+  const now = Date.now();
+  const past = (name: string, time: number, context: object) => ({ apiVersion: 'iac.chthonios.org/v1', kind: 'Event',
+    metadata: { namespace: requests, name }, spec: { reason: 'TaskCompleted', time, context } });
+  const { send, server, result } = await setup(t, { daily: 2 }, answer, {}, (records) => {
+    records.set(requests + '/Event/result-x', past('result-x', now - 1000, { profile: 'routine', calls: -1 }));
+    records.set(requests + '/Event/result-y', past('result-y', now - 1000, { profile: 'routine', calls: 1e12 }));
+    records.set(requests + '/Event/result-z', past('result-z', now + 86_400_000, { profile: 'routine', calls: 1 }));
+  });
+  const body = request();
+  await send(body);
+  await server.idle();
+  // result-y counts as the whole daily limit at most, so the request fails on the limit rather than hanging.
+  assert.equal(result(body)!.spec.context.failure, 'daily limit');
+});
+
+test('a ref the Chthonios server refuses fails at refs, and a request with no inputs at task input', async (t) => {
+  const { calls, server, send, result, records } = await setup(t, {}, citing(0));
+  poetryRoutes(records);
+  route(records, 'open', { takes: ['refs?', 'text?'], skill: 'task-demo' });
+  const refused = asking('open', { refs: [{ apiVersion: 'x.example/v1', kind: 'Unknown', namespace: requests, name: 'n' }] });
+  const empty = asking('open', {});
+  for (const body of [refused, empty]) { await send(body); await server.idle(); }
+  assert.deepEqual([result(refused)?.spec.context.failure, result(refused)?.spec.context.detail],
+    ['refs', 'Unknown context-requests/n refused: HTTP 400']);
+  assert.equal(result(empty)?.spec.context.failure, 'task input');
+  assert.equal(calls.length, 0);
+});
