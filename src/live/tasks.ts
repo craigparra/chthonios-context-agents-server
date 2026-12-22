@@ -4,8 +4,7 @@ import { eventApp } from '../dispatch/http.ts';
 import { nativeType, type Publication, type Source } from '../dispatch/publication.ts';
 import { core, identifier, loadTask, readRef, RefError, resource, textMaterial, writtenMaterial, type CorpusReader, type Ref, type Store } from './chthonios.ts';
 import { ToolError, type Kit } from './kit.ts';
-import { AGENT, argsFor, Failure, matchRoute, parseRoute, type Input, type Route } from './routes.ts';
-import { verdictFor } from './verdict.ts';
+import { AGENT, argsFor, Failure, matchRoute, parseRoute, type Route } from './routes.ts';
 import type { Material } from '../execution/context.ts';
 import type { LanguageModelV4, Limits } from './provider.ts';
 import { AttemptError, fits, runOnce, type Finding } from './run.ts';
@@ -25,9 +24,9 @@ export const taskSettings = z.strictObject({
   pending: z.int().min(1).max(720).default(168), // hours a request stays open to be taken
 });
 const kind = 'Event';
-// A request a person or agent made, one item of a check, or a check's summary. An item is named by a digest of its entry,
-// 10 hex digits so that its result's name stays within the Chthonios server's 63 characters.
-const REQUEST = /^request-[0-9a-f-]{36}(-(summary|[0-9a-f]{10}))?$/;
+// A request a person or agent made, one part of a request that split, or the follow-up once every part has a result. A
+// part is named by a digest of its entry, 10 hex digits so that its result's name stays within the Chthonios server's 63 characters.
+const REQUEST = /^request-[0-9a-f-]{36}(-(final|[0-9a-f]{10}))?$/;
 // How far back a pull looks past the previous one, for Events written with a slightly earlier time.
 const SKEW = 5 * 60_000;
 const ctx = 'context.chthonios.org/';
@@ -45,7 +44,10 @@ const refShape = z.strictObject({
   name: z.string().regex(/^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/).max(253),
   part: z.string().min(1).max(253).optional(),
 });
-const CORPUS: Input[] = ['statement', 'corpus', 'claim', 'unit'];
+// A resource that a record tool returned to be stored.
+const recorded = z.looseObject({ apiVersion: refShape.shape.apiVersion, kind: refShape.shape.kind,
+  metadata: z.looseObject({ namespace: refShape.shape.namespace, name: refShape.shape.name }) });
+const CARRIED = new Set(['task', 'text', 'refs']);
 type Judged = Finding & { verdict?: string; retried?: string };
 
 // The answer must open with a declared verdict. Longer names win, so "not supported" is never read as "supported".
@@ -82,8 +84,13 @@ function tally(findings: Judged[], verdicts: string[]) {
 
 
 type Task = Awaited<ReturnType<typeof loadTask>>;
-// What a kit tool wrote out for a model to judge.
-type Prepared = { text?: string; statements?: { name: string; revision: string }[]; sourceDigest?: string; context?: string; source?: object };
+// What a route's kit tool returned. text is what the model reads, and revision that of the resource it came from.
+// Anything else is for the record tool.
+type Prepared = { text?: string; revision?: string };
+// Says why an answer can't be used, or undefined when it can.
+type Accept = (finding: Judged) => Promise<string | undefined>;
+// An answer that the route's record tool refused.
+class Refused extends AttemptError {}
 type Budget = { affordable(runs: number): boolean; spend(runs: number): void };
 
 // The settings, with the overall daily limit from AGENT_DAILY_CALLS when it is set and not empty.
@@ -94,51 +101,34 @@ export function settingsFromEnv(settings: z.infer<typeof taskSettings>, env: Nod
   if (!(daily <= 10000)) throw Error('Invalid AGENT_DAILY_CALLS');
   return { ...settings, daily };
 }
-type Omission = { kind: string; words: string; add: string };
 type Run = { attemptId: string; verdict?: string; answer: string; retried?: string; usage?: Finding['usage'] };
 export type Outcome = Pick<Finding, 'provider' | 'model' | 'evidence' | 'answer'> & Partial<Finding> & {
-  verdict?: string; votes?: Record<string, number>; runs?: Run[]; correction?: string; omissions?: Omission[];
+  verdict?: string; votes?: Record<string, number>; runs?: Run[];
 };
-const KINDS = new Set(['fact', 'condition', 'exception', 'date', 'party', 'modality']);
-const squash = (text: string) => text.split(/\s+/).filter(Boolean).join(' ').toLowerCase();
-
-function correctionOf(answer: string) {
-  return /^[\s*]*correction[\s*]*:[\s*]*(.+?)\s*$/im.exec(answer)?.[1];
-}
-
-// An omission must quote words that are really in the unit or its context. Others are dropped.
-function omissionsOf(answer: string, context: string) {
-  const text = squash(context);
-  return [...answer.matchAll(/^\s*-\s*([a-z]+)\s*\|\s*"([^"]+)"\s*\|\s*(.+?)\s*$/gim)]
-    .map(([, kind, words, add]) => ({ kind: kind!.toLowerCase(), words: words!, add: add! }))
-    .filter((o) => KINDS.has(o.kind) && text.includes(squash(o.words)));
-}
-
-// Runs a judging task as often as it declares, tries an unusable reply once more, and tallies the verdicts. The task
-// server and the measurement script share it.
+// Runs a judging task as often as it declares, tries an unusable reply once more, and tallies the verdicts.
+// accept may refuse a reply, which is then unusable. The task server and the scripts in measure/ share it.
 export async function judge(
-  resolve: (id: string) => LanguageModelV4, task: Task, sources: Material[], context: string | undefined,
-  signal: AbortSignal, budget: Budget, attemptId: string = randomUUID(), limits?: Limits
+  resolve: (id: string) => LanguageModelV4, task: Task, sources: Material[],
+  signal: AbortSignal, budget: Budget, attemptId: string = randomUUID(), limits?: Limits, accept?: Accept
 ): Promise<Outcome> {
-  const { persona, skill, skills, verdicts, runs, reports } = task;
+  const { persona, skill, skills, verdicts, runs } = task;
   if (!fits(resolve(attemptId), { attemptId, persona, skill, skills, sources, question }, limits))
     throw new Failure('task input', { detail: 'contextBytes' });
   budget.spend(runs);
-  const findings: (Judged & { omissions?: Omission[] })[] = await stage('model or citation', () =>
+  const findings: Judged[] = await stage('model or citation', () =>
     Promise.all(
       Array.from({ length: runs }, async (_, i) => {
         const attempt = async (id: string) => {
           const finding = await runOnce(resolve(id), { attemptId: id, persona, skill, skills, sources, question }, signal, limits);
-          const verdict = verdicts.length ? verdictOf(finding.answer, verdicts) : undefined;
-          if (reports !== 'omissions' || verdict === verdicts[0]) return { ...finding, verdict };
-          const omissions = omissionsOf(finding.answer, context ?? '');
-          if (!omissions.length) throw new AttemptError('No omission found in the unit');
-          return { ...finding, verdict, omissions };
+          const judged = { ...finding, ...(verdicts.length && { verdict: verdictOf(finding.answer, verdicts) }) };
+          const refused = await accept?.(judged);
+          if (refused !== undefined) throw new Refused(refused);
+          return judged;
         };
         try {
           return await attempt(i ? randomUUID() : attemptId);
         } catch (error) {
-          // An unusable reply says nothing about the claim, so ask once more.
+          // An unusable reply says nothing about the question, so ask once more.
           if (!(error instanceof AttemptError) || signal.aborted || !budget.affordable(1)) throw error;
           budget.spend(1);
           return { ...(await attempt(randomUUID())), retried: error.message };
@@ -147,18 +137,14 @@ export async function judge(
     )
   );
   if (!verdicts.length) return findings[0]!;
-  const tallied = tally(findings, verdicts);
-  const rejected = tallied.verdict !== 'unsure' && tallied.verdict !== verdicts[0];
-  const first = findings.find((f) => f.verdict === tallied.verdict);
-  const correction = rejected && reports === 'correction' ? correctionOf(first!.answer) : undefined;
-  const omissions = rejected && reports === 'omissions' ? first!.omissions : undefined;
-  return { ...tallied, ...(correction && { correction }), ...(omissions && { omissions }) };
+  return tally(findings, verdicts);
 }
 async function stage<T>(name: string, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (cause) {
-    throw new Failure(name, { cause });
+    if (cause instanceof Failure) throw cause;
+    throw new Failure(cause instanceof Refused ? 'record' : name, { cause });
   }
 }
 
@@ -279,15 +265,10 @@ export function taskServer(
     });
   }
 
-  // Each value in the request that names a namespace must name one the settings allow.
-  // A ref may also name the requests namespace, where earlier results are.
-  function allowed(context: Record<string, unknown>, refs: Ref[] = []) {
-    if (!c.corpora) return;
-    for (const r of refs) if (r.namespace !== c.requests && !c.corpora.includes(r.namespace)) throw new Failure('namespace');
-    for (const value of Object.values(context)) {
-      const ns = value && typeof value === 'object' ? (value as { namespace?: unknown }).namespace : undefined;
-      if (ns !== undefined && !c.corpora.includes(ns as string)) throw new Failure('namespace');
-    }
+  // A ref, or a resource to store, must be in a namespace the settings allow. A ref may also name the requests
+  // namespace, where earlier results are.
+  function allowed(namespaces: string[]) {
+    if (c.corpora && !namespaces.every((ns) => c.corpora!.includes(ns))) throw new Failure('namespace');
   }
 
   async function enact(event: Publication) {
@@ -299,7 +280,8 @@ export function taskServer(
     }
     const context = await committed(event);
     const labels = (event.resource.metadata as { labels?: Record<string, unknown> }).labels;
-    const check = typeof labels?.check === 'string' ? labels.check : undefined;
+    // A part of a request that split keeps its label, and the follow-up its step.
+    const kept = Object.fromEntries(['part-of', 'step'].flatMap((key) => (typeof labels?.[key] === 'string' ? [[key, labels[key]]] : [])));
     const attemptId = randomUUID();
     let reason = 'TaskCompleted';
     let outcome: object;
@@ -314,23 +296,13 @@ export function taskServer(
       // A failure to read the routes leaves the request open, to be taken again.
       const route = matchRoute(await routes(), wanted.task);
       praxis = route.praxis;
-      const general = route.takes?.some((t) => t.input === 'text' || t.input === 'refs') ?? false;
-      if (general) Object.assign(given, inputs(route, wanted));
-      const taken = general ? [] : (route.takes ?? []).map((t) => t.input).filter((key) => wanted[key] !== undefined);
-      if (route.takes && !general && taken.length !== 1) throw new Failure('task input');
-      allowed(wanted, given.refs);
-      // A Verdict is about one claim or one unit, so a verdict route needs one before anything is spent.
-      if (route.emit === 'verdict' && (!route.skill || (!wanted.claim && !wanted.unit))) throw new Failure('emit');
+      Object.assign(given, inputs(route, wanted));
+      allowed((given.refs ?? []).map((r) => r.namespace).filter((ns) => ns !== c.requests));
       const prepared = route.tool ? await prepare(route, { context: wanted }) : undefined;
       if (route.emit === 'requests') outcome = await split(request, prepared);
-      else if (!route.skill) outcome = { output: prepared };
-      else {
-        if (general) outcome = await actOn(route, await sourcesOf(request, route, given, prepared), prepared, attemptId, used);
-        else {
-          const acted = await act(route, taken[0], wanted, prepared, attemptId, used);
-          outcome = route.emit === 'verdict' ? { ...acted, verdict: await stage('emit', () => storeVerdict(wanted, prepared!, acted)) } : acted;
-        }
-      }
+      // A tool's text is the answer, as a model's would be.
+      else if (!route.skill) outcome = { output: prepared, ...(typeof prepared?.text === 'string' && { answer: prepared.text }) };
+      else outcome = await act(route, await sourcesOf(request, route, given, prepared), prepared, wanted, attemptId, used);
     } catch (error) {
       if (stop.signal.aborted) return; // The request stays open.
       if (!(error instanceof Failure)) throw error;
@@ -341,7 +313,7 @@ export function taskServer(
     await store.create({
       apiVersion: core,
       kind,
-      metadata: { namespace: c.requests, name: result, labels: { attempt: attemptId, request, ...(check && { check }), ...(praxis && { praxis }) } },
+      metadata: { namespace: c.requests, name: result, labels: { ...kept, attempt: attemptId, request, ...(praxis && { praxis }) } },
       spec: {
         type: reason === 'TaskCompleted' ? 'Normal' : 'Warning',
         reason,
@@ -355,8 +327,8 @@ export function taskServer(
       .parse(await store.get(c.requests, kind, result));
   }
 
-  // Writes one request for each entry in the tool's requests list, and returns the record the check's results are
-  // counted against. Each item is named by a digest of its entry, so the same entry always gets the same name. A write
+  // Writes one request for each entry in the tool's requests list, and returns the record its results are
+  // counted against. Each part is named by a digest of its entry, so the same entry always gets the same name. A write
   // that fails leaves the request open, and running it again never gives a written name to another entry.
   async function split(request: string, prepared: unknown) {
     const { requests: entries, items: _items, ...rest } = (prepared ?? {}) as { requests?: unknown; items?: unknown };
@@ -367,44 +339,23 @@ export function taskServer(
       await store.create({
         apiVersion: core,
         kind,
-        metadata: { namespace: c.requests, name: items[i], labels: { check: request }, annotations: protocol },
-        spec: { type: 'Normal', reason: 'TaskRequested', time: Date.now(), note: 'Part of check ' + request, context: entry },
+        metadata: { namespace: c.requests, name: items[i], labels: { 'part-of': request }, annotations: protocol },
+        spec: { type: 'Normal', reason: 'TaskRequested', time: Date.now(), note: 'Part of ' + request, context: entry },
       });
     return { output: rest, items };
   }
 
-  // Stores the Verdict on a judged claim or unit, and returns where it is.
-  async function storeVerdict(wanted: Record<string, unknown>, prepared: Prepared, acted: Awaited<ReturnType<typeof act>>) {
-    const verdict = verdictFor(wanted, prepared, acted, acted.versions, new Date()) as { metadata: { namespace: string; name: string } };
-    await store.create(verdict);
-    return { namespace: verdict.metadata.namespace, name: verdict.metadata.name };
-  }
-
   // Calls the route's kit tool. A tool that answers {unchecked} has said why the input can't be judged.
-  async function prepare(route: Route, spec: object) {
+  async function prepare(route: Route, spec: object): Promise<Prepared | undefined> {
     const answer = await stage('prepare', () => kit.call(route.tool!, argsFor(route, spec), stop.signal));
     const unchecked = (answer as { unchecked?: unknown } | null)?.unchecked;
     if (typeof unchecked === 'string') throw new Failure(unchecked);
-    return answer as Prepared;
+    return answer as Prepared | undefined;
   }
 
-  // Enacts the route's skill on what the tool wrote. The material is named after the input the request carries.
-  // used records the profile and the calls made, whether the request completes or fails.
-  async function act(route: Route, key: string | undefined, wanted: Record<string, unknown>, prepared: Prepared | undefined, attemptId: string,
-    used: { profile?: string; calls: number }) {
-    if (!key || typeof prepared?.text !== 'string') throw new Failure('task input');
-    const input = wanted[key] as { namespace?: unknown; name?: unknown; member?: unknown; id?: unknown };
-    const revision = prepared.sourceDigest ?? prepared.statements?.[0]?.revision;
-    const source = await stage('prepare', async () =>
-      writtenMaterial(String(input.namespace), key[0]!.toUpperCase() + key.slice(1),
-        typeof input.name === 'string' ? input.name : `${input.member}/${input.id}`, String(revision), prepared.text!));
-    const acted = await actOn(route, [source], prepared, attemptId, used);
-    const { text, statements, sourceDigest } = prepared;
-    return { ...acted, judged: { text, ...(statements && { statements }), ...(sourceDigest && { sourceDigest }) } };
-  }
-
-  // Enacts the route's skill on the sources, with the persona and craft skills its release requires.
-  async function actOn(route: Route, sources: Material[], prepared: Prepared | undefined, attemptId: string,
+  // Enacts the route's skill on the sources, with the persona and craft skills its release requires. used records the
+  // profile and the calls made, whether the request completes or fails.
+  async function act(route: Route, sources: Material[], prepared: Prepared | undefined, wanted: object, attemptId: string,
     used: { profile?: string; calls: number }) {
     const loaded = await stage('task release', () => loadTask(store, route.skill!, route.persona));
     const profile = route.profile ?? c.profile;
@@ -414,20 +365,42 @@ export function taskServer(
     await prime();
     const allowance = budget(profile);
     used.profile = profile;
-    const judgement = await judge(resolve, loaded, sources, prepared?.context, stop.signal, allowance, attemptId, limits(profile))
-      .finally(() => { used.calls = allowance.spent.calls; });
-    return {
-      ...judgement,
-      versions: { persona: loaded.persona.ref.revision, skill: loaded.skill.ref.revision,
-        ...(loaded.skills.length && { skills: loaded.skills.map((m) => m.ref.revision) }) },
+    const versions = { persona: loaded.persona.ref.revision, skill: loaded.skill.ref.revision,
+      ...(loaded.skills.length && { skills: loaded.skills.map((m) => m.ref.revision) }) };
+    // The record tool sees each answer as it comes, so one it refuses is asked for again, and then the final judgement.
+    const record = async (judgement: Outcome) => {
+      const { verdict, votes, answer, model, provider } = judgement;
+      const said = await stage('record', () => kit.call(route.record!, { request: wanted, prepared: prepared ?? {},
+        judgement: { verdict, votes: votes ?? (verdict ? { [verdict]: 1 } : {}), answer, model, provider }, versions }, stop.signal));
+      return (said ?? {}) as { refused?: unknown; resource?: unknown };
     };
+    const refusal = (said: { refused?: unknown }) => (typeof said.refused === 'string' ? said.refused : undefined);
+    const accept = route.record ? async (finding: Judged) => refusal(await record(finding)) : undefined;
+    const judgement = await judge(resolve, loaded, sources, stop.signal, allowance, attemptId, limits(profile), accept)
+      .finally(() => { used.calls = allowance.spent.calls; });
+    const outcome = { ...judgement, versions, ...(prepared && { judged: prepared }) };
+    if (!route.record) return outcome;
+    const said = await record(judgement);
+    const refused = refusal(said);
+    if (refused !== undefined) throw new Failure('record', { detail: refused });
+    return { ...outcome, record: await keep(said.resource) };
+  }
+
+  // Stores what the record tool returned, and says where it is.
+  async function keep(record: unknown) {
+    const parsed = recorded.safeParse(record);
+    if (!parsed.success) throw new Failure('record', { detail: 'the tool returned no resource' });
+    const { apiVersion, kind, metadata: { namespace, name } } = parsed.data;
+    allowed([namespace]);
+    await stage('record', () => store.create(parsed.data));
+    return { apiVersion, kind, namespace, name };
   }
 
   // Checks the text and refs a request carries against what its route takes. Nothing is read or spent first.
   function inputs(route: Route, wanted: Record<string, unknown>) {
     const fail = (detail: string) => new Failure('task input', { detail });
-    const takes = new Map(route.takes!.map((t) => [t.input, t]));
-    for (const key of CORPUS) if (wanted[key] !== undefined) throw fail(`the task doesn't take ${key}`);
+    const takes = new Map((route.takes ?? []).map((t) => [t.input, t]));
+    for (const key of Object.keys(wanted)) if (!CARRIED.has(key)) throw fail(`the task doesn't take ${key}`);
     const out: { text?: string; refs?: Ref[] } = {};
     for (const key of ['text', 'refs'] as const) {
       const take = takes.get(key);
@@ -435,7 +408,7 @@ export function taskServer(
         if (take && !take.optional) throw fail(`the task needs ${key}`);
       } else if (!take) throw fail(`the task doesn't take ${key}`);
     }
-    if (wanted.text === undefined && wanted.refs === undefined) throw fail('the request carries neither text nor refs');
+    if (route.takes && wanted.text === undefined && wanted.refs === undefined) throw fail('the request carries neither text nor refs');
     if (wanted.text !== undefined) {
       const text = wanted.text;
       if (typeof text !== 'string' || !text.trim() || [...text].length > TEXT) throw fail(`text must be 1 to ${TEXT} characters`);
@@ -456,8 +429,12 @@ export function taskServer(
   // The materials a general request gives the model: its text, then each ref, or what the route's tool wrote.
   async function sourcesOf(request: string, route: Route, given: { text?: string; refs?: Ref[] }, prepared: Prepared | undefined) {
     if (route.tool) {
-      if (typeof prepared?.text !== 'string') throw new Failure('task input');
-      return [await stage('prepare', async () => textMaterial(c.requests, request, prepared.text!))];
+      if (typeof prepared?.text !== 'string') throw new Failure('prepare', { detail: 'the tool wrote no text' });
+      const [first] = given.refs ?? [];
+      const { text, revision } = prepared;
+      return [await stage('prepare', async () => first
+        ? writtenMaterial(first, revision ?? createHash('sha256').update(text).digest('hex'), text)
+        : textMaterial(c.requests, request, text))];
     }
     const sources = given.text === undefined ? [] : [textMaterial(c.requests, request, given.text)];
     for (const r of given.refs ?? []) {

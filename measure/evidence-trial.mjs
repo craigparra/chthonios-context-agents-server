@@ -1,5 +1,5 @@
 // Runs the evidence check on 12 Statements with known verdicts. Each run makes 36 paid model calls.
-// Use it on a development stack: node examples/tasks/evidence-trial.mjs --live [base]
+// Use it on a development stack: node measure/evidence-trial.mjs --live [base]
 import { randomUUID } from 'node:crypto';
 
 const [flag, base = 'http://localhost:18080/iac'] = process.argv.slice(2);
@@ -63,7 +63,7 @@ for (const { name, request } of runs)
       'context.chthonios.org/transition': 'requested',
     } },
     spec: { type: 'Normal', reason: 'TaskRequested', time: Date.now(), note: 'Evidence trial ' + name,
-      context: { task: 'evidence-check', statement: { namespace, name } } },
+      context: { task: 'evidence-check', refs: [{ apiVersion: 'context.chthonios.org/v1', kind: 'Statement', namespace, name }] } },
   });
 
 const until = Date.now() + 120_000;

@@ -2,18 +2,19 @@
 // It reads the corpus from Chthonios once, damages copies in memory and judges them with the released task skills.
 // Nothing is written to Chthonios. Each judged claim or unit makes as many model calls as its task declares runs.
 //
-// node examples/tasks/corpus-damage.ts --live --profile NAME [--budget-usd N --price-in P --price-out Q]
+// node measure/corpus-damage.ts --live --profile NAME [--budget-usd N --price-in P --price-out Q]
 //   [--out results.json] CASES.json [base]
 //
 // CHTHONIOS_AGENT_PROFILES names the profiles file, and the selected profile's key must be in the environment.
 // --price-in and --price-out are US dollars per million tokens.
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { connect, loadTask, writtenMaterial } from '../../src/live/chthonios.ts';
+import { connect, loadTask, writtenMaterial } from '../src/live/chthonios.ts';
 import { readSnapshot, type Snapshot, type Stmt } from '@chthonios/context-agents/src/checks/snapshot.js';
 import { writeClaim, writeUnit, type Written } from '@chthonios/context-agents/src/checks/write.js';
-import { resolveProfile, type Profile } from '../../src/live/provider.ts';
-import { judge } from '../../src/live/tasks.ts';
+import { recordVerdict } from '@chthonios/context-agents/src/checks/verdict.js';
+import { resolveProfile, type Profile } from '../src/live/provider.ts';
+import { judge } from '../src/live/tasks.ts';
 
 export type Edit =
   | { drop: string }
@@ -223,12 +224,18 @@ async function main() {
       Math.max(...(['faithful', 'complete'] as Which[]).map((k) =>
         runs(k) * ((fixed(tasks[k]) + Buffer.byteLength(w.text)) * priceIn + outputTokens * priceOut))),
     async judge(which, w, id) {
-      const name = set.member + '/' + id;
-      const source = writtenMaterial(set.namespace, which === 'faithful' ? 'Claim' : 'Unit', name, w.sourceDigest, w.text);
+      const { apiVersion, kind } = w.source as { apiVersion: string; kind: string };
+      const ref = { apiVersion, kind, namespace: set.namespace, name: set.member, part: id };
+      const source = writtenMaterial(ref, w.sourceDigest, w.text);
+      const prepared = { ...w, question: which };
       const meter = { cost: 0 };
       const model = counted(meter, fixed(tasks[which]) + Buffer.byteLength(w.text));
-      const out = await judge(model, tasks[which], [source], w.context, AbortSignal.timeout(180_000), {
+      const out = await judge(model, tasks[which], [source], AbortSignal.timeout(180_000), {
         affordable: () => true, spend: () => {},
+      }, undefined, undefined, async (judgement) => {
+        // As the route's record step does, an answer that makes no Verdict is asked for once more.
+        const said = recordVerdict({ request: { refs: [ref] }, prepared, judgement });
+        return 'refused' in said ? said.refused : undefined;
       });
       return { verdict: out.verdict ?? 'failed', cost: meter.cost };
     },

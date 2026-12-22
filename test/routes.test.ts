@@ -1,28 +1,29 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { argsFor, Failure, matchRoute, parseRoute } from '../src/live/routes.ts';
 
-const examples = JSON.parse(readFileSync(new URL('fixtures/routes.json', import.meta.url), 'utf8')) as any[];
 const route = (agent: object, name = 'r') => ({ apiVersion: 'agent.chthonios.org/v1', kind: 'AgentRoute', metadata: { name, namespace: 'context-requests' }, spec: { agent } });
 
-test("every example route in the pack's agent vocabulary reads", () => {
-  const routes = examples.map(parseRoute);
-  assert.deepEqual(routes.map((r) => r.task), ['check-corpus', 'check-claim', 'check-unit', 'summarise-check', 'ledger-field']);
-  const claim = routes[1]!;
-  assert.deepEqual(claim, {
-    name: 'check-claim', task: 'check-claim', takes: [{ input: 'claim', optional: false }], tool: 'write_claim',
-    args: { namespace: 'context.claim.namespace', member: 'context.claim.member', claim: 'context.claim.id' },
-    skill: 'task-evidence-check', profile: 'routine', emit: 'verdict',
+test('a route reads as its kind stores it', () => {
+  const kit = { namespace: 'context-kit', apiVersion: 'kit.chthonios.org/v1' };
+  assert.deepEqual(parseRoute(route({ task: 'grade', takes: 'refs', tool: 'write_answer', args: '{"name": "context.refs.0.name"}',
+    skill: { ...kit, kind: 'Skill', name: 'task-grade' }, persona: { ...kit, kind: 'PersonaProfile', name: 'marker' },
+    profile: 'routine', emit: 'record', record: 'record_grade' })), {
+    name: 'r', task: 'grade', takes: [{ input: 'refs', optional: false }], tool: 'write_answer', args: { name: 'context.refs.0.name' },
+    skill: 'task-grade', persona: 'marker', profile: 'routine', emit: 'record', record: 'record_grade',
   });
-  assert.deepEqual(routes[3]!.takes, undefined);
-  assert.deepEqual([routes[4]!.tool, routes[4]!.args], ['write_statement', { namespace: 'context.statement.namespace', name: 'context.statement.name' }]);
+});
+
+test('a record step needs emit: record, a record tool and a skill', () => {
+  const skill = { name: 's' };
+  assert.throws(() => parseRoute(route({ task: 't', skill, emit: 'record' })), /record tool/);
+  assert.throws(() => parseRoute(route({ task: 't', skill, emit: 'result', record: 'x' })), /emit: record/);
+  assert.throws(() => parseRoute(route({ task: 't', tool: 'y', emit: 'record', record: 'x' })), /needs a skill/);
 });
 
 test('takes may be one input or several, each optional with ?', () => {
   const take = (input: string, optional = false) => ({ input, optional });
-  assert.deepEqual(parseRoute(route({ task: 't', takes: 'corpus', tool: 'x', emit: 'result' })).takes, [take('corpus')]);
-  assert.deepEqual(parseRoute(route({ task: 't', takes: ['claim', 'unit'], tool: 'x', emit: 'result' })).takes, [take('claim'), take('unit')]);
+  assert.deepEqual(parseRoute(route({ task: 't', takes: 'text', tool: 'x', emit: 'result' })).takes, [take('text')]);
   assert.deepEqual(parseRoute(route({ task: 't', takes: ['refs', 'text?'], skill: { name: 's' }, emit: 'result' })).takes,
     [take('refs'), take('text', true)]);
   assert.throws(() => parseRoute(route({ task: 't', takes: 'poem', tool: 'x', emit: 'result' })), /unknown input poem/);
@@ -51,7 +52,8 @@ test('a task must match exactly one route', () => {
 });
 
 test('args follow dotted paths into the request, and leave out what is missing', () => {
-  const r = parseRoute(route({ task: 't', tool: 'x', args: '{"namespace": "context.claim.namespace", "again": "context.again"}', emit: 'result' }));
-  assert.deepEqual(argsFor(r, { context: { claim: { namespace: 'h' } } }), { namespace: 'h' });
-  assert.deepEqual(argsFor(r, { context: { claim: { namespace: 'h' }, again: true } }), { namespace: 'h', again: true });
+  const r = parseRoute(route({ task: 't', tool: 'x', args: '{"namespace": "context.refs.0.namespace", "part": "context.refs.0.part"}', emit: 'result' }));
+  assert.deepEqual(argsFor(r, { context: { refs: [{ namespace: 'h' }] } }), { namespace: 'h' });
+  assert.deepEqual(argsFor(r, { context: { refs: [{ namespace: 'h', part: 'p1' }] } }), { namespace: 'h', part: 'p1' });
+  assert.deepEqual(argsFor(r, { context: {} }), {});
 });

@@ -57,7 +57,8 @@ function request(task = 'ledger-field', statement: object = { namespace, name: '
         'iac.chthonios.org/revision': 1,
       },
     },
-    spec: { reason: 'TaskRequested', time: Date.now(), note: 'SECRET WORDING', context: { task, statement } },
+    spec: { reason: 'TaskRequested', time: Date.now(), note: 'SECRET WORDING',
+      context: { task, refs: [{ apiVersion: 'context.chthonios.org/v1', kind: 'Statement', ...statement }] } },
   };
 }
 
@@ -151,15 +152,17 @@ function fixture() {
     },
     spec: { object: { value: 'mapping' } },
   });
-  route(records, 'ledger-field', { takes: 'statement', tool: 'write_statement', skill: 'task-ledger-field',
-    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
+  route(records, 'ledger-field', { takes: 'refs', tool: 'write_statement', skill: 'task-ledger-field', args: refArgs });
   return { records, store, saved, doc };
 }
+
+// The arguments of a tool that reads the resource a request's first ref names.
+const refArgs = { namespace: 'context.refs.0.namespace', name: 'context.refs.0.name' };
 
 // Puts an AgentRoute in the requests namespace. The route is named after its task unless a name is given.
 function route(records: Map<string, unknown>, task: string, agent: {
   takes?: string | string[]; tool?: string; args?: Record<string, string>; skill?: string; persona?: string;
-  profile?: string; emit?: string; name?: string; refKinds?: string[]; labels?: Record<string, string>;
+  profile?: string; emit?: string; record?: string; name?: string; refKinds?: string[]; labels?: Record<string, string>;
 }) {
   const { name = task, args, skill, persona, emit = 'result', labels, ...rest } = agent;
   const kitRef = (kind: string, item: string) => ({ namespace: 'context-kit', apiVersion: kit, kind, name: item });
@@ -186,7 +189,8 @@ function fakeKit(records: Map<string, unknown>, answers: Record<string, (args: R
       const found = records.get(args.namespace + '/Statement/' + args.name);
       if (!found) throw new ToolError(`HTTP 404 for Statement ${args.name}`);
       try {
-        return writeStatement(found);
+        const written = writeStatement(found);
+        return { ...written, revision: written.statements[0]!.revision };
       } catch (e) {
         throw new ToolError((e as Error).message);
       }
@@ -213,4 +217,4 @@ function asking(task: string, context: { text?: string; refs?: object[] }) {
   return body;
 }
 
-export { add, route, poetryRoutes, asking, fakeKit, request, requests, config, token, headers, payload, fixture, namespace, name };
+export { add, refArgs, route, poetryRoutes, asking, fakeKit, request, requests, config, token, headers, payload, fixture, namespace, name };

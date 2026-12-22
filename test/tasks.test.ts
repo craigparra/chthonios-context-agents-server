@@ -3,7 +3,8 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { settingsFromEnv, taskServer, taskSettings } from '../src/live/tasks.ts';
 import { DEFAULT_LIMITS, resolveProfile, type Limits } from '../src/live/provider.ts';
-import { add, asking, fakeKit, fixture, headers, namespace, poetryRoutes, request, requests, route, token } from './live-fixture.ts';
+import { add, asking, refArgs, fakeKit, fixture, headers, namespace, poetryRoutes, request, requests, route, token } from './live-fixture.ts';
+import { ToolError } from '../src/live/kit.ts';
 import { endpoint, materials, submitted, type Call } from './live-http.ts';
 
 const config = taskSettings.parse({ requests, corpora: [namespace], source: 'urn:ledger-demo', profile: 'routine', poll: 3600 });
@@ -63,7 +64,7 @@ test('a request runs the tool its route names, with the arguments its paths give
 
 test("the model sees exactly the text the tool wrote", async (t) => {
   const { calls, kit, server, send, result } = await setup(t);
-  kit.answers.write_statement = () => ({ text: '{"claim": "as the kit wrote it"}', statements: [{ name: 'mapping', revision: '7' }] });
+  kit.answers.write_statement = () => ({ text: '{"claim": "as the kit wrote it"}', revision: '7' });
   const body = request();
   await send(body);
   await server.idle();
@@ -79,8 +80,7 @@ test('a route and a task released later are used without a restart', async (t) =
   await server.idle();
   assert.equal(result(early)!.spec.reason, 'TaskFailed');
   assert.equal(result(early)!.spec.context.failure, 'route');
-  route(records, 'newcomer', { takes: 'statement', tool: 'write_statement', skill: 'task-newcomer',
-    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
+  route(records, 'newcomer', { takes: 'refs', tool: 'write_statement', skill: 'task-newcomer', args: refArgs });
   const unreleased = request('newcomer');
   await send(unreleased);
   await server.idle();
@@ -130,43 +130,43 @@ test("a tool that refuses fails the request with prepare and the tool's message"
 test("a request whose input the route doesn't take fails with task input", async (t) => {
   const { calls, server, send, result } = await setup(t);
   const body = request();
-  (body.spec.context as Record<string, unknown>) = { task: 'ledger-field', unit: { namespace, member: 'm', id: 'u1' } };
+  Object.assign(body.spec.context, { colour: 'red' });
   await send(body);
   await server.idle();
-  assert.equal(result(body)!.spec.context.failure, 'task input');
+  assert.deepEqual([result(body)!.spec.context.failure, result(body)!.spec.context.detail], ['task input', "the task doesn't take colour"]);
   assert.equal(calls.length, 0);
 });
 
 test("the route's profile chooses the model", async (t) => {
   const { calls, frontier, records, server, send, result } = await setup(t);
-  route(records, 'ledger-field', { takes: 'statement', tool: 'write_statement', skill: 'task-ledger-field', profile: 'frontier',
-    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
+  route(records, 'ledger-field', { takes: 'refs', tool: 'write_statement', skill: 'task-ledger-field', profile: 'frontier', args: refArgs });
   const body = request();
   await send(body);
   await server.idle();
   assert.equal(result(body)!.spec.reason, 'TaskCompleted');
   assert.deepEqual([calls.length, frontier.length], [0, 1]);
-  route(records, 'ledger-field', { takes: 'statement', tool: 'write_statement', skill: 'task-ledger-field', profile: 'absent',
-    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
+  route(records, 'ledger-field', { takes: 'refs', tool: 'write_statement', skill: 'task-ledger-field', profile: 'absent', args: refArgs });
   const unknown = request();
   await send(unknown);
   await server.idle();
   assert.equal(result(unknown)!.spec.context.failure, 'profile');
 });
 
-test("a tool-only route writes the tool's answer as the result's output, and the result keeps the request's check label", async (t) => {
+test("a tool-only route gives the tool's output, with its text as the answer, and keeps the request's part-of and step labels", async (t) => {
   const { calls, kit, records, server, send, result } = await setup(t);
-  route(records, 'summarise', { tool: 'corpus_summary', args: { namespace: 'context.corpus.namespace', check: 'context.check' } });
-  kit.answers.corpus_summary = (args) => ({ summarised: args });
-  const body = request();
-  (body.metadata as Record<string, unknown>).labels = { check: 'request-1', step: 'summary' };
-  (body.spec.context as Record<string, unknown>) = { task: 'summarise', corpus: { namespace }, check: 'request-1' };
+  route(records, 'gather', { takes: 'refs', tool: 'gather_marks', args: { namespace: 'context.refs.1.namespace', of: 'context.refs.0.name' } });
+  kit.answers.gather_marks = (args) => ({ gathered: args, text: 'All marked.' });
+  const at = { apiVersion: 'iac.chthonios.org/v1', kind: 'Event', namespace: requests, name: 'request-1' };
+  const body = asking('gather', { refs: [at, { ...at, namespace }] });
+  body.metadata.name += '-final';
+  (body.metadata as Record<string, unknown>).labels = { 'part-of': 'request-1', step: 'final' };
   await send(body);
   await server.idle();
   const { metadata, spec } = result(body)!;
-  assert.equal(spec.reason, 'TaskCompleted');
-  assert.deepEqual(spec.context.output, { summarised: { namespace, check: 'request-1' } });
-  assert.equal(metadata.labels.check, 'request-1');
+  assert.equal(spec.reason, 'TaskCompleted', JSON.stringify(spec.context));
+  assert.deepEqual(spec.context.output, { gathered: { namespace, of: 'request-1' }, text: 'All marked.' });
+  assert.equal(spec.context.answer, 'All marked.');
+  assert.deepEqual([metadata.labels['part-of'], metadata.labels.step], ['request-1', 'final']);
   assert.equal(calls.length, 0);
 });
 
@@ -260,8 +260,7 @@ const judged = '---\nname: task-judge\nverdicts: entailed, overstated, unsupport
 // A route for a judging task on one Statement, and the task's release.
 function judgeRoute(records: Map<string, unknown>, task = 'judge') {
   if (task === 'judge') add(records, 'task-judge', 'Skill', 'SKILL.md', 'PersonaProfile/analyst', judged);
-  route(records, task, { takes: 'statement', tool: 'write_statement', skill: 'task-' + task,
-    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
+  route(records, task, { takes: 'refs', tool: 'write_statement', skill: 'task-' + task, args: refArgs });
 }
 
 test('a task with verdicts runs three times and is unsure only when the runs split on accepting', async (t) => {
@@ -352,57 +351,75 @@ test('the task server also offers clients no way in', async (t) => {
   assert.deepEqual(routes?.sort(), ['/events (POST)', '/health (GET, HEAD)']);
 });
 
-// A judging task on a claim of a corpus, whose route stores a Verdict.
-function claimRoute(records: Map<string, unknown>, kit: ReturnType<typeof fakeKit>) {
+// A judging task whose route has a record tool turn the judgement into a Grade, a kind the agent server knows nothing of.
+const grade = { apiVersion: 'school.example/v1', kind: 'Grade', metadata: { namespace, name: 'grade-mapping' }, spec: { mark: 'A' } };
+function gradeRoute(records: Map<string, unknown>, kit: ReturnType<typeof fakeKit>, record: (args: any) => unknown) {
   add(records, 'task-judge', 'Skill', 'SKILL.md', 'PersonaProfile/analyst', judged);
-  route(records, 'check-claim', { takes: 'claim', tool: 'write_claim', skill: 'task-judge', emit: 'verdict',
-    args: { namespace: 'context.claim.namespace', member: 'context.claim.member', claim: 'context.claim.id' } });
-  kit.answers.write_claim = () => ({ text: 'Passage: five days.\nClaim: five days.', statements: [{ name: 's1', revision: '2' }],
-    sourceDigest: 'abc', source: { namespace, apiVersion: 'bibo.chthonios.org/v1', kind: 'Manual', name: 'm' }, context: '' });
+  route(records, 'grade', { takes: 'refs', tool: 'write_statement', skill: 'task-judge', emit: 'record', record: 'record_grade', args: refArgs });
+  kit.answers.record_grade = record;
 }
+const says = (text: string) => (call: Call) => JSON.stringify({ kind: 'answer', answer: text, evidence: [submitted(call).ref] });
+const grades = (records: Map<string, unknown>) => [...records.keys()].filter((k) => k.includes('/Grade/'));
 
-test('a verdict route stores the Verdict, then the result names it', async (t) => {
-  const { kit, records, server, send, result } = await setup(t, {}, (call) =>
-    JSON.stringify({ kind: 'answer', answer: 'entailed: it says five days', evidence: [submitted(call).ref] }));
-  claimRoute(records, kit);
-  const body = request();
-  (body.spec.context as Record<string, unknown>) = { task: 'check-claim', claim: { namespace, member: 'm', id: 'c1' } };
+test('a record route stores what its record tool returns, then the result names it', async (t) => {
+  const { kit, records, server, send, result } = await setup(t, {}, says('entailed: yes'));
+  gradeRoute(records, kit, () => ({ resource: grade }));
+  const body = request('grade');
   await send(body);
   await server.idle();
   const { spec } = result(body)!;
   assert.equal(spec.reason, 'TaskCompleted', JSON.stringify(spec.context));
-  assert.deepEqual(spec.context.verdict, { namespace, name: 'faithful-m-c1' });
-  const stored = records.get(namespace + '/Verdict/faithful-m-c1') as { spec: { eval: Record<string, string> } };
-  assert.deepEqual([stored.spec.eval.answer, stored.spec.eval.sourceDigest, stored.spec.eval.revisions], ['entailed', 'abc', '[{"name":"s1","revision":"2"}]']);
-  assert.match(stored.spec.eval.skillVersion!, /^task-judge-/);
+  assert.deepEqual(spec.context.record, { apiVersion: grade.apiVersion, kind: 'Grade', namespace, name: 'grade-mapping' });
+  assert.equal(spec.context.verdict, 'entailed');
+  assert.deepEqual((records.get(namespace + '/Grade/grade-mapping') as typeof grade).spec, { mark: 'A' });
+  // The tool sees each run's answer, then the tallied judgement, with what was prepared and the versions.
+  const seen = kit.calls.filter(([tool]) => tool === 'record_grade').map(([, args]) => args as any);
+  assert.deepEqual(seen.map((a) => a.judgement.votes.entailed), [1, 1, 1, 3]);
+  assert.deepEqual(seen[3].request, body.spec.context);
+  assert.equal(seen[3].prepared.revision, '7');
+  assert.match(seen[3].versions.skill, /^task-judge-/);
 });
 
-test('a verdict route for a request that carries neither claim nor unit fails with emit', async (t) => {
-  const { kit, records, server, send, result } = await setup(t, {}, (call) =>
-    JSON.stringify({ kind: 'answer', answer: 'entailed: yes', evidence: [submitted(call).ref] }));
-  claimRoute(records, kit);
-  route(records, 'check-claim', { takes: 'statement', tool: 'write_statement', skill: 'task-judge', emit: 'verdict',
-    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
-  const body = request('check-claim');
+test('a record tool that refuses twice, fails or returns no resource fails the request at record, and stores nothing', async (t) => {
+  const cases: [(args: any) => unknown, string][] = [
+    [() => ({ refused: 'no working shown' }), 'no working shown'],
+    [({ judgement }) => (judgement.votes.entailed === 3 ? { refused: 'late' } : {}), 'late'],
+    [() => { throw new ToolError('the tool broke'); }, 'the tool broke'],
+    [() => ({}), 'the tool returned no resource'],
+  ];
+  for (const [tool, detail] of cases) {
+    const { kit, records, server, send, result } = await setup(t, {}, says('entailed: yes'));
+    gradeRoute(records, kit, tool);
+    const body = request('grade');
+    await send(body);
+    await server.idle();
+    assert.deepEqual([result(body)!.spec.context.failure, result(body)!.spec.context.detail], ['record', detail]);
+    assert.deepEqual(grades(records), []);
+  }
+});
+
+test('a resource for a namespace the settings do not allow is not stored', async (t) => {
+  const { kit, records, server, send, result } = await setup(t, {}, says('entailed: yes'));
+  gradeRoute(records, kit, () => ({ resource: { ...grade, metadata: { ...grade.metadata, namespace: 'other' } } }));
+  const body = request('grade');
   await send(body);
   await server.idle();
-  assert.equal(result(body)!.spec.context.failure, 'emit');
-  assert.equal([...records.keys()].filter((k) => k.includes('/Verdict/')).length, 0);
+  assert.equal(result(body)!.spec.context.failure, 'namespace');
+  assert.deepEqual(grades(records), []);
 });
 
-// A check of a corpus: corpus_work lists what to judge, and the route writes one request for each entry.
-function checkRoute(records: Map<string, unknown>, kit: ReturnType<typeof fakeKit>, entries: object[]) {
-  route(records, 'check-corpus', { takes: 'corpus', tool: 'corpus_work', emit: 'requests', args: { namespace: 'context.corpus.namespace' } });
-  kit.answers.corpus_work = () => ({ namespace, items: entries.map((_, i) => ({ claim: 'c' + i })), requests: entries, current: 1, unchecked: [] });
-  const body = request('check-corpus');
-  (body.spec.context as Record<string, unknown>) = { task: 'check-corpus', corpus: { namespace } };
-  return body;
+// A request that splits: the tool lists the parts, and the route writes one request for each entry.
+function splitRoute(records: Map<string, unknown>, kit: ReturnType<typeof fakeKit>, entries: object[]) {
+  route(records, 'sweep', { takes: 'refs', tool: 'list_parts', emit: 'requests', args: { namespace: 'context.refs.0.namespace' } });
+  kit.answers.list_parts = () => ({ namespace, items: entries.map((_, i) => 'c' + i), requests: entries, current: 1 });
+  return request('sweep');
 }
-const entries = [{ task: 'check-claim', claim: { namespace, member: 'm', id: 'c1' } }, { task: 'check-unit', unit: { namespace, member: 'm', id: 'u1' } }];
+const part = (id: string) => ({ apiVersion: 'bibo.chthonios.org/v1', kind: 'Manual', namespace, name: 'm', part: id });
+const entries = [{ task: 'part-one', refs: [part('c1')] }, { task: 'part-two', refs: [part('u1')] }];
 
 test('a split writes one request for each entry, then the record', async (t) => {
   const { calls, kit, records, saved, server, send, result } = await setup(t);
-  const body = checkRoute(records, kit, entries);
+  const body = splitRoute(records, kit, entries);
   await send(body);
   await server.idle();
   const check = body.metadata.name;
@@ -411,13 +428,13 @@ test('a split writes one request for each entry, then the record', async (t) => 
   assert.deepEqual(items.map((e) => e.spec.context), entries);
   for (const n of names) assert.match(n, new RegExp('^' + check + '-[0-9a-f]{10}$'));
   for (const e of items) {
-    assert.deepEqual(e.metadata.labels, { check });
+    assert.deepEqual(e.metadata.labels, { 'part-of': check });
     assert.equal(e.spec.reason, 'TaskRequested');
     assert.deepEqual([e.metadata.annotations['context.chthonios.org/process'], e.metadata.annotations['context.chthonios.org/transition']], ['task', 'requested']);
   }
   const { spec } = result(body)!;
   assert.equal(spec.reason, 'TaskCompleted');
-  assert.deepEqual(spec.context.output, { namespace, current: 1, unchecked: [] });
+  assert.deepEqual(spec.context.output, { namespace, current: 1 });
   const order = (saved as any[]).map((r) => r.metadata.name);
   assert.ok(names.every((n) => order.indexOf('result-' + check) > order.indexOf(n)), order.join(' '));
   assert.equal(calls.length, 0);
@@ -425,7 +442,7 @@ test('a split writes one request for each entry, then the record', async (t) => 
 
 test('an empty split writes only the record, with no items', async (t) => {
   const { kit, records, saved, server, send, result } = await setup(t);
-  const body = checkRoute(records, kit, []);
+  const body = splitRoute(records, kit, []);
   await send(body);
   await server.idle();
   assert.deepEqual(result(body)!.spec.context.items, []);
@@ -434,11 +451,11 @@ test('an empty split writes only the record, with no items', async (t) => {
 
 test('a split whose writes fail leaves the request open, and running it again writes the same names', async (t) => {
   const { kit, records, store, server, post, send, result } = await setup(t);
-  const body = checkRoute(records, kit, entries);
+  const body = splitRoute(records, kit, entries);
   const create = store.create;
   let refused = false;
   store.create = async (record) => {
-    if (!refused && (record as any).spec?.context?.unit) {
+    if (!refused && (record as any).spec?.context?.task === 'part-two') {
       refused = true;
       throw Error('HTTP 503');
     }
@@ -458,8 +475,8 @@ test('a split whose writes fail leaves the request open, and running it again wr
 
 test('a tool answer without a requests list fails with emit', async (t) => {
   const { kit, records, server, send, result } = await setup(t);
-  const body = checkRoute(records, kit, entries);
-  kit.answers.corpus_work = () => ({ namespace, items: [] });
+  const body = splitRoute(records, kit, entries);
+  kit.answers.list_parts = () => ({ namespace, items: [] });
   await send(body);
   await server.idle();
   assert.equal(result(body)!.spec.context.failure, 'emit');
@@ -507,16 +524,16 @@ test('open requests are taken oldest first', async (t) => {
   assert.deepEqual(order, [...bodies].reverse().map((b) => 'result-' + b.metadata.name));
 });
 
-test('item and summary names are accepted, and nothing else like them', async (t) => {
+test('the names of parts and follow-ups are accepted, and nothing else like them', async (t) => {
   const { server, send, result } = await setup(t);
-  const [item, summary, other] = [request(), request(), request()];
+  const [item, final, other] = [request(), request(), request()];
   item.metadata.name += '-0123456789';
-  summary.metadata.name += '-summary';
+  final.metadata.name += '-final';
   other.metadata.name += '-x';
-  for (const b of [item, summary, other]) await send(b);
+  for (const b of [item, final, other]) await send(b);
   await server.idle();
   assert.equal(result(item)!.spec.reason, 'TaskCompleted');
-  assert.equal(result(summary)!.spec.reason, 'TaskCompleted');
+  assert.equal(result(final)!.spec.reason, 'TaskCompleted');
   assert.equal(result(other), undefined);
   assert.equal((await server.app.inject({ url: '/health' })).json().counts.unmatched, 1);
 });
@@ -538,9 +555,9 @@ test('a request left open is not taken again until the next poll', async (t) => 
 
 test('a split retried with a shorter list never gives a written item to another entry', async (t) => {
   const { kit, records, store, server, post, send, result } = await setup(t);
-  const body = checkRoute(records, kit, entries);
+  const body = splitRoute(records, kit, entries);
   let first = true;
-  kit.answers.corpus_work = () => {
+  kit.answers.list_parts = () => {
     // Once the first item is judged, the tool lists only the second.
     const listed = first ? entries : [entries[1]];
     first = false;
@@ -550,7 +567,7 @@ test('a split retried with a shorter list never gives a written item to another 
   let refused = false;
   store.create = async (record) => {
     const c = (record as any).spec?.context;
-    if (!refused && c?.unit) {
+    if (!refused && c?.task === 'part-two') {
       refused = true;
       throw Error('HTTP 503');
     }
@@ -603,10 +620,9 @@ test('a failure to read the routes leaves the request open, to be taken again', 
 
 test("an item's result has a name the Chthonios server accepts", async (t) => {
   const { kit, records, server, send, result } = await setup(t, { poll: 1 });
-  const body = checkRoute(records, kit, [entries[0]!]);
-  route(records, 'check-claim', { takes: 'claim', tool: 'write_claim', emit: 'result',
-    args: { namespace: 'context.claim.namespace', member: 'context.claim.member', claim: 'context.claim.id' } });
-  kit.answers.write_claim = () => ({ unchecked: 'no statements' });
+  const body = splitRoute(records, kit, [entries[0]!]);
+  route(records, 'part-one', { takes: 'refs', tool: 'write_part', args: { part: 'context.refs.0.part' } });
+  kit.answers.write_part = () => ({ unchecked: 'no statements' });
   await send(body);
   await server.idle();
   const [item] = result(body)!.spec.context.items as string[];
@@ -617,8 +633,7 @@ test("an item's result has a name the Chthonios server accepts", async (t) => {
 test('each profile has its own daily limit within the overall one', async (t) => {
   const { send, server, result, records } = await setup(t, { daily: 3 }, answer,
     { routine: { ...DEFAULT_LIMITS, dailyCalls: 1 } });
-  route(records, 'other', { takes: 'statement', tool: 'write_statement', skill: 'task-ledger-field', profile: 'frontier',
-    args: { namespace: 'context.statement.namespace', name: 'context.statement.name' } });
+  route(records, 'other', { takes: 'refs', tool: 'write_statement', skill: 'task-ledger-field', profile: 'frontier', args: refArgs });
   const first = request(), second = request(), third = request('other');
   for (const body of [first, second, third]) { await send(body); await server.idle(); }
   assert.equal(result(first)!.spec.reason, 'TaskCompleted');

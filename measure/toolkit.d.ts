@@ -1,4 +1,4 @@
-// The toolkit is JavaScript. These declare the parts of it that the agent server imports.
+// The toolkit is JavaScript. These declare the parts of it that measure/ and the tests import.
 declare module '@chthonios/context-agents/src/checks/snapshot.js' {
   export type Ref = { apiVersion: string; namespace: string; kind: string; name: string };
   export type Unit = {
@@ -23,4 +23,8 @@ declare module '@chthonios/context-agents/src/checks/write.js' {
 }
 declare module '@chthonios/context-agents/src/checks/statement.js' {
   export function writeStatement(statement: unknown): { text: string; statements: { name: string; revision: string }[] };
+}
+declare module '@chthonios/context-agents/src/checks/verdict.js' {
+  export function recordVerdict(input: { request: object; prepared: object; judgement: object; versions?: object }, now?: Date):
+    { resource: object } | { refused: string };
 }

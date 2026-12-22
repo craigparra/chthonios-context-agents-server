@@ -1,6 +1,6 @@
 // Measures the evidence check on faithful rewordings and on claims damaged in known ways.
 // Use it on a development stack. Each case makes as many model calls as the task declares runs.
-// node examples/tasks/evidence-damage.mjs --live [evidence-damage-strength.json] [base]
+// node measure/evidence-damage.mjs --live [evidence-damage-strength.json] [base]
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
@@ -40,7 +40,7 @@ for (const { name, request } of runs)
       'context.chthonios.org/transition': 'requested',
     } },
     spec: { type: 'Normal', reason: 'TaskRequested', time: Date.now(), note: 'Damage trial ' + name,
-      context: { task: 'evidence-check', statement: { namespace, name } } },
+      context: { task: 'evidence-check', refs: [{ apiVersion: 'context.chthonios.org/v1', kind: 'Statement', namespace, name }] } },
   });
 
 const kinds = {};

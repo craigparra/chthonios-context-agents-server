@@ -14,8 +14,8 @@ export class Failure extends Error {
   detail?: string;
 }
 
-// What a request may carry. text and refs are general. The others serve the checks of a corpus.
-export const INPUTS = ['text', 'refs', 'statement', 'corpus', 'claim', 'unit'] as const;
+// What a request may carry, besides its task.
+export const INPUTS = ['text', 'refs'] as const;
 export type Input = (typeof INPUTS)[number];
 export type Take = { input: Input; optional: boolean };
 
@@ -30,7 +30,8 @@ export type Route = {
   skill?: string;
   persona?: string;
   profile?: string;
-  emit: 'result' | 'verdict' | 'requests';
+  emit: 'result' | 'record' | 'requests';
+  record?: string; // the kit tool that turns the answer into the resource to store
 };
 
 const name = z.string().min(1).max(253);
@@ -47,7 +48,8 @@ const shape = z.object({
       skill: named.optional(),
       persona: named.optional(),
       profile: name.optional(),
-      emit: z.enum(['result', 'verdict', 'requests']),
+      emit: z.enum(['result', 'record', 'requests']),
+      record: name.optional(),
     }),
   }),
 });
@@ -58,6 +60,8 @@ export function parseRoute(resource: unknown): Route {
   const { metadata, spec } = shape.parse(resource);
   const a = spec.agent;
   if (!a.tool && !a.skill) throw Error(`Route ${metadata.name} needs a tool or a skill`);
+  if ((a.emit === 'record') !== (a.record !== undefined)) throw Error(`Route ${metadata.name} needs both emit: record and a record tool, or neither`);
+  if (a.record && !a.skill) throw Error(`Route ${metadata.name} needs a skill whose answer it records`);
   return {
     name: metadata.name,
     task: a.task,
@@ -70,6 +74,7 @@ export function parseRoute(resource: unknown): Route {
     ...(a.persona && { persona: a.persona.name }),
     ...(a.profile && { profile: a.profile }),
     emit: a.emit,
+    ...(a.record && { record: a.record }),
   };
 }
 

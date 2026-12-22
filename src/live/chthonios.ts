@@ -234,13 +234,7 @@ function judgement(text: string) {
   const verdicts = field('verdicts')?.split(/ *, */).map((v) => v.toLowerCase()) ?? [];
   const runs = z.coerce.number().int().min(1).max(5).parse(field('runs') ?? 1);
   if (runs > 1 && !verdicts.length) throw Error('Several runs need declared verdicts');
-  // A judge may also report how to fix what it rejects: a corrected claim, or what a unit's claims leave out.
-  const reports = z.enum(['correction', 'omissions']).optional().parse(field('reports'));
-  if (reports && !verdicts.length) throw Error('Reports need declared verdicts');
-  // What a request may name for the task to work on. Without takes, one Statement.
-  const takes = z.array(z.enum(['statement', 'claim', 'unit'])).nonempty()
-    .parse(field('takes')?.split(/ *, */) ?? ['statement']);
-  return { verdicts, runs, reports, takes };
+  return { verdicts, runs };
 }
 
 // A task is a released Skill named task-<name>. It requires the persona of the agent that enacts it.
@@ -302,10 +296,9 @@ async function statement(store: Store, ns: string, name: string, revision?: stri
   return { spec: item.spec, evidence, ref: { ...ref(ns, ctx, 'Statement', name), revision: current } };
 }
 
-// What a kit tool wrote out for a model: a claim or unit of a corpus, whose revision is the digest of the source it
-// was cut from, or a Statement at its revision.
-export function writtenMaterial(ns: string, kind: string, name: string, revision: string, text: string) {
-  return material('initial', { ...ref(ns, ctx, kind, name), revision }, text);
+// What a kit tool wrote for a model, as a material named after the resource it is about.
+export function writtenMaterial(of: Ref, revision: string, text: string) {
+  return material('initial', { ...ref(of.namespace, of.apiVersion, of.kind, of.name), revision }, text);
 }
 
 export async function readStatement(store: Store, ns: string, name: string, revision?: string) {
