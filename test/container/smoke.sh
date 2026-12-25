@@ -35,6 +35,15 @@ cp "$root/deploy/config/kit-mcp.json" "$work/kit-mcp.json"
 chmod 755 "$work"
 chmod 644 "$work"/*
 
+# The toolkit delivers with git, as the image's own user: git 2.32 or later, ssh, and a repository it can make and read.
+docker run --rm --entrypoint sh "$image" -ec '
+  [ "$(id -u)" != 0 ]
+  set -- $(git --version | sed "s/[^0-9.]//g" | tr . " ")
+  [ "$1" -gt 2 ] || { [ "$1" -eq 2 ] && [ "$2" -ge 32 ]; }
+  ssh -V 2>/dev/null
+  git init -q --bare /tmp/smoke.git
+  git ls-remote /tmp/smoke.git'
+
 docker network create "$id" >/dev/null
 docker run -d --name "$id-stub" --network "$id" --network-alias chthonios \
   -v "$root/test:/app/test:ro" "$image" node test/container/stub.ts >/dev/null

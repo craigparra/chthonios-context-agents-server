@@ -12,5 +12,6 @@ server.registerTool('slow', { inputSchema: { ms: z.number() } }, async ({ ms }) 
   await new Promise((done) => setTimeout(done, ms));
   return text({ done: true });
 });
+server.registerTool('env', { inputSchema: {} }, async () => text(Object.keys(process.env).sort()));
 server.registerTool('crash', { inputSchema: {} }, async () => process.exit(1));
 await server.connect(new StdioServerTransport());

@@ -14,6 +14,19 @@ export interface Kit {
 
 const TIMEOUT = 60_000;
 
+// Settings the toolkit reads from its own environment, handed on by name when they are set. The agent server reads
+// none of them.
+const PASSED = ['FLOW_DELIVER_REMOTE', 'FLOW_DELIVER_SSH_KEY', 'FLOW_DELIVER_KNOWN_HOSTS', 'FLOW_DELIVER_AUTHOR_NAME',
+  'FLOW_DELIVER_AUTHOR_EMAIL'];
+
+// The whole environment of the toolkit's process, besides PATH: its configuration file, a home, the Chthonios
+// server's authorization and the settings above. Nothing else of the agent server's environment reaches it.
+export function kitEnv(env: NodeJS.ProcessEnv, config: string): Record<string, string> {
+  const out: Record<string, string> = { CHTHONIOS_MCP_CONFIG: config, HOME: env.HOME || '/tmp' };
+  for (const key of ['CHTHONIOS_AUTHORIZATION', ...PASSED]) if (env[key]) out[key] = env[key];
+  return out;
+}
+
 export function kitClient(command: string, args: string[], env: Record<string, string>): Kit {
   let open: Promise<Client> | undefined;
 

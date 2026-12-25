@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { parseUnique } from '../json.ts';
 import { connect } from './chthonios.ts';
-import { kitClient } from './kit.ts';
+import { kitClient, kitEnv } from './kit.ts';
 import { DEFAULT_LIMITS, limitsFor, resolveProfile, type Profile } from './provider.ts';
 import { settingsFromEnv, taskServer, taskSettings } from './tasks.ts';
 import { settings, triggered } from './triggered.ts';
@@ -40,12 +40,7 @@ async function start() {
   function toolkit() {
     if (!CHTHONIOS_MCP_CONFIG) throw Error('Supply CHTHONIOS_MCP_CONFIG for the kit');
     const cli = createRequire(import.meta.url).resolve('@chthonios/context-agents/bin/cli.js');
-    const kit = kitClient(process.execPath, [cli, 'mcp'], {
-      CHTHONIOS_MCP_CONFIG,
-      HOME: process.env.HOME ?? '/tmp',
-      ...(CHTHONIOS_AUTHORIZATION && { CHTHONIOS_AUTHORIZATION }),
-    });
-    return kit;
+    return kitClient(process.execPath, [cli, 'mcp'], kitEnv(process.env, CHTHONIOS_MCP_CONFIG));
   }
   const kit = tasks ? toolkit() : undefined;
   const { app, ...started } = tasks

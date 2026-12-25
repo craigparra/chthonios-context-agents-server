@@ -20,6 +20,27 @@ Supply secrets as environment variables.
 | The profile's `apiKeyEnv`, such as `OPENCODE_API_KEY` | Always |
 | `CHTHONIOS_AUTHORIZATION`, `CHTHONIOS_PUBLISHER_AUTHORIZATION` | When Chthonios requires them |
 
+## Deliver flows with git
+
+A route may name the toolkit's tool `deliver_flow`, which commits a flow's package and pushes it with git. The image
+holds git and ssh. The toolkit reads where to push from these variables, which the agent server hands to it by name
+and never reads itself. The toolkit's [flow page](../../chthonios-context-agents/docs/flow.md#deliver-a-flow) says
+what each may hold.
+
+| Variable | Means |
+| --- | --- |
+| `FLOW_DELIVER_REMOTE` | The repository: an absolute path in the container, or a URL git can push to. Without it, or when it is empty, nothing is delivered |
+| `FLOW_DELIVER_SSH_KEY` | The path of a private key file, for an `ssh` remote |
+| `FLOW_DELIVER_KNOWN_HOSTS` | The path of a known-hosts file, for an `ssh` remote |
+| `FLOW_DELIVER_AUTHOR_NAME`, `FLOW_DELIVER_AUTHOR_EMAIL` | Who the commits are by |
+
+- **Mount a key and a known-hosts file read-only,** readable by user 1000. Never put a key's contents in a variable, and never put a password or token in the remote's URL: the toolkit refuses one.
+- **A repository mounted from the host must belong to user 1000 on Linux.** Git refuses a repository that another user owns.
+- **The toolkit works in the system's temporary folder.** A container with a read-only root needs a writable `/tmp`.
+- **Give the route a `timeout`.** A delivery emits first, which can take minutes. See [named tasks](named-tasks.md).
+
+The toolkit's process gets `PATH`, `HOME`, `CHTHONIOS_MCP_CONFIG`, `CHTHONIOS_AUTHORIZATION` and these variables. It gets no model key and no sender token.
+
 ## Run
 
 With Chthonios on the Docker network `context` and the variables exported, run

@@ -1,5 +1,8 @@
 # Chthonios Context Agents Server. Configuration and secrets are supplied at run time (docs/container.md).
 FROM node:24-slim
+# git and ssh for the toolkit's flow delivery, which pushes with local git.
+RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force

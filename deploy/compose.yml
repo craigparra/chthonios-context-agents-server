@@ -42,6 +42,12 @@ services:
       AGENT_LIMITS_FRONTIER_CONTEXT_BYTES: ${AGENT_LIMITS_FRONTIER_CONTEXT_BYTES:-}
       AGENT_LIMITS_FRONTIER_OUTPUT_BYTES: ${AGENT_LIMITS_FRONTIER_OUTPUT_BYTES:-}
       AGENT_LIMITS_FRONTIER_DAILY_CALLS: ${AGENT_LIMITS_FRONTIER_DAILY_CALLS:-}
+      # Where the toolkit delivers a flow's package, with git. Empty means nowhere. See docs/container.md.
+      FLOW_DELIVER_REMOTE: ${FLOW_DELIVER_REMOTE:-}
+      FLOW_DELIVER_SSH_KEY: ${FLOW_DELIVER_SSH_KEY:-}
+      FLOW_DELIVER_KNOWN_HOSTS: ${FLOW_DELIVER_KNOWN_HOSTS:-}
+      FLOW_DELIVER_AUTHOR_NAME: ${FLOW_DELIVER_AUTHOR_NAME:-}
+      FLOW_DELIVER_AUTHOR_EMAIL: ${FLOW_DELIVER_AUTHOR_EMAIL:-}
     volumes: ["./config:/config:ro"]
     depends_on: [chthonios]
     networks: [context]
