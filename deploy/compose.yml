@@ -49,6 +49,8 @@ services:
       FLOW_DELIVER_AUTHOR_NAME: ${FLOW_DELIVER_AUTHOR_NAME:-}
       FLOW_DELIVER_AUTHOR_EMAIL: ${FLOW_DELIVER_AUTHOR_EMAIL:-}
     volumes: ["./config:/config:ro"]
+    # Reaps a git or ssh process that outlives the toolkit process that started it.
+    init: true
     depends_on: [chthonios]
     networks: [context]
     restart: unless-stopped

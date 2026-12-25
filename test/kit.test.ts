@@ -68,3 +68,13 @@ test("nothing else of the agent server's environment reaches the kit", async (t)
   for (const key of Object.keys(secrets)) assert.equal(held.includes(key), false, key);
   for (const key of Object.keys(env)) assert.equal(held.includes(key), true, key);
 });
+
+test("a call that times out doesn't stop another call in flight, and later calls get a new process", async (t) => {
+  const kit = start(t);
+  const first = await kit.call('pid', {}, signal()) as number;
+  const long = kit.call('slow', { ms: 4500 }, signal(), 20_000); // longer than the 2 seconds a closing kit is given
+  await assert.rejects(kit.call('slow', { ms: 9000 }, signal(), 200), ToolError);
+  const next = await kit.call('pid', {}, signal()) as number;
+  assert.notEqual(next, first);
+  assert.deepEqual(await long, { done: true });
+});

@@ -29,7 +29,7 @@ npx @chthonios/context@0.1.8 install --server http://localhost:18080/iac --eval 
 node deploy/setup.mjs
 ```
 
-`setup.mjs` creates the namespace `context-requests` and the policy that sends its new Events to the agent server. Give it praxis folders to install as well, once their kit items are released. The agent server's [`config/kit-mcp.json`](config/kit-mcp.json) points the toolkit at Chthonios on the private network.
+`setup.mjs` creates the namespace `context-requests` and the policy that sends its new Events to the agent server. Give it praxis folders to install as well, once their kit items are released. The agent server's [`config/kit-mcp.json`](config/kit-mcp.json) points the toolkit at Chthonios on the private network. To let a route deliver a flow with git, set the variables in [the container page](../docs/container.md#deliver-flows-with-git).
 
 ## 3. Install a praxis
 

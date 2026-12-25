@@ -13,5 +13,6 @@ server.registerTool('slow', { inputSchema: { ms: z.number() } }, async ({ ms }) 
   return text({ done: true });
 });
 server.registerTool('env', { inputSchema: {} }, async () => text(Object.keys(process.env).sort()));
+server.registerTool('pid', { inputSchema: {} }, async () => text(process.pid));
 server.registerTool('crash', { inputSchema: {} }, async () => process.exit(1));
 await server.connect(new StdioServerTransport());
