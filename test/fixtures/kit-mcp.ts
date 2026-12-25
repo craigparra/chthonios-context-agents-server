@@ -8,5 +8,9 @@ const server = new McpServer({ name: 'kit-fixture', version: '0' });
 const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] });
 server.registerTool('echo', { inputSchema: { a: z.number().optional() } }, async (args) => text(args));
 server.registerTool('refuse', { inputSchema: {} }, async () => ({ ...text({ error: 'no corpus' }), isError: true }));
+server.registerTool('slow', { inputSchema: { ms: z.number() } }, async ({ ms }) => {
+  await new Promise((done) => setTimeout(done, ms));
+  return text({ done: true });
+});
 server.registerTool('crash', { inputSchema: {} }, async () => process.exit(1));
 await server.connect(new StdioServerTransport());

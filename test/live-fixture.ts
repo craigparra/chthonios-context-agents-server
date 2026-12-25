@@ -163,6 +163,7 @@ const refArgs = { namespace: 'context.refs.0.namespace', name: 'context.refs.0.n
 function route(records: Map<string, unknown>, task: string, agent: {
   takes?: string | string[]; tool?: string; args?: Record<string, string>; skill?: string; persona?: string;
   profile?: string; emit?: string; record?: string; name?: string; refKinds?: string[]; labels?: Record<string, string>;
+  timeout?: number | string;
 }) {
   const { name = task, args, skill, persona, emit = 'result', labels, ...rest } = agent;
   const kitRef = (kind: string, item: string) => ({ namespace: 'context-kit', apiVersion: kit, kind, name: item });
@@ -179,11 +180,14 @@ function route(records: Map<string, unknown>, task: string, agent: {
 // the answers given.
 function fakeKit(records: Map<string, unknown>, answers: Record<string, (args: Record<string, unknown>) => unknown> = {}) {
   const calls: [string, Record<string, unknown>][] = [];
-  const kit: Kit & { calls: typeof calls; answers: typeof answers } = {
+  const timeouts: (number | undefined)[] = [];
+  const kit: Kit & { calls: typeof calls; answers: typeof answers; timeouts: typeof timeouts } = {
     calls,
     answers,
-    async call(tool, args) {
+    timeouts,
+    async call(tool, args, _signal, timeout) {
       calls.push([tool, args]);
+      timeouts.push(timeout);
       if (answers[tool]) return answers[tool](args);
       if (tool !== 'write_statement') throw new ToolError('Unknown tool ' + tool);
       const found = records.get(args.namespace + '/Statement/' + args.name);

@@ -57,3 +57,16 @@ test('args follow dotted paths into the request, and leave out what is missing',
   assert.deepEqual(argsFor(r, { context: { refs: [{ namespace: 'h', part: 'p1' }] } }), { namespace: 'h', part: 'p1' });
   assert.deepEqual(argsFor(r, { context: {} }), {});
 });
+
+test('a route may give a timeout in seconds', () => {
+  assert.equal(parseRoute(route({ task: 't', tool: 'x', emit: 'result', timeout: 420 })).timeout, 420);
+  assert.equal(parseRoute(route({ task: 't', tool: 'x', emit: 'result', timeout: '420' })).timeout, 420);
+  assert.equal(parseRoute(route({ task: 't', tool: 'x', emit: 'result', timeout: 1 })).timeout, 1);
+  assert.equal(parseRoute(route({ task: 't', tool: 'x', emit: 'result', timeout: 600 })).timeout, 600);
+  assert.equal(Object.hasOwn(parseRoute(route({ task: 't', tool: 'x', emit: 'result' })), 'timeout'), false);
+});
+
+test('a timeout outside 1 to 600 is refused', () => {
+  for (const timeout of [0, 601, 1.5, -1, 'abc', '', '0', '601', '1.5', ' 5', '5s', '0420', null, true, [5]])
+    assert.throws(() => parseRoute(route({ task: 't', tool: 'x', emit: 'result', timeout })), Error, JSON.stringify(timeout));
+});

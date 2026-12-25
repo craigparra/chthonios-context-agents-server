@@ -915,3 +915,47 @@ test('a record tool that fails once is called again, and no model call is repeat
   assert.equal(result(body)!.spec.reason, 'TaskCompleted');
   assert.equal(calls.length, 3);
 });
+
+test("a route's timeout reaches its tool call, in milliseconds, and a route without one gives none", async (t) => {
+  const { calls, kit, records, server, send, result } = await setup(t);
+  route(records, 'long', { takes: 'refs', tool: 'long_work', args: refArgs, timeout: 420 });
+  route(records, 'short', { takes: 'refs', tool: 'short_work', args: refArgs });
+  kit.answers.long_work = () => ({ text: 'Done.' });
+  kit.answers.short_work = () => ({ text: 'Done.' });
+  const at = { apiVersion: 'iac.chthonios.org/v1', kind: 'Event', namespace, name: 'mapping' };
+  const long = asking('long', { refs: [at] });
+  await send(long);
+  await server.idle();
+  assert.equal(result(long)!.spec.reason, 'TaskCompleted', JSON.stringify(result(long)!.spec.context));
+  const short = asking('short', { refs: [at] });
+  await send(short);
+  await server.idle();
+  assert.equal(result(short)!.spec.reason, 'TaskCompleted');
+  assert.deepEqual(kit.timeouts, [420_000, undefined]);
+  assert.equal(calls.length, 0);
+});
+
+test("a tool that runs past its route's timeout fails the request at prepare, with no model call", async (t) => {
+  const { calls, kit, records, server, send, result } = await setup(t);
+  route(records, 'long', { takes: 'refs', tool: 'long_work', args: refArgs, timeout: 5 });
+  kit.answers.long_work = () => { throw new ToolError('long_work: Request timed out'); };
+  const body = asking('long', { refs: [{ apiVersion: 'iac.chthonios.org/v1', kind: 'Event', namespace, name: 'mapping' }] });
+  await send(body);
+  await server.idle();
+  const { spec } = result(body)!;
+  assert.equal(spec.reason, 'TaskFailed');
+  assert.equal(spec.context.failure, 'prepare');
+  assert.equal(spec.context.detail, 'long_work: Request timed out');
+  assert.equal(spec.context.calls, 0);
+  assert.equal(calls.length, 0);
+});
+
+test('a route with a timeout out of range matches nothing', async (t) => {
+  const { kit, records, server, send, result } = await setup(t);
+  route(records, 'long', { takes: 'refs', tool: 'long_work', args: refArgs, timeout: 601 });
+  const body = asking('long', { refs: [{ apiVersion: 'iac.chthonios.org/v1', kind: 'Event', namespace, name: 'mapping' }] });
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.context.failure, 'route');
+  assert.deepEqual(kit.calls, []);
+});

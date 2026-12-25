@@ -7,7 +7,8 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 export class ToolError extends Error {}
 
 export interface Kit {
-  call(tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
+  // timeout is in milliseconds. Without it, a call may take 60 seconds.
+  call(tool: string, args: Record<string, unknown>, signal: AbortSignal, timeout?: number): Promise<unknown>;
   close(): Promise<void>;
 }
 
@@ -34,12 +35,12 @@ export function kitClient(command: string, args: string[], env: Record<string, s
   };
 
   return {
-    async call(tool, input, signal) {
+    async call(tool, input, signal, timeout = TIMEOUT) {
       const using = connect();
       let result;
       try {
         const client = await using;
-        result = await client.callTool({ name: tool, arguments: input }, undefined, { signal, timeout: TIMEOUT });
+        result = await client.callTool({ name: tool, arguments: input }, undefined, { signal, timeout });
       } catch (e) {
         await drop(using);
         throw new ToolError(`${tool}: ${(e as Error).message}`);

@@ -32,10 +32,13 @@ export type Route = {
   profile?: string;
   emit: 'result' | 'record' | 'requests';
   record?: string; // the kit tool that turns the answer into the resource to store
+  timeout?: number; // how long the tool may run, in seconds
 };
 
 const name = z.string().min(1).max(253);
 const named = z.object({ name });
+// Whole seconds. The kind stores a literal, so a number may arrive as its digits.
+const seconds = z.union([z.number(), z.string().regex(/^[1-9][0-9]{0,2}$/).transform(Number)]).pipe(z.number().int().min(1).max(600));
 const shape = z.object({
   metadata: z.object({ name, labels: z.record(z.string(), z.unknown()).optional() }),
   spec: z.object({
@@ -50,6 +53,7 @@ const shape = z.object({
       profile: name.optional(),
       emit: z.enum(['result', 'record', 'requests']),
       record: name.optional(),
+      timeout: seconds.optional(),
     }),
   }),
 });
@@ -75,6 +79,7 @@ export function parseRoute(resource: unknown): Route {
     ...(a.profile && { profile: a.profile }),
     emit: a.emit,
     ...(a.record && { record: a.record }),
+    ...(a.timeout !== undefined && { timeout: a.timeout }),
   };
 }
 

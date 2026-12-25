@@ -22,3 +22,13 @@ test('a crashed kit is started again for the next call', async (t) => {
   await assert.rejects(kit.call('crash', {}, signal()), ToolError);
   assert.deepEqual(await kit.call('echo', { a: 2 }, signal()), { a: 2 });
 });
+
+test('a call stops at the timeout it is given, and the kit is started again for the next call', async (t) => {
+  const kit = start(t);
+  await assert.rejects(kit.call('slow', { ms: 3000 }, signal(), 200), ToolError);
+  assert.deepEqual(await kit.call('echo', { a: 3 }, signal()), { a: 3 });
+});
+
+test('a call given a longer timeout finishes', async (t) => {
+  assert.deepEqual(await start(t).call('slow', { ms: 300 }, signal(), 5000), { done: true });
+});

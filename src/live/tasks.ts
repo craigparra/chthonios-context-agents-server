@@ -347,7 +347,8 @@ export function taskServer(
 
   // Calls the route's kit tool. A tool that answers {unchecked} has said why the input can't be judged.
   async function prepare(route: Route, spec: object): Promise<Prepared | undefined> {
-    const answer = await stage('prepare', () => kit.call(route.tool!, argsFor(route, spec), stop.signal));
+    const answer = await stage('prepare', () => kit.call(route.tool!, argsFor(route, spec), stop.signal,
+      route.timeout === undefined ? undefined : route.timeout * 1000));
     const unchecked = (answer as { unchecked?: unknown } | null)?.unchecked;
     if (typeof unchecked === 'string') throw new Failure(unchecked);
     return answer as Prepared | undefined;
