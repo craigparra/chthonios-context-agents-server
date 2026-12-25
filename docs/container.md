@@ -36,6 +36,7 @@ what each may hold.
 
 - **Mount a key and a known-hosts file read-only,** readable by user 1000. Never put a key's contents in a variable, and never put a password or token in the remote's URL: the toolkit refuses one.
 - **A repository mounted from the host must belong to user 1000 on Linux.** Git refuses a repository that another user owns.
+- **Don't keep the repository in a folder that Docker Desktop shares from a Mac.** Git there reads a file wrongly now and then, and a delivery fails at `fetch` or `push` with nothing wrong in the repository. Asking again mends it. Use a volume, or a remote over ssh or https.
 - **The toolkit works in the system's temporary folder.** A container with a read-only root needs a writable `/tmp`.
 - **Give the route a `timeout`.** A delivery emits first, which can take minutes. See [named tasks](named-tasks.md).
 
