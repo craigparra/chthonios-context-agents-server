@@ -39,6 +39,7 @@ const delivery = {
   FLOW_DELIVER_KNOWN_HOSTS: '/keys/known_hosts',
   FLOW_DELIVER_AUTHOR_NAME: 'Delivery',
   FLOW_DELIVER_AUTHOR_EMAIL: 'delivery@example.invalid',
+  FLOW_JUDGE_IMAGES: 'python:3.12-slim node:22.24.0-slim',
 };
 
 test('the kit is handed its configuration, a home and the delivery variables that are set', () => {

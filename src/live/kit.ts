@@ -17,7 +17,7 @@ const TIMEOUT = 60_000;
 // Settings the toolkit reads from its own environment, handed on by name when they are set. The agent server reads
 // none of them.
 const PASSED = ['FLOW_DELIVER_REMOTE', 'FLOW_DELIVER_SSH_KEY', 'FLOW_DELIVER_KNOWN_HOSTS', 'FLOW_DELIVER_AUTHOR_NAME',
-  'FLOW_DELIVER_AUTHOR_EMAIL'];
+  'FLOW_DELIVER_AUTHOR_EMAIL', 'FLOW_JUDGE_IMAGES'];
 
 // What the toolkit's process is given, besides PATH and the few variables every child process inherits: its configuration file, a home, the Chthonios
 // server's authorization and the settings above. Nothing else of the agent server's environment reaches it.

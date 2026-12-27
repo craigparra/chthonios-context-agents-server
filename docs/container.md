@@ -44,6 +44,24 @@ Of the agent server's own settings, the toolkit's process gets `PATH`, `HOME`, `
 
 Run the container with an init process, as `init: true` does in Compose, so a git process that outlives a stopped delivery is reaped.
 
+## Judge bodies here
+
+A route may name the toolkit's tool `choose_body`, which runs code that a model wrote, to judge it. It needs the tools of the
+package's language, and the published image holds none. `judge/build.sh` adds them to an image, for the languages you name:
+
+```sh
+docker build -t agents-server:plain .
+judge/build.sh agents-server:plain agents-server:judge py js      # any of py, js, java and rs
+```
+
+The image says in `FLOW_JUDGE_IMAGES` which images' tools it has. A package of any other language or version is an error,
+and isn't judged.
+
+**The judge isn't contained.** A body runs in this container as its user. Its commands are given `PATH`, `HOME` and nothing
+else of the environment, and what the model is told forbids files, connections and processes. Nothing makes a breach
+impossible: code that sets out to can read what this user can, the keys of this container's processes among them. Add the
+tools only where you accept that.
+
 ## Run
 
 With Chthonios on the Docker network `context` and the variables exported, run

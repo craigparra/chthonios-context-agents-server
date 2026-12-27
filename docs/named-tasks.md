@@ -14,7 +14,7 @@ A task is an `AgentRoute` (`agent.chthonios.org/v1`) in the requests namespace. 
 - `profile`: the [model profile](live-agents.md#configure-a-profile). Without it, the settings' `profile`.
 - `emit`: what the agent server writes. `result` writes the result Event. `record` also stores a resource made from the answer. `requests` writes one request for each entry in the tool's `requests` list.
 - `record`: with `emit: record`, the kit tool that turns the answer into the resource to store.
-- `timeout`: how long the route's `tool` may run, in whole seconds from 1 to 600. Without it, the tool has 60 seconds. A tool that runs longer is stopped, and the request fails at `prepare`. A route whose `timeout` is anything else matches no request. The `record` tool always has 60 seconds.
+- `timeout`: how long the route's `tool` may run, in whole seconds from 1 to 3,600. Without it, the tool has 60 seconds. A tool that runs longer is stopped, and the request fails at `prepare`. A route whose `timeout` is anything else matches no request. The `record` tool always has 60 seconds.
 
 A route needs a tool, a skill or both. The agent server reads the routes for each request, so a new or changed route applies without a restart. To add tasks, install a praxis with `chth-ctx praxis install`, or apply a route to the Chthonios server.
 

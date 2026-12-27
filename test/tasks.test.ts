@@ -952,7 +952,7 @@ test("a tool that runs past its route's timeout fails the request at prepare, wi
 
 test('a route with a timeout out of range matches nothing', async (t) => {
   const { kit, records, server, send, result } = await setup(t);
-  route(records, 'long', { takes: 'refs', tool: 'long_work', args: refArgs, timeout: 601 });
+  route(records, 'long', { takes: 'refs', tool: 'long_work', args: refArgs, timeout: 3601 });
   const body = asking('long', { refs: [{ apiVersion: 'iac.chthonios.org/v1', kind: 'Event', namespace, name: 'mapping' }] });
   await send(body);
   await server.idle();
