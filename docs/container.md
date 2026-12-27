@@ -57,6 +57,15 @@ judge/build.sh agents-server:plain agents-server:judge py js      # any of py, j
 The image says in `FLOW_JUDGE_IMAGES` which images' tools it has. A package of any other language or version is an error,
 and isn't judged.
 
+Measured on a Mac, for one small body and its 23 to 25 breaks. The first judgement in a language with something to
+install needs the network, for npm, Maven Central or crates.io.
+
+| Language | Adds to the image | Judges a right body in | Memory at its peak |
+| --- | --- | --- | --- |
+| Python and JavaScript, together | 240 MB | 3 seconds or less | Not measured |
+| Java | 490 MB | 15 seconds, and 27 for the first judgement | 510 MB |
+| Rust | 950 MB | 23 seconds | 1.6 GB |
+
 **The judge isn't contained.** A body runs in this container as its user. Its commands are given `PATH`, `HOME` and nothing
 else of the environment, and what the model is told forbids files, connections and processes. Nothing makes a breach
 impossible: code that sets out to can read what this user can, the keys of this container's processes among them. Add the
