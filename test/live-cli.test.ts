@@ -91,3 +91,12 @@ test('same CLI switches driver and cites each changed input', async t => {
   assert.notEqual(a.evidence[0].revision, b.evidence[0].revision);
   assert.deepEqual(b.evidence, [submitted(calls[1]!).ref]);
 });
+
+test('the profile\'s callSeconds limits the command\'s call', { timeout: 20_000 }, async t => {
+  const { routine, calls } = await endpoint(t, () => undefined);
+  const run = await command(t, { routine: { ...routine, callSeconds: 1 } });
+  const result = await run();
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /Provider timeout after 1 s/);
+  assert.equal(calls.length, 1);
+});

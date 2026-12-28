@@ -5,7 +5,7 @@ import type { TestContext } from 'node:test';
 export type Call = { path: string; headers: IncomingHttpHeaders; body: string };
 
 // Exercise the installed SDK drivers over real loopback HTTP. No external requests.
-export async function endpoint(t: TestContext, respond: (call: Call) => string | undefined,
+export async function endpoint(t: TestContext, respond: (call: Call) => string | undefined | Promise<string | undefined>,
   status = 200, usage?: { prompt_tokens?: number | null; completion_tokens?: number | null }) {
   const calls: Call[] = [];
   const server = createServer(async (req, res) => {
@@ -14,7 +14,7 @@ export async function endpoint(t: TestContext, respond: (call: Call) => string |
     for await (const chunk of req) body += chunk;
     const call = { path: req.url!, headers: req.headers, body };
     calls.push(call);
-    const text = respond(call);
+    const text = await respond(call);
     if (text === undefined) return; // Leave open until the caller aborts.
     const { model } = JSON.parse(body);
     res.writeHead(status, { 'content-type': 'application/json' });

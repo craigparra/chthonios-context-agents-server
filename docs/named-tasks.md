@@ -124,7 +124,7 @@ A route without a skill puts what the tool returned in `output`, and its `text`,
 
 The agent server re-reads the request from Chthonios before acting. `note` is never sent to the model. An existing result prevents a second run.
 
-Besides the requests Chthonios publishes, the agent server looks for open requests every `poll` seconds, and when a place frees with nothing waiting. Its first look lists the last `pending` hours of Events. Later looks list only the Events since the one before, and it remembers which requests are open. It takes the oldest open request first. A request left open, because its routes or its result could not be read or written, is tried again at the next look.
+Besides the requests Chthonios publishes, the agent server looks for open requests every `poll` seconds, and when a place frees with nothing waiting. Its first look lists the last `pending` hours of Events. Later looks list only the Events since the one before, and it remembers which requests are open. It takes the oldest open request first. A request left open, because its routes or its result could not be read or written, is tried again at the next look. Each such failure is one line on the agent server's error output, with the request's name, what was being done, the HTTP status if Chthonios gave one, and the reason. It never holds a body or a header.
 
 ## Limits
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { generateText } from 'ai';
 import { limitsFor, resolveProfile, type Profile } from '../src/live/provider.ts';
 import { endpoint } from './live-http.ts';
@@ -47,15 +48,15 @@ test('profiles reject unsafe connection options', async t => {
 
 test('a profile with no limits gets the defaults', async t => {
   const { routine } = await endpoint(t, () => 'unused');
-  assert.deepEqual(limitsFor('routine', routine, {}), { contextBytes: 262144, outputBytes: 32768 });
+  assert.deepEqual(limitsFor('routine', routine, {}), { contextBytes: 262144, outputBytes: 32768, callSeconds: 300 });
 });
 
 test('a profile sets its own limits, and the environment overrides them', async t => {
   const { routine } = await endpoint(t, () => 'unused');
   const own = { ...routine, contextBytes: 100000, outputBytes: 9000, dailyCalls: 40 };
-  assert.deepEqual(limitsFor('routine', own, {}), { contextBytes: 100000, outputBytes: 9000, dailyCalls: 40 });
+  assert.deepEqual(limitsFor('routine', own, {}), { contextBytes: 100000, outputBytes: 9000, callSeconds: 300, dailyCalls: 40 });
   assert.deepEqual(limitsFor('routine', own, { AGENT_LIMITS_ROUTINE_OUTPUT_BYTES: '65536', AGENT_LIMITS_ROUTINE_DAILY_CALLS: '7' }),
-    { contextBytes: 100000, outputBytes: 65536, dailyCalls: 7 });
+    { contextBytes: 100000, outputBytes: 65536, callSeconds: 300, dailyCalls: 7 });
   assert.equal(limitsFor('a-b', routine, { AGENT_LIMITS_A_B_CONTEXT_BYTES: '5000' }).contextBytes, 5000);
 });
 
@@ -66,4 +67,27 @@ test('a malformed limit in the environment is refused, naming the variable', asy
     assert.throws(() => limitsFor('routine', routine, { AGENT_LIMITS_ROUTINE_CONTEXT_BYTES: bad }),
       /^Error: Invalid AGENT_LIMITS_ROUTINE_CONTEXT_BYTES$/);
   assert.throws(() => resolveProfile({ ...routine, outputBytes: 0 }, env, 'a'), /Invalid provider profile/);
+});
+
+test('the limit on one call is 300 seconds unless set, and at most 900', async t => {
+  const { routine } = await endpoint(t, () => 'unused');
+  assert.equal(limitsFor('routine', { ...routine, callSeconds: 40 }, {}).callSeconds, 40);
+  assert.equal(limitsFor('routine', { ...routine, callSeconds: 40 }, { AGENT_LIMITS_ROUTINE_CALL_SECONDS: '900' }).callSeconds, 900);
+  assert.throws(() => limitsFor('routine', routine, { AGENT_LIMITS_ROUTINE_CALL_SECONDS: '901' }),
+    /^Error: Invalid AGENT_LIMITS_ROUTINE_CALL_SECONDS$/);
+  assert.throws(() => resolveProfile({ ...routine, callSeconds: 901 }, env, 'a'), /Invalid provider profile/);
+  assert.doesNotThrow(() => resolveProfile({ ...routine, callSeconds: 900 }, env, 'a'));
+});
+
+// Node's fetch gives up on its own after 300 seconds without headers. A shorter limit of that kind stands in for it.
+test('a slow reply is not cut by the limits fetch has of its own', { timeout: 10_000 }, async t => {
+  const key = Symbol.for('undici.globalDispatcher.1');
+  const global = globalThis as unknown as Record<symbol, { constructor: new (options: object) => unknown }>;
+  await fetch('data:,');
+  const was = global[key]!;
+  global[key] = new was.constructor({ headersTimeout: 100, bodyTimeout: 100 }) as typeof was;
+  t.after(() => { global[key] = was; });
+  const { routine } = await endpoint(t, () => delay(2000, 'late'));
+  const reply = await generateText({ model: resolveProfile(routine, env, 'a'), prompt: 'test', maxRetries: 0, maxOutputTokens: 64 });
+  assert.equal(reply.text, 'late');
 });

@@ -60,14 +60,15 @@ export class AttemptError extends Error {}
 
 // Whether the input fits the limits, checked before any call is counted.
 export function fits(model: LanguageModelV4, input: Input, limits: Limits = DEFAULT_LIMITS) {
-  const context = assemble(model, input, Date.now() + 60_000, limits);
+  const context = assemble(model, input, Date.now() + limits.callSeconds * 1000, limits);
   return selectModel(context.policy, context, charge(limits), Date.now()).kind === 'selected';
 }
 
 export async function runOnce(model: LanguageModelV4, input: Input, signal: AbortSignal, limits: Limits = DEFAULT_LIMITS): Promise<Finding> {
   const started = performance.now();
-  const limit = 60_000;
-  const stop = AbortSignal.any([signal, AbortSignal.timeout(limit)]);
+  const limit = limits.callSeconds * 1000;
+  const timer = AbortSignal.timeout(limit);
+  const stop = AbortSignal.any([signal, timer]);
   const context = assemble(model, input, Date.now() + limit, limits);
   const selection = selectModel(context.policy, context, charge(limits), Date.now());
   if (selection.kind !== 'selected') throw new AttemptError('Model or input outside limits: contextBytes');
@@ -109,6 +110,8 @@ export async function runOnce(model: LanguageModelV4, input: Input, signal: Abor
     return { kind: 'cancel' };
   }, stop);
 
+  if (stop.aborted && stop.reason === timer.reason) throw new AttemptError(
+    `Provider timeout after ${limits.callSeconds} s: the limit is callSeconds, or AGENT_LIMITS_<PROFILE>_CALL_SECONDS`);
   if (stop.aborted) throw new AttemptError(stop.reason?.name === 'TimeoutError' ? 'Provider timeout' : 'Cancelled');
   if (exit !== 'ended' || !answer || !usage) throw new AttemptError(failure);
   return { attemptId: input.attemptId, provider: model.provider, model: model.modelId,

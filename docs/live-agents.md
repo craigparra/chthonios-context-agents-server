@@ -47,11 +47,14 @@ Each profile may set its limits. A profile is one model at one provider, so the 
 | --- | --- | --- |
 | `contextBytes` | The whole input of one call: persona, skills, materials and question, in UTF-8 bytes | 262144 |
 | `outputBytes` | The reply of one call. It is also the reply's token limit, which leaves room for hidden reasoning | 32768 |
+| `callSeconds` | How long one model call may take, in seconds. At most 900 | 300 |
 | `dailyCalls` | Model calls in any 24 hours on this profile | None. Only the settings' `daily` applies |
 
-The environment overrides each field: `AGENT_LIMITS_<PROFILE>_CONTEXT_BYTES`, `AGENT_LIMITS_<PROFILE>_OUTPUT_BYTES` and `AGENT_LIMITS_<PROFILE>_DAILY_CALLS`. `<PROFILE>` is the profile's name in capitals, with every character other than `A-Z` and `0-9` as `_`, so profile `a-b` reads `AGENT_LIMITS_A_B_CONTEXT_BYTES`. An empty variable counts as unset. A value that isn't a whole number above zero stops the agent server at start, naming the variable.
+The environment overrides each field: `AGENT_LIMITS_<PROFILE>_CONTEXT_BYTES`, `AGENT_LIMITS_<PROFILE>_OUTPUT_BYTES`, `AGENT_LIMITS_<PROFILE>_CALL_SECONDS` and `AGENT_LIMITS_<PROFILE>_DAILY_CALLS`. `<PROFILE>` is the profile's name in capitals, with every character other than `A-Z` and `0-9` as `_`, so profile `a-b` reads `AGENT_LIMITS_A_B_CONTEXT_BYTES`. An empty variable counts as unset. A value that isn't a whole number above zero, or a `CALL_SECONDS` above 900, stops the agent server at start, naming the variable.
 
-An input over `contextBytes` fails with `task input` and the detail `contextBytes`, before any call is counted. A reply that reaches `outputBytes` fails with the detail `Reply reached the output limit: outputBytes`. A call must also fit the model's own context window, which the agent server doesn't know.
+An input over `contextBytes` fails with `task input` and the detail `contextBytes`, before any call is counted. A reply that reaches `outputBytes` fails with the detail `Reply reached the output limit: outputBytes`. A call over `callSeconds` fails with a detail that starts `Provider timeout after`. A task asks such a call once more, as it does any unusable reply, so one run can take twice the limit. A waiting request is not started while others hold every place. Stopping the agent server cancels its calls at once. The provider, or a proxy on the way, may have a shorter limit of its own.
+
+A call must also fit the model's own context window, which the agent server doesn't know.
 
 ### Verify the answer changes
 
@@ -67,7 +70,7 @@ printf '%s\n' 'const ledgerId = order.invoiceReference' |
 
 Check for `orderNumber` then `invoiceReference`. Each success prints one JSON record on stdout. Compare `attemptId`, `provider` (SDK driver), `model`, `elapsedMs` and `usage`. The compatible driver reports each missing token count as `unknown`. The pinned Anthropic SDK requires both counts and rejects a response that omits them. The sole citation in `evidence` must name the new attempt and carry the SHA-256 revision of its exact input. The command checks that citation. Check the answer itself against the code.
 
-The command makes at most one generation, with no retries or fallback. Exit 2 means to check flags, profile, key or input. Exit 1 indicates a failed attempt, including an invalid model decision, a mismatched citation, cancellation or the 60-second timeout. Look for the attempt ID and failure category on stderr. To switch to a separately configured direct Claude account, use `--profile reasoning` with `ANTHROPIC_API_KEY` available.
+The command makes at most one generation, with no retries or fallback. Exit 2 means to check flags, profile, key or input. Exit 1 indicates a failed attempt, including an invalid model decision, a mismatched citation, cancellation or a call over the profile's `callSeconds`. The command applies no other limit of the profile. Look for the attempt ID and failure category on stderr. To switch to a separately configured direct Claude account, use `--profile reasoning` with `ANTHROPIC_API_KEY` available.
 
 ### Live results
 

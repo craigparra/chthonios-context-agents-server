@@ -14,7 +14,7 @@ import { connect, loadTask, writtenMaterial } from '../src/live/chthonios.ts';
 import { readSnapshot, type Snapshot, type Stmt } from '@chthonios/context-agents/src/checks/snapshot.js';
 import { writeClaim, writeUnit, type Written } from '@chthonios/context-agents/src/checks/write.js';
 import { recordVerdict } from '@chthonios/context-agents/src/checks/verdict.js';
-import { resolveProfile, type Profile } from '../src/live/provider.ts';
+import { DEFAULT_LIMITS, limitsFor, resolveProfile, type Profile } from '../src/live/provider.ts';
 import { judge } from '../src/live/tasks.ts';
 
 export type Edit =
@@ -235,6 +235,7 @@ async function main() {
   if (!profile) throw Error('No profile ' + values.profile);
   const resolve = (id: string) => resolveProfile(profile, process.env, id);
   resolve('preflight');
+  const limits = { ...DEFAULT_LIMITS, callSeconds: limitsFor(values.profile, profile, process.env).callSeconds };
   const parallel = Number(values.parallel ?? 4);
   if (!(Number.isInteger(parallel) && parallel >= 1)) throw Error('--parallel takes a whole number of cases, 1 or more');
 
@@ -285,9 +286,10 @@ async function main() {
       const prepared = { ...w, question: which };
       const meter = { cost: 0 };
       const model = counted(meter, fixed(tasks[which]) + Buffer.byteLength(w.text));
-      const out = await judge(model, tasks[which], [source], AbortSignal.timeout(180_000), {
+      // Each call is limited by callSeconds, so nothing else cuts a judgement.
+      const out = await judge(model, tasks[which], [source], new AbortController().signal, {
         affordable: () => true, spend: () => {},
-      }, undefined, undefined, async (judgement) => {
+      }, undefined, limits, async (judgement) => {
         // As the route's record step does, an answer that makes no Verdict is asked for once more.
         const said = recordVerdict({ request: { refs: [ref] }, prepared, judgement });
         return 'refused' in said ? said.refused : undefined;

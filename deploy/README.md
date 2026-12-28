@@ -67,8 +67,8 @@ claude
 | `CHTHONIOS_TAG`, `AGENTS_TAG` | `unstable` |
 | `EVAL_TAG` | `0.1.8` |
 | `AGENT_DAILY_CALLS` | The settings' `daily`: model calls in any 24 hours, across all profiles |
-| `AGENT_LIMITS_ROUTINE_CONTEXT_BYTES`, `AGENT_LIMITS_ROUTINE_OUTPUT_BYTES`, `AGENT_LIMITS_ROUTINE_DAILY_CALLS` | The `routine` profile's [limits](../docs/live-agents.md#limits) |
-| `AGENT_LIMITS_FRONTIER_CONTEXT_BYTES`, `AGENT_LIMITS_FRONTIER_OUTPUT_BYTES`, `AGENT_LIMITS_FRONTIER_DAILY_CALLS` | The `frontier` profile's limits |
+| `AGENT_LIMITS_ROUTINE_CONTEXT_BYTES`, `AGENT_LIMITS_ROUTINE_OUTPUT_BYTES`, `AGENT_LIMITS_ROUTINE_CALL_SECONDS`, `AGENT_LIMITS_ROUTINE_DAILY_CALLS` | The `routine` profile's [limits](../docs/live-agents.md#limits) |
+| `AGENT_LIMITS_FRONTIER_CONTEXT_BYTES`, `AGENT_LIMITS_FRONTIER_OUTPUT_BYTES`, `AGENT_LIMITS_FRONTIER_CALL_SECONDS`, `AGENT_LIMITS_FRONTIER_DAILY_CALLS` | The `frontier` profile's limits |
 
 [`config/`](config) holds the [task settings](../docs/named-tasks.md#configure) and [model profiles](../docs/live-agents.md#configure-a-profile). Tasks may read any namespace. To limit them, list the namespaces in `namespaces` and restart `agents`. The `frontier` profile uses Claude and needs `ANTHROPIC_API_KEY`. The stack runs `routine` unless you change `profile`.
 

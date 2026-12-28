@@ -148,6 +148,16 @@ async function stage<T>(name: string, work: () => Promise<T>): Promise<T> {
   }
 }
 
+// An error's status and reason, for the log. Only messages this server or its Chthonios client wrote are repeated:
+// another error's message may quote a body, so only its name and code are given.
+function whyFailed(error: unknown) {
+  const { message = '', name = 'Error', cause } = (error ?? {}) as { message?: string; name?: string; cause?: { code?: unknown } };
+  const ours = /^Chthonios \S+ HTTP [0-9]{3}$|^Unverified request$/.test(message);
+  const status = (ours && / HTTP ([0-9]{3})$/.exec(message)?.[1]) || 'none';
+  const code = typeof cause?.code === 'string' && /^[A-Z0-9_]+$/.test(cause.code) ? ' ' + cause.code : '';
+  return `status ${status}: ${ours ? message : name + code}`;
+}
+
 // Enacts named tasks. Requests arrive as Events from Chthonios and results go back to it.
 export function taskServer(
   c: z.infer<typeof taskSettings>,
@@ -271,13 +281,16 @@ export function taskServer(
     if (c.namespaces && !namespaces.every((ns) => c.namespaces!.includes(ns))) throw new Failure('namespace');
   }
 
-  async function enact(event: Publication) {
+  // at.step says what was being done, for the log line of a failure.
+  async function enact(event: Publication, at: { step: string }) {
     const request = event.resource.metadata.name;
     const result = 'result-' + request;
+    at.step = 'looking for a result';
     if ((await store.get(c.requests, kind, result)) !== undefined) {
       counts.duplicates++;
       return;
     }
+    at.step = 'reading the request';
     const context = await committed(event);
     const labels = (event.resource.metadata as { labels?: Record<string, unknown> }).labels;
     // A part of a request that split keeps its label, and the follow-up its step.
@@ -294,6 +307,7 @@ export function taskServer(
       const wanted = await stage('request format', async () => asked.parse(context));
       task = wanted.task;
       // A failure to read the routes leaves the request open, to be taken again.
+      at.step = 'enacting it';
       const route = matchRoute(await routes(), wanted.task);
       praxis = route.praxis;
       Object.assign(given, inputs(route, wanted));
@@ -310,6 +324,7 @@ export function taskServer(
       const detail = error.detail ?? (error.cause instanceof AttemptError || error.cause instanceof ToolError ? error.cause.message : undefined);
       outcome = { failure: error.message, ...(detail && { detail }) };
     }
+    at.step = 'writing the result';
     await store.create({
       apiVersion: core,
       kind,
@@ -322,6 +337,7 @@ export function taskServer(
         context: { request, task, attemptId, publication: event.id, ...given, ...used, ...outcome },
       },
     });
+    at.step = 'reading back the result';
     resource(c.requests, core, kind, result)
       .extend({ spec: z.object({ reason: z.literal(reason), context: z.object({ attemptId: z.literal(attemptId) }) }) })
       .parse(await store.get(c.requests, kind, result));
@@ -546,10 +562,12 @@ export function taskServer(
   function next() {
     while (!stop.signal.aborted && running.size < c.concurrent && queue.length) {
       const event = queue.shift()!;
+      const at = { step: 'starting' };
       const work: Promise<void> = new Promise<void>((done) => setImmediate(done))
-        .then(() => enact(event))
-        .catch(() => {
+        .then(() => enact(event, at))
+        .catch((error) => {
           counts.writeFailed++;
+          console.error(`Event ${event.resource.metadata.name}: failed while ${at.step}, ${whyFailed(error)}`);
         })
         .finally(() => {
           tried.set(event.resource.metadata.name, Date.now());

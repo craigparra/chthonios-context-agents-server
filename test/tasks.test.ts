@@ -680,7 +680,7 @@ test('after a restart, the last day of results still counts against the daily li
 });
 
 test('an input too big for the profile fails with task input, naming the limit, and makes no call', async (t) => {
-  const { calls, send, server, result } = await setup(t, {}, answer, { routine: { contextBytes: 200, outputBytes: 32768 } });
+  const { calls, send, server, result } = await setup(t, {}, answer, { routine: { ...DEFAULT_LIMITS, contextBytes: 200 } });
   const body = request();
   await send(body);
   await server.idle();
@@ -958,4 +958,45 @@ test('a route with a timeout out of range matches nothing', async (t) => {
   await server.idle();
   assert.equal(result(body)!.spec.context.failure, 'route');
   assert.deepEqual(kit.calls, []);
+});
+
+test('a call over its limit is asked once more, and the result says the limit and its setting', { timeout: 10_000 }, async (t) => {
+  const { calls, server, send, result } = await setup(t, {}, () => undefined, { routine: { ...DEFAULT_LIMITS, callSeconds: 1 } });
+  const body = request();
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.reason, 'TaskFailed');
+  assert.match(result(body)!.spec.context.detail, /^Provider timeout after 1 s: the limit is callSeconds/);
+  assert.equal(calls.length, 2);
+});
+
+test('shutdown cancels a stalled call at once, and leaves the request open', { timeout: 10_000 }, async (t) => {
+  const { calls, server, send, result } = await setup(t, {}, () => undefined);
+  const body = request();
+  await send(body);
+  while (!calls.length) await delay(10);
+  const started = performance.now();
+  await server.app.close();
+  assert.ok(performance.now() - started < 2000);
+  assert.equal(result(body), undefined);
+});
+
+test('a write that fails is logged in one line, with the Event, the status and the reason, and nothing it held', async (t) => {
+  const lines: string[] = [];
+  t.mock.method(console, 'error', (line: string) => { lines.push(line); });
+  const { store, server, send } = await setup(t);
+  const create = store.create;
+  store.create = async () => { throw Error('Chthonios /resources HTTP 503'); };
+  const first = request();
+  await send(first);
+  await server.idle();
+  store.create = async () => { throw new SyntaxError('Unexpected token in SECRET BODY'); };
+  const second = request();
+  await send(second);
+  await server.idle();
+  store.create = create;
+  assert.deepEqual(lines, [
+    `Event ${first.metadata.name}: failed while writing the result, status 503: Chthonios /resources HTTP 503`,
+    `Event ${second.metadata.name}: failed while writing the result, status none: SyntaxError`,
+  ]);
 });

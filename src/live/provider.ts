@@ -14,34 +14,45 @@ const profileSchema = z.strictObject({
     .refine(name => !/^x-(api-key|auth|forwarded|real-ip|http-method-override)(-|$)/i.test(name)).optional(),
   contextBytes: z.int().positive().optional(),
   outputBytes: z.int().positive().optional(),
+  callSeconds: z.int().positive().max(900).optional(),
   dailyCalls: z.int().positive().optional(),
 });
 export type Profile = z.infer<typeof profileSchema>;
 
-// How big one model call may be, and how many calls a day a profile may make. A profile is one model at one
-// provider, so these are per model and per provider.
-export type Limits = { contextBytes: number; outputBytes: number; dailyCalls?: number };
-export const DEFAULT_LIMITS: Limits = { contextBytes: 262144, outputBytes: 32768 };
+// How big one model call may be, how long it may take, and how many calls a day a profile may make. A profile is one
+// model at one provider, so these are per model and per provider.
+export type Limits = { contextBytes: number; outputBytes: number; callSeconds: number; dailyCalls?: number };
+export const DEFAULT_LIMITS: Limits = { contextBytes: 262144, outputBytes: 32768, callSeconds: 300 };
+const MOST_SECONDS = 900;
 
 // The profile's limits, each overridden by AGENT_LIMITS_<PROFILE>_<LIMIT> in the environment. <PROFILE> is the
 // profile's name in capitals, with every other character than A-Z and 0-9 as _. An empty variable is unset.
 export function limitsFor(name: string, profile: Profile, env: NodeJS.ProcessEnv): Limits {
   const prefix = 'AGENT_LIMITS_' + name.toUpperCase().replace(/[^A-Z0-9]/g, '_') + '_';
-  const read = (key: string, given: number | undefined) => {
+  const read = (key: string, given: number | undefined, most = Infinity) => {
     const variable = prefix + key;
     // Empty is unset, as Compose passes ${VAR:-} when VAR isn't set.
     const value = env[variable] ?? '';
     if (value === '') return given;
-    if (!/^[1-9][0-9]{0,9}$/.test(value)) throw Error('Invalid ' + variable);
+    if (!/^[1-9][0-9]{0,9}$/.test(value) || Number(value) > most) throw Error('Invalid ' + variable);
     return Number(value);
   };
   const dailyCalls = read('DAILY_CALLS', profile.dailyCalls);
   return {
     contextBytes: read('CONTEXT_BYTES', profile.contextBytes) ?? DEFAULT_LIMITS.contextBytes,
     outputBytes: read('OUTPUT_BYTES', profile.outputBytes) ?? DEFAULT_LIMITS.outputBytes,
+    callSeconds: read('CALL_SECONDS', profile.callSeconds, MOST_SECONDS) ?? DEFAULT_LIMITS.callSeconds,
     ...(dailyCalls !== undefined && { dailyCalls }),
   };
 }
+
+// Node's fetch gives up after 300 seconds without headers, or between two parts of a body. callSeconds is the only
+// limit on a call, so those are turned off for the request. Everything else is left to Node's own dispatcher.
+type Dispatch = { dispatch(options: object, handler: unknown): boolean };
+const patient: Dispatch = {
+  dispatch: (options, handler) => (globalThis as unknown as Record<symbol, Dispatch>)[Symbol.for('undici.globalDispatcher.1')]!
+    .dispatch({ ...options, headersTimeout: 0, bodyTimeout: 0 }, handler),
+};
 
 export function resolveProfile(profile: Profile, env: NodeJS.ProcessEnv, attemptId: string): LanguageModelV4 {
   const parsed = profileSchema.safeParse(profile);
@@ -62,7 +73,7 @@ export function resolveProfile(profile: Profile, env: NodeJS.ProcessEnv, attempt
     const headers = new Headers(init?.headers);
     headers.set('user-agent', 'chthonios-context-agents-server/0.1 ' + (headers.get('user-agent') ?? ''));
     if (sessionHeader) headers.set(sessionHeader, attemptId);
-    return fetch(input, { ...init, headers, redirect: 'error' });
+    return fetch(input, { ...init, headers, redirect: 'error', dispatcher: patient } as RequestInit);
   };
   const options = { baseURL: url.href, apiKey: key, fetch: send };
   if (driver === 'anthropic') return createAnthropic(options)(model);

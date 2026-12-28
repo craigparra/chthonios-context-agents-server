@@ -4,7 +4,7 @@ import { eventApp } from '../dispatch/http.ts';
 import { nativeType, type Publication, type Source } from '../dispatch/publication.ts';
 import { compile, type Subscription } from '../dispatch/subscriptions.ts';
 import { core, identifier, loadItem, readStatement, resource, type Store } from './chthonios.ts';
-import type { LanguageModelV4 } from './provider.ts';
+import { DEFAULT_LIMITS, type LanguageModelV4 } from './provider.ts';
 import { runOnce } from './run.ts';
 
 export const settings = z.strictObject({
@@ -118,7 +118,8 @@ export async function triggered(
   token: string,
   store: Store,
   publisher: Store,
-  resolve: (id: string) => LanguageModelV4
+  resolve: (id: string) => LanguageModelV4,
+  callSeconds = DEFAULT_LIMITS.callSeconds
 ) {
   if (!token.trim()) throw Error('Missing sender credential');
   const auth = Buffer.from('Bearer ' + token);
@@ -182,7 +183,8 @@ export async function triggered(
           question:
             'Follow the supplied skill. Which property is assigned to ledgerId? Cite only the Statement.',
         },
-        stop.signal
+        stop.signal,
+        { ...DEFAULT_LIMITS, callSeconds }
       );
       success = true;
     } catch {

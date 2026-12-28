@@ -45,7 +45,7 @@ async function start() {
   const kit = tasks ? toolkit() : undefined;
   const { app, ...started } = tasks
     ? { ...taskServer(tasks, AGENT_SENDER_TOKEN, store, publisher, models, kit!, (profile) => limits[profile] ?? DEFAULT_LIMITS), requests: tasks.requests }
-    : await triggered(settings.parse(raw), AGENT_SENDER_TOKEN, store, publisher, model);
+    : await triggered(settings.parse(raw), AGENT_SENDER_TOKEN, store, publisher, model, limits[config.profile]!.callSeconds);
   if (kit) app.addHook('onClose', () => kit.close());
   const url = await app.listen({ host: process.env.AGENT_HOST || '127.0.0.1', port: config.port });
   console.log(JSON.stringify({ url, ...started }));

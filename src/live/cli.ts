@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { parseUnique } from '../json.ts';
-import { resolveProfile, type Profile } from './provider.ts';
+import { DEFAULT_LIMITS, limitsFor, resolveProfile, type Profile } from './provider.ts';
 import { AttemptError, runOnce } from './run.ts';
 
 async function readInput(signal: AbortSignal) {
@@ -29,6 +29,7 @@ export async function main(args: string[], env: NodeJS.ProcessEnv): Promise<numb
   const attemptId = randomUUID();
   const cancel = new AbortController();
   const interrupt = () => cancel.abort();
+  // For reading the profiles and stdin. The model call has its own limit, the profile's callSeconds.
   const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(60_000)]);
   process.once('SIGINT', interrupt);
   process.once('SIGTERM', interrupt);
@@ -47,20 +48,24 @@ export async function main(args: string[], env: NodeJS.ProcessEnv): Promise<numb
       throw Error();
     }
     failure = 'Check the provider profile and its API key environment variable';
-    const model = resolveProfile((profiles as Record<string, Profile>)[profile]!, env, attemptId);
+    const chosen = (profiles as Record<string, Profile>)[profile]!;
+    const model = resolveProfile(chosen, env, attemptId);
+    const { callSeconds } = limitsFor(profile, chosen, env);
     failure = 'Supply nonblank UTF-8 on stdin (up to 8192 bytes)';
     const text = await readInput(signal);
     signal.throwIfAborted();
     code = 1;
     failure = 'Agent attempt failed';
-    const finding = await runOnce(model, { attemptId, text, question }, signal);
+    const finding = await runOnce(model, { attemptId, text, question }, cancel.signal,
+      { ...DEFAULT_LIMITS, callSeconds });
     process.stdout.write(JSON.stringify(finding) + '\n');
     return 0;
   } catch (error) {
-    if (signal.aborted) {
+    if (error instanceof AttemptError && !cancel.signal.aborted) failure = error.message;
+    else if (signal.aborted) {
       code = 1;
       failure = signal.reason?.name === 'TimeoutError' ? 'Attempt timed out' : 'Cancelled';
-    } else if (error instanceof AttemptError) failure = error.message;
+    }
     process.stderr.write(attemptId + ' ' + failure + '\n');
     return code;
   } finally {
