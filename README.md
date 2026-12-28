@@ -1,84 +1,103 @@
-# Chthonios Context Agents Server
+# chthonios-context-agents-server
 
-Chthonios Context Agents Server runs agents on top of [Chthonios Context](https://github.com/craigparra/chthonios-context). Context defines the knowledge model. [Chthonios](https://github.com/craigparra/chthonios) stores the resources, enforces access and publishes changes.
+The agent server does background work for people who use [Chthonios](https://github.com/craigparra/chthonios), a server
+that stores resources and context graphs. A request names a task, such as reviewing a poem or checking a claim against
+its source. The agent server runs the model or tool the task needs, and writes the result back to Chthonios.
 
-The server responds to events that Chthonios publishes and writes its results back to Chthonios. **Clients never connect to it.** You talk to [the secretary](docs/secretary.md) in your own CLI session.
+```text
+your CLI session             Chthonios                   agent server
+the secretary     ──MCP──>   stores the request  ─────>  runs the model or tool
+                  <──MCP──   stores the result   <─────  writes the result
+```
 
-**Status** — [Development prototype](VERSION). Identity, supervised execution, memory formation, bounded retrieval, class memory, preservation and HTTP dispatch run locally. The listener uses a real loopback socket and the supervisor launches real child processes. Tests use an in-memory Chthonios service, synthetic principals and local provider fixtures. The [triggered analyst](docs/triggered-analyst.md) also runs against live Chthonios services. There is no published release.
+You never connect to the agent server. You ask [the secretary](docs/secretary.md), a skill in your own CLI session, and
+only Chthonios talks to the agent server.
 
-## Ask an analyst about one input
+It knows no task by name. Each task is an `AgentRoute`, a resource that Chthonios stores. A *praxis* is a set of routes
+with the skills they use, so you add tasks by installing one. Nothing is rebuilt or restarted.
 
-The supervised worker made its [first live call](docs/live-agents.md#live-results) through the AI SDK using DeepSeek V4.1 Flash on OpenCode Go. It identified the field Ledger reads and cited the exact input revision. Both supported drivers have also passed local HTTP checks.
+## Start
 
-After installing dependencies and [configuring a profile and key](docs/live-agents.md#configure-a-profile), send a public snippet to the selected model. Each invocation can incur a charge.
+Ask a model one question about one line of code. This runs a worker as the server does, and needs no Chthonios. You need
+Node.js 24 and an [OpenCode](https://opencode.ai) key.
 
-```sh
+```zsh
+git clone https://github.com/craigparra/chthonios-context-agents-server.git
+cd chthonios-context-agents-server
+npm ci
+export CHTHONIOS_AGENT_PROFILES="$PWD/deploy/config/profiles.json"
+read -rs 'OPENCODE_API_KEY?OpenCode key: ' && export OPENCODE_API_KEY
+```
+
+The next command sends the line to the provider, which may charge for it.
+
+```zsh
 printf '%s\n' 'const ledgerId = order.orderNumber' |
   npm run --silent agent -- --live --profile routine --question 'Which field does Ledger read?'
 ```
 
-Look for `orderNumber` and a citation to this input. Change `--profile` to switch connections. For HTTP delivery, use `npm start -- /path/to/assignment.json` after [preparing an assignment](docs/triggered-analyst.md#repeat-the-demonstration).
+It prints one line of JSON. The answer names `orderNumber`, and `evidence` cites the text you sent. To use Claude instead,
+export `ANTHROPIC_API_KEY` and give `--profile frontier`.
 
-## Run the container
+[Run the whole stack](deploy/README.md) continues from here. It starts Chthonios, the service that scores evidence and the
+agent server with Docker Compose, then adds tasks.
 
-The [container guide](docs/container.md) covers configuration, networking and image tags. The image runs the same listener as `npm start`.
+The Chthonios repositories are pre-release and move together. Changes break things, so use the newest of each.
 
-## Run the prototype
+## Before you expose it
 
-Use Node.js 24 and npm from this repository’s root.
+- **Publish no port.** Only Chthonios should reach the agent server. Keep both on
+  [a private network](docs/container.md#network).
+- **Any task may read any namespace** until you [list the ones it may](docs/named-tasks.md#configure).
+- **Judging code isn't contained.** If you add [the judge's tools](docs/container.md#judge-bodies-here) to the image, a
+  task can run code that a model wrote, in the container that holds your keys. The published image has none of those tools.
+
+## What a task can do
+
+A route takes one or more of these steps.
+
+| Step | Does |
+|------|------|
+| Prepare | Calls a tool from the [toolkit](https://github.com/craigparra/chthonios-context-agents) to gather what the task needs |
+| Enact | Has a model follow a released skill, as a persona. A task that judges can run up to five times and count the votes |
+| Split | Turns one request into many. A rule can ask for a last step when every part has a result |
+| Record | Stores the answer as a resource, such as a verdict on a claim |
+
+A route with only a tool calls no model. Each model call runs in a worker process that never holds the provider key, within
+the [limits](docs/live-agents.md#limits) of its profile.
+
+## Documentation
+
+| To | Read |
+|----|------|
+| Run everything and install a praxis | [Run the whole stack](deploy/README.md) |
+| Configure the image, git delivery or the judge | [Run in a container](docs/container.md) |
+| Write a route, or look up its fields | [Named tasks](docs/named-tasks.md) |
+| Set up models, keys and limits | [Live agents](docs/live-agents.md) |
+| Understand how requests are made | [The secretary](docs/secretary.md) |
+| Understand the design | [Architecture](docs/architecture.md) |
+
+The repository also holds rehearsals of longer-term ideas: [memory](docs/memory.md), [retrieval](docs/retrieval.md),
+[shared lessons](docs/class-memory.md) and [preservation](docs/preservation.md). They run only in tests, against a
+simulated Chthonios.
+
+## Test
 
 ```sh
-npm ci
 npm test
 ```
 
-This type-checks the TypeScript sources and runs the full suite. Once dependencies are installed, the tests need no credentials, live model, broker or adjacent checkout.
+This checks the types and runs the tests. They need no key and call no model.
 
-| Start here | What to look for |
-| --- | --- |
-| [3.1 · Identity and lifecycle](docs/identity-and-lifecycle.md) | Two clients recover one standing appointment. The Secretariat retains its outstanding review and the original attribution of two archived analysts’ findings. |
-| [3.2 · Execute a commission](docs/execution.md) | A supervised worker loads a pinned skill, reads Ledger mapping revision 7 and cites it. The service accounts for one attempt and its budget. |
-| [3.3b · Recover two recollections](docs/memory.md) | A Ledger analyst runs out of budget. A replacement client recovers the analyst’s judgement and an independent account of the failure. |
-| [3.3c · Reconsider the Orders plan](docs/retrieval.md) | The Secretariat commissions the Librarian. A new Ledger counterexample prevents approval even when its publication is lost. |
-| [3.3d · Learn a shared lesson](docs/class-memory.md) | Billing checks a Ledger alias, challenges the technique and traces the contract after two Orders analysts retire. |
-| [3.3e · Follow an archived citation](docs/preservation.md) | The Secretariat checks Ledger revision 7 after the analyst retires. Compare a missing copy with an authorised destruction. |
-| [3.4 · Dispatch a publication](docs/agent-dispatch.md) | Send a native Event to `POST /events`. Verify an empty `202`, one scoped observation and zero model calls. |
+## Related repositories
 
-For the handoff from dispatch to execution, run `node --test test/dispatch.test.ts`. A native publication and an explicit workflow notification can satisfy the same wait. Both receive an acknowledgement while one worker handles the commission.
+| Repository | Holds |
+|------------|-------|
+| [`chthonios`](https://github.com/craigparra/chthonios) | The server that stores resources and publishes their changes |
+| [`chthonios-context`](https://github.com/craigparra/chthonios-context) | The context pack: vocabularies, kinds and the service that scores evidence |
+| [`chthonios-context-agents`](https://github.com/craigparra/chthonios-context-agents) | The toolkit: skills, the MCP server and the `chth-ctx` command |
+| [`chthonios-context-praxes`](https://github.com/craigparra/chthonios-context-praxes) | Praxes to install |
 
-## How the pieces fit
+## License
 
-Follow [one Ledger review](docs/architecture.md) from an analyst’s finding to the Secretariat’s outstanding duty. The walkthrough shows which parts run today and how memory and dispatch will work together.
-
-Fastify accepts the native JSON resource with CloudEvents metadata in HTTP headers. The [dispatcher](src/dispatch/dispatcher.ts) matches locally cached subscriptions without model calls. A match can record an observation, resume an existing commission or request commissioning. Each response needs current authority. Only resumption can launch a worker.
-
-Delivery is best effort. An accepted publication can be lost. A replacement client can recover records while the same test service remains available. Recovery after loss of that service is untested.
-
-| Component | Responsibility |
-| --- | --- |
-| Chthonios service | Store resources and memory graphs, identify principals, enforce access and publish resource changes. |
-| `chthonios-context` | Define the vocabulary, kinds and schemas exposed by the service. |
-| `chthonios-context-agents` | Provide the kit, skills, MCP tools and offline measurement workflows. |
-| `chthonios-context-agents-server` | Manage appointments, dispatch events, supervise execution and check mandates and budgets. |
-
-## Roadmap and design
-
-The [memory rehearsal](docs/memory.md) follows the [3.3b design](docs/superpowers/specs/2026-12-16-memory-formation-design.md). It retrieves individual verified entries. The [3.3c rehearsal](docs/retrieval.md) adds bounded retrieval and conditional decisions. The [roadmap](docs/architecture.md#memory-and-continuity) follows a shared lesson through class memory and a citation through preservation.
-
-Broader restart and scale checks follow the first live demonstrations. The prototype already exercises HTTP dispatch (3.4) and one bounded research commission (3.5). Scheduling and general commissioning remain open. Cross-repository links assume adjacent checkouts. The prototype tests run independently.
-
-- [Memory implementation plan](docs/superpowers/plans/2026-12-16-memory-formation.md) and [working notes](docs/superpowers/notes/2026-12-16-memory-model.md)
-- [Memory vocabulary](../chthonios-context/memory/index.md) and [Ledger claims and corrections](../chthonios-context/memory/examples/README.md)
-- [Commitments and custody](docs/commitments-and-custody.md) and the [context pack’s Orders examples](../chthonios-context/commitment/examples/README.md)
-- [Chthonios ResourceScope contract](../chthonios/docs/iac/resource-scope-contract.md) for the live conditional decision checks
-- [Agent identity under the platform constitution](docs/superpowers/specs/2026-12-15-agent-identity-and-lifecycle-design.md)
-- [Supervised execution design](docs/superpowers/specs/2026-12-15-agent-execution-design.md)
-- [HTTP delivery scope and checks](docs/http-dispatch.md)
-- [HTTP dispatch and subscriptions design](docs/superpowers/specs/2026-12-16-agent-http-dispatch-design.md)
-- [Launch 2 coordination discussion](docs/launch-2-agent-coordination.md) · historical reference for rules, routes and Knative
-
-With the toolkit checked out alongside this repository, see the [Phase 3 roadmap](../chthonios-context-agents/docs/chthonios-vision.md#the-agent-server) and [logical resource model](../chthonios-context-agents/docs/superpowers/specs/2026-12-15-agent-resource-model.md).
-
-## Licence
-
-[MIT](LICENSE) © 2026 Craig Parravicini.
+[MIT](LICENSE)
