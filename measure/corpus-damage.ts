@@ -84,7 +84,7 @@ export function checkCases(cases: Case[]) {
     if (c.claim) refuse('has text, so takes no claim');
     if (!c.unit) refuse('has text but no unit');
     if (!c.text.trim()) refuse('has an empty text');
-    if (!(['apiVersion', 'kind', 'namespace', 'name'] as const).every((k) => c.source?.[k]))
+    if (!(['apiVersion', 'kind', 'namespace', 'name'] as const).every((k) => typeof c.source?.[k] === 'string' && c.source[k]))
       refuse('has text but no source with apiVersion, kind, namespace and name');
     if (!/^[0-9a-f]{64}$/.test(c.sourceDigest ?? '')) refuse('has text but no sourceDigest of 64 hex digits');
   }
@@ -102,6 +102,7 @@ export async function snapshotFor(set: CaseSet, reader: unknown): Promise<Snapsh
 
 // A stored text as the judge's input. The omission check looks only in the passages, so the section, the claims and the
 // units' labels are taken off, which leaves what writeUnit gives as context.
+// Use the toolkit's passagesOf instead, once the dependency exports it.
 function stored(c: Case): Extract<Written, { text: string }> {
   const passages = c.text!.split(/^Claim \S+:\n- /m)[0]!
     .replace(/^Section: .*\n/, '')

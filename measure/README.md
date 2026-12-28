@@ -37,6 +37,8 @@ script reads no corpus, and still loads the judges from Chthonios:
 node measure/corpus-damage.ts --live --profile NAME judge-cases.json
 ```
 
+A results file written with `--out` holds each case's text, so it is as private as the cases.
+
 ## How well the evidence check does
 
 Measured on 20 December 2026 with `deepseek-v4.1-flash`, three runs for each claim.

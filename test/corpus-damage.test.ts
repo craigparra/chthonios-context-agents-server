@@ -185,6 +185,8 @@ test('a case that mixes text and edits, or lacks its source, is refused before a
     [{ kind: 'exception' }, /kind missed/],
     [{ source: undefined }, /source/],
     [{ source: { ...source, name: '' } }, /source/],
+    [{ source: { ...source, namespace: 7 as unknown as string } }, /source/],
+    [{ source: { ...source, kind: ['Document'] as unknown as string } }, /source/],
     [{ sourceDigest: undefined }, /sourceDigest/],
     [{ sourceDigest: 'abc' }, /sourceDigest/],
     [{ unit: undefined }, /unit/],
@@ -200,6 +202,18 @@ test('a case that mixes text and edits, or lacks its source, is refused before a
     }), says);
   }
   assert.equal(calls, 0);
+});
+
+test('a missed case stops at the budget, and is charged its worst cost when the judge throws', async () => {
+  const c = await missed();
+  let calls = 0;
+  const results = await measure(undefined, undefined, [c, c, c], {
+    judge: async () => { calls++; throw new Error('rate limited'); }, worst: () => 2, budget: 5, parallel: 1,
+  });
+  assert.equal(calls, 2);
+  assert.deepEqual(results.map((r) => r.complete && 'verdict' in r.complete && [r.complete.verdict, r.complete.cost]),
+    [['failed', 2], ['failed', 2], undefined]);
+  assert.equal(results[2]!.unrun, true);
 });
 
 test('a file of only missed cases needs no namespace and reads no corpus', async () => {
