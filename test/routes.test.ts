@@ -71,3 +71,10 @@ test('a timeout outside 1 to 3600 is refused', () => {
   for (const timeout of [0, 3601, 1.5, -1, 'abc', '', '0', '3601', '10000', '1.5', ' 5', '5s', '0420', null, true, [5]])
     assert.throws(() => parseRoute(route({ task: 't', tool: 'x', emit: 'result', timeout })), Error, JSON.stringify(timeout));
 });
+
+// The Chthonios server sends null for the labels of a resource that has none.
+test('a route without labels is read', () => {
+  const route = parseRoute({ metadata: { name: 'plain', labels: null }, spec: { agent: { task: 'plain', tool: 'a_tool', emit: 'result' } } });
+  assert.equal(route.task, 'plain');
+  assert.equal(route.praxis, undefined);
+});
