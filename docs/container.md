@@ -24,7 +24,7 @@ Supply secrets as environment variables.
 
 A route may name the toolkit's tool `deliver_flow`, which commits a flow's package and pushes it with git. The image
 holds git and ssh. The toolkit reads where to push from these variables, which the agent server hands to it by name
-and never reads itself. The toolkit's [flow page](../../chthonios-context-agents/docs/flow.md#deliver-a-flow) says
+and never reads itself. The toolkit's [flow page](https://github.com/craigparra/chthonios-context-agents/blob/main/docs/flow.md#deliver-a-flow) says
 what each may hold.
 
 | Variable | Means |

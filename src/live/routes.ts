@@ -40,7 +40,7 @@ const named = z.object({ name });
 // Whole seconds. The kind stores a literal, so a number may arrive as its digits.
 const seconds = z.union([z.number(), z.string().regex(/^[1-9][0-9]{0,3}$/).transform(Number)]).pipe(z.number().int().min(1).max(3600));
 const shape = z.object({
-  metadata: z.object({ name, labels: z.record(z.string(), z.unknown()).optional() }),
+  metadata: z.object({ name, labels: z.record(z.string(), z.unknown()).nullish() }),
   spec: z.object({
     agent: z.object({
       task: name,
