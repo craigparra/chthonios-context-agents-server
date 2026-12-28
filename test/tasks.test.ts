@@ -12,10 +12,10 @@ const answer = (call: Call) =>
   JSON.stringify({ kind: 'answer', answer: 'orderNumber', evidence: [submitted(call).ref] });
 
 async function setup(t: TestContext, options: object = {}, respond: (call: Call) => string | undefined = answer,
-  limits: Record<string, Limits> = {}, before: (records: Map<string, unknown>) => void = () => {}) {
+  limits: Record<string, Limits> = {}, before: (records: Map<string, unknown>) => void = () => {}, status = 200) {
   const f = fixture();
   add(f.records, 'task-ledger-field', 'Skill', 'SKILL.md', 'PersonaProfile/analyst');
-  const { calls, routine } = await endpoint(t, respond);
+  const { calls, routine } = await endpoint(t, respond, status);
   const frontier = await endpoint(t, respond);
   const kit = fakeKit(f.records);
   const profiles: Record<string, typeof routine> = { routine, frontier: frontier.routine };
@@ -1052,4 +1052,16 @@ test('a pull that keeps failing is logged once, and again only after one that wo
   await ask();
   const line = 'Looking for open requests failed, status 503: Chthonios /namespaces/context-requests/Event HTTP 503';
   assert.deepEqual(lines, [line, line]);
+});
+
+test('a request the provider refuses outright is not asked again, and one it may take later is', async (t) => {
+  for (const [status, asked] of [[400, 1], [401, 1], [403, 1], [404, 1], [413, 1], [422, 1], [408, 2], [429, 2], [500, 2], [529, 2]] as const) {
+    const { calls, server, send, result } = await setup(t, {}, () => 'refused', {}, () => {}, status);
+    const body = request();
+    await send(body);
+    await server.idle();
+    const { context } = result(body)!.spec;
+    assert.deepEqual([calls.length, context.calls], [asked, asked], String(status));
+    assert.match(context.detail, new RegExp(`^Provider request failed: HTTP ${status}`));
+  }
 });

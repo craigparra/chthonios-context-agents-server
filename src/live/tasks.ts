@@ -7,7 +7,7 @@ import { ToolError, type Kit } from './kit.ts';
 import { AGENT, argsFor, Failure, matchRoute, parseRoute, refsRead, type Route } from './routes.ts';
 import type { Material } from '../execution/context.ts';
 import type { LanguageModelV4, Limits } from './provider.ts';
-import { AttemptError, fits, runOnce, type Finding } from './run.ts';
+import { AttemptError, fits, RefusedRequest, runOnce, type Finding } from './run.ts';
 
 export const taskSettings = z.strictObject({
   requests: identifier, // the namespace that holds requests and results
@@ -105,7 +105,8 @@ type Run = { attemptId: string; verdict?: string; answer: string; retried?: stri
 export type Outcome = Pick<Finding, 'provider' | 'model' | 'evidence' | 'answer'> & Partial<Finding> & {
   verdict?: string; votes?: Record<string, number>; runs?: Run[];
 };
-// Runs a judging task as often as it declares, tries an unusable reply once more, and tallies the verdicts.
+// Runs a judging task as often as it declares, tries a failed call or an unusable reply once more, and tallies the
+// verdicts. A request the provider refuses outright is not tried again.
 // accept may refuse a reply, which is then unusable. The task server and the scripts in measure/ share it.
 export async function judge(
   resolve: (id: string) => LanguageModelV4, task: Task, sources: Material[],
@@ -133,7 +134,7 @@ export async function judge(
           return await attempt(i ? randomUUID() : attemptId);
         } catch (error) {
           // An unusable reply says nothing about the question, so ask once more.
-          if (!(error instanceof AttemptError) || stop.aborted || !budget.affordable(1)) throw error;
+          if (!(error instanceof AttemptError) || error instanceof RefusedRequest || stop.aborted || !budget.affordable(1)) throw error;
           budget.spend(1);
           return { ...(await attempt(randomUUID())), retried: error.message };
         }

@@ -100,6 +100,9 @@ function unusable({ finish, bytes = 0 }: Said, output: number | undefined, outpu
 }
 
 export class AttemptError extends Error {}
+// The provider refused the request itself, so asking again would only spend another call.
+export class RefusedRequest extends AttemptError {}
+const REFUSED = [400, 401, 403, 404, 413, 422];
 
 // Whether the input fits the limits, checked before any call is counted.
 export function fits(model: LanguageModelV4, input: Input, limits: Limits = DEFAULT_LIMITS) {
@@ -159,7 +162,10 @@ export async function runOnce(model: LanguageModelV4, input: Input, signal: Abor
     `Provider timeout after ${limits.callSeconds} s: the limit is callSeconds, or AGENT_LIMITS_<PROFILE>_CALL_SECONDS`);
   if (stop.aborted) throw new AttemptError(stop.reason?.name === 'TimeoutError' ? 'Provider timeout' : 'Cancelled');
   // With no reason of its own, the worker's end says whether it started, stopped or was sent what it wouldn't take.
-  if (exit !== 'ended' || !answer || !usage) throw new AttemptError(failure === 'Worker failed' ? `${failure}: ${exit}` : failure);
+  if (exit !== 'ended' || !answer || !usage) {
+    const Reason = REFUSED.includes(said.status!) ? RefusedRequest : AttemptError;
+    throw new Reason(failure === 'Worker failed' ? `${failure}: ${exit}` : failure);
+  }
   return { attemptId: input.attemptId, provider: model.provider, model: model.modelId,
     elapsedMs: Math.round(performance.now() - started), usage, ...answer };
 }
