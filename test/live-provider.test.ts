@@ -91,3 +91,19 @@ test('a slow reply is not cut by the limits fetch has of its own', { timeout: 10
   const reply = await generateText({ model: resolveProfile(routine, env, 'a'), prompt: 'test', maxRetries: 0, maxOutputTokens: 64 });
   assert.equal(reply.text, 'late');
 });
+
+test("without Node's dispatcher, calls go by plain fetch, and it is said once", async t => {
+  const { routine } = await endpoint(t, () => 'ok');
+  const lines: string[] = [];
+  t.mock.method(console, 'error', (line: string) => { lines.push(line); });
+  const real = globalThis.fetch;
+  const sent: (RequestInit | undefined)[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => (sent.push(init), real(input, init)));
+  // An empty scope stands in for a Node that keeps its dispatcher under another name.
+  const model = resolveProfile(routine, env, 'a', {});
+  resolveProfile(routine, env, 'b', {});
+  const reply = await generateText({ model, prompt: 'test', maxRetries: 0, maxOutputTokens: 64 });
+  assert.equal(reply.text, 'ok');
+  assert.ok(!('dispatcher' in sent[0]!));
+  assert.deepEqual(lines, ["Node's fetch dispatcher wasn't found, so a model call also ends after 300 seconds without a reply, whatever callSeconds says"]);
+});

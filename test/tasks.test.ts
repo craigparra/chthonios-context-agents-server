@@ -1000,3 +1000,56 @@ test('a write that fails is logged in one line, with the Event, the status and t
     `Event ${second.metadata.name}: failed while writing the result, status none: SyntaxError`,
   ]);
 });
+
+test('when one run fails for good, the others are cancelled before the result is written', { timeout: 10_000 }, async (t) => {
+  // The first call to arrive gets an unusable reply once all three are in, and so does its retry. The others get none.
+  let arrived = 0;
+  const unusable = (call: Call) => JSON.stringify({ kind: 'answer', answer: 'perhaps', evidence: [submitted(call).ref] });
+  const { calls, records, server, send, result } = await setup(t, {}, (call): any => {
+    const n = ++arrived;
+    if (n === 4) return unusable(call);
+    if (n === 1) return (async () => {
+      while (arrived < 3) await delay(10);
+      return unusable(call);
+    })();
+  });
+  judgeRoute(records);
+  const body = request('judge');
+  await send(body);
+  await server.idle();
+  assert.equal(result(body)!.spec.context.detail, 'Expected one of the declared verdicts');
+  assert.equal(result(body)!.spec.context.calls, 4);
+  for (let i = 0; i < 100 && calls.filter((c) => c.dropped).length < 2; i++) await delay(10);
+  assert.equal(calls.length, 4);
+  assert.equal(calls.filter((c) => c.dropped).length, 2);
+});
+
+test('a pull that keeps failing is logged once, and again only after one that worked', async (t) => {
+  const lines: string[] = [];
+  t.mock.method(console, 'error', (line: string) => { lines.push(line); });
+  let down = true;
+  let failed = 0;
+  const { store, server, send } = await setup(t, {}, answer, {}, () => {});
+  const list = store.list;
+  store.list = async (api: string, ns: string, kind: string, query?: { where?: string[]; sort?: string }) => {
+    if (query?.sort === 'time' && down) {
+      failed++;
+      throw Error('Chthonios /namespaces/context-requests/Event HTTP 503');
+    }
+    return list(api, ns, kind, query);
+  };
+  const ask = async () => {
+    await send(request());
+    await server.idle();
+  };
+  await ask();
+  await ask();
+  assert.ok(failed >= 2);
+  assert.equal(lines.length, 1);
+  down = false;
+  await ask();
+  down = true;
+  await ask();
+  const line = 'Looking for open requests failed, status 503: Chthonios /namespaces/context-requests/Event HTTP 503';
+  assert.deepEqual(lines, [line, line]);
+});

@@ -115,11 +115,15 @@ export async function judge(
   if (!fits(resolve(attemptId), { attemptId, persona, skill, skills, sources, question }, limits))
     throw new Failure('task input', { detail: 'contextBytes' });
   budget.spend(runs);
-  const findings: Judged[] = await stage('model or citation', () =>
-    Promise.all(
+  // A run that fails for good ends the judgement, so the others are cancelled.
+  const failed = new AbortController();
+  const stop = AbortSignal.any([signal, failed.signal]);
+  let failure: unknown;
+  const findings: Judged[] = await stage('model or citation', async () => {
+    const settled = await Promise.allSettled(
       Array.from({ length: runs }, async (_, i) => {
         const attempt = async (id: string) => {
-          const finding = await runOnce(resolve(id), { attemptId: id, persona, skill, skills, sources, question }, signal, limits);
+          const finding = await runOnce(resolve(id), { attemptId: id, persona, skill, skills, sources, question }, stop, limits);
           const judged = { ...finding, ...(verdicts.length && { verdict: verdictOf(finding.answer, verdicts) }) };
           const refused = await accept?.(judged);
           if (refused !== undefined) throw new Refused(refused);
@@ -129,13 +133,21 @@ export async function judge(
           return await attempt(i ? randomUUID() : attemptId);
         } catch (error) {
           // An unusable reply says nothing about the question, so ask once more.
-          if (!(error instanceof AttemptError) || signal.aborted || !budget.affordable(1)) throw error;
+          if (!(error instanceof AttemptError) || stop.aborted || !budget.affordable(1)) throw error;
           budget.spend(1);
           return { ...(await attempt(randomUUID())), retried: error.message };
         }
-      })
-    )
-  );
+      }).map((run) => run.catch((error: unknown) => {
+        if (!failed.signal.aborted) {
+          failure = error;
+          failed.abort();
+        }
+        throw error;
+      }))
+    );
+    if (failed.signal.aborted) throw failure;
+    return settled.map((run) => (run as PromiseFulfilledResult<Judged>).value);
+  });
   if (!verdicts.length) return findings[0]!;
   return tally(findings, verdicts);
 }
@@ -524,6 +536,8 @@ export function taskServer(
     for (const [name, e] of open) if (timeOf(e) <= oldest) open.delete(name);
     for (const [name, time] of answered) if (time <= oldest) answered.delete(name);
   }
+  // Whether the last look failed, so that a long outage is logged once.
+  let lost = false;
   function pull() {
     if (stop.signal.aborted) return;
     if (pulling) {
@@ -535,6 +549,7 @@ export function taskServer(
         again = false;
         if (held.size >= c.concurrent + c.waiting) return;
         await look();
+        lost = false;
         for (const resource of [...open.values()].sort((a, b) => timeOf(a) - timeOf(b))) {
           const { name } = resource.metadata;
           if (stop.signal.aborted || held.size >= c.concurrent + c.waiting) return;
@@ -545,8 +560,10 @@ export function taskServer(
         }
       } while (again && !stop.signal.aborted);
     })()
-      .catch(() => {
+      .catch((error) => {
         counts.pullFailed++;
+        if (!lost) console.error(`Looking for open requests failed, ${whyFailed(error)}`);
+        lost = true;
       })
       .finally(() => {
         pulling = undefined;

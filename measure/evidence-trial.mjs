@@ -66,13 +66,18 @@ for (const { name, request } of runs)
       context: { task: 'evidence-check', refs: [{ apiVersion: 'context.chthonios.org/v1', kind: 'Statement', namespace, name }] } },
   });
 
-const until = Date.now() + 120_000;
+// Wait for each next result at least as long as the longest call limit, 900 s, and its retry.
+const PATIENCE = 1_900_000;
+let until = Date.now() + PATIENCE;
 let right = 0;
 for (const { expected, name, request } of runs) {
   let result;
   while (!result && Date.now() < until) {
     const res = await fetch(base + '/namespaces/' + requests + '/Event/result-' + request + '?apiVersion=' + core);
-    if (res.ok) result = await res.json();
+    if (res.ok) {
+      result = await res.json();
+      until = Date.now() + PATIENCE;
+    }
     else await new Promise((done) => setTimeout(done, 1000));
   }
   const { answer, failure = 'no result' } = result?.spec.context ?? {};

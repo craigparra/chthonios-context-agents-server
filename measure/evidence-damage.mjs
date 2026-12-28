@@ -44,12 +44,17 @@ for (const { name, request } of runs)
   });
 
 const kinds = {};
-const until = Date.now() + 540_000;
+// Wait for each next result at least as long as the longest call limit, 900 s, and its retry.
+const PATIENCE = 1_900_000;
+let until = Date.now() + PATIENCE;
 for (const { kind, name, claim, evidence, request } of runs) {
   let context;
   while (!context && Date.now() < until) {
     const res = await fetch(base + '/namespaces/' + requests + '/Event/result-' + request + '?apiVersion=' + core);
-    if (res.ok) context = (await res.json()).spec.context;
+    if (res.ok) {
+      context = (await res.json()).spec.context;
+      until = Date.now() + PATIENCE;
+    }
     else await new Promise((done) => setTimeout(done, 1000));
   }
   const { verdict = 'failed', votes, answer, failure, detail } = context ?? {};

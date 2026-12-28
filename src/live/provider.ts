@@ -54,7 +54,18 @@ const patient: Dispatch = {
     .dispatch({ ...options, headersTimeout: 0, bodyTimeout: 0 }, handler),
 };
 
-export function resolveProfile(profile: Profile, env: NodeJS.ProcessEnv, attemptId: string): LanguageModelV4 {
+// The name is Node's own. Without it, calls go by plain fetch, which has its 300 seconds.
+let told = false;
+function patience(scope: object) {
+  new Headers(); // loads Node's fetch, which sets the name
+  if (Symbol.for('undici.globalDispatcher.1') in scope) return patient;
+  if (!told) console.error("Node's fetch dispatcher wasn't found, so a model call also ends after 300 seconds without a reply, whatever callSeconds says");
+  told = true;
+  return undefined;
+}
+
+// scope is where the dispatcher's name is looked for.
+export function resolveProfile(profile: Profile, env: NodeJS.ProcessEnv, attemptId: string, scope: object = globalThis): LanguageModelV4 {
   const parsed = profileSchema.safeParse(profile);
   if (!parsed.success) throw Error('Invalid provider profile');
   const { driver, model, apiKeyEnv, baseURL, sessionHeader } = parsed.data;
@@ -68,12 +79,13 @@ export function resolveProfile(profile: Profile, env: NodeJS.ProcessEnv, attempt
   if (url.username || url.password || url.search || url.hash ||
       !(url.protocol === 'https:' || (local && url.protocol === 'http:'))) throw Error('Invalid provider URL');
 
+  const dispatcher = patience(scope);
   // generateText overrides the driver's user-agent. Identify this client on the wire.
   const send: typeof fetch = (input, init) => {
     const headers = new Headers(init?.headers);
     headers.set('user-agent', 'chthonios-context-agents-server/0.1 ' + (headers.get('user-agent') ?? ''));
     if (sessionHeader) headers.set(sessionHeader, attemptId);
-    return fetch(input, { ...init, headers, redirect: 'error', dispatcher: patient } as RequestInit);
+    return fetch(input, { ...init, headers, redirect: 'error', ...(dispatcher && { dispatcher }) } as RequestInit);
   };
   const options = { baseURL: url.href, apiKey: key, fetch: send };
   if (driver === 'anthropic') return createAnthropic(options)(model);

@@ -2,7 +2,8 @@ import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { once } from 'node:events';
 import type { TestContext } from 'node:test';
 
-export type Call = { path: string; headers: IncomingHttpHeaders; body: string };
+// dropped says the caller closed the connection before it had an answer.
+export type Call = { path: string; headers: IncomingHttpHeaders; body: string; dropped?: boolean };
 
 // Exercise the installed SDK drivers over real loopback HTTP. No external requests.
 export async function endpoint(t: TestContext, respond: (call: Call) => string | undefined | Promise<string | undefined>,
@@ -12,7 +13,8 @@ export async function endpoint(t: TestContext, respond: (call: Call) => string |
     let body = '';
     req.setEncoding('utf8');
     for await (const chunk of req) body += chunk;
-    const call = { path: req.url!, headers: req.headers, body };
+    const call: Call = { path: req.url!, headers: req.headers, body };
+    res.on('close', () => { if (!res.writableEnded) call.dropped = true; });
     calls.push(call);
     const text = await respond(call);
     if (text === undefined) return; // Leave open until the caller aborts.
