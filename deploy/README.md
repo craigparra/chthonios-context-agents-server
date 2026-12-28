@@ -1,16 +1,17 @@
 # Run the whole stack
 
-Chthonios, eval and the agents server, ready for the [tasks](../docs/named-tasks.md#what-makes-a-task) of the praxes you install.
+Chthonios, eval, the flow service and the agent server, ready for the [tasks](../docs/named-tasks.md#what-makes-a-task) of the praxes you install.
 
 ```text
 your CLI session ──> Chthonios :18080 ──> agents
                            │        ──> eval
+                           │        ──> flow
                      only this port is published, on 127.0.0.1
 ```
 
-> **Development only.** The `standalone` profile has public passwords and no roles. Data is kept in a Docker volume until you [remove it](#remove).
+> **Development only.** The `standalone` profile has public passwords and no roles. Data is kept in Docker volumes until you [remove it](#remove).
 
-You need Docker, Node.js 24, the [`chthonios-context-agents`](../../chthonios-context-agents/README.md) and `chthonios-context-praxes` checkouts beside this one, and an OpenCode key. Run these from the root of this repository.
+You need Docker, Node.js 24, an OpenCode key, and checkouts of [`chthonios-context-agents`](https://github.com/craigparra/chthonios-context-agents), [`chthonios-context-praxes`](https://github.com/craigparra/chthonios-context-praxes) and [`chthonios-context-flow-server`](https://github.com/craigparra/chthonios-context-flow-server) beside this one. Give Docker 8 GB of memory. Run these from the root of this repository.
 
 ## 1. Start
 
@@ -22,18 +23,19 @@ docker compose -f deploy/compose.yml up -d
 
 ## 2. Prepare the server
 
-Loading the pack takes about two minutes.
+Loading the pack takes a few minutes. The last command connects the flow service, so that Chthonios checks a flow when it changes.
 
 ```sh
-npx @chthonios/context@0.1.8 install --server http://localhost:18080/iac --eval standalone
+npx @chthonios/context@next install --server http://localhost:18080/iac --eval standalone
 node deploy/setup.mjs
+../chthonios-context-flow-server/deploy/apply-routes.sh http://localhost:18080/iac ../chthonios-context-flow-server/deploy/standalone.env
 ```
 
-`setup.mjs` creates the namespace `context-requests` and the policy that sends its new Events to the agent server. Give it praxis folders to install as well, once their kit items are released. The agent server's [`config/kit-mcp.json`](config/kit-mcp.json) points the toolkit at Chthonios on the private network. To let a route deliver a flow with git, set the variables in [the container page](../docs/container.md#deliver-flows-with-git).
+`setup.mjs` creates the namespace `context-requests` and the policy that sends its new Events to the agent server. Give it praxis folders to install as well, once their kit items are released. The agent server's [`config/kit-mcp.json`](config/kit-mcp.json) points the toolkit at Chthonios on the private network. Flows are delivered to a git repository in the volume `deliver`. To deliver them somewhere else, set the variables in [the container page](../docs/container.md#deliver-flows-with-git).
 
 ## 3. Install a praxis
 
-A praxis is one area of agent work, with its routes, personas and skills. `chthonios-context-praxes` holds them, and its `README.md` lists them. Publish a praxis's kit items, release each version it prints, then install it.
+A praxis is one area of agent work, with its routes, personas and skills. [`chthonios-context-praxes`](https://github.com/craigparra/chthonios-context-praxes) holds them, and its README lists them. Publish a praxis's kit items, release each version it prints, then install it.
 
 ```sh
 export CHTHONIOS_MCP_CONFIG="$PWD/deploy/mcp.json"
@@ -57,15 +59,16 @@ claude
 
 > Secretary, what can you arrange?
 
-[The secretary](../../chthonios-context-agents/docs/secretary.md) explains signing in and adding tasks.
+[The secretary](https://github.com/craigparra/chthonios-context-agents/blob/main/docs/secretary.md) explains signing in and adding tasks.
 
 ## Change the settings
 
 | Variable | Default |
 | --- | --- |
 | `CHTHONIOS_PORT` | `18080`. Change `mcp.json` to match |
-| `CHTHONIOS_TAG`, `AGENTS_TAG` | `unstable` |
-| `EVAL_TAG` | `0.1.8` |
+| `CHTHONIOS_TAG`, `AGENTS_TAG`, `FLOW_TAG` | `unstable` |
+| `EVAL_TAG` | `0.1.9` |
+| `EVAL_CHECK_DEBOUNCE_SECONDS` | `30`. How long eval waits for more verdicts before it scores again |
 | `AGENT_DAILY_CALLS` | The settings' `daily`: model calls in any 24 hours, across all profiles |
 | `AGENT_LIMITS_ROUTINE_CONTEXT_BYTES`, `AGENT_LIMITS_ROUTINE_OUTPUT_BYTES`, `AGENT_LIMITS_ROUTINE_DAILY_CALLS` | The `routine` profile's [limits](../docs/live-agents.md#limits) |
 | `AGENT_LIMITS_FRONTIER_CONTEXT_BYTES`, `AGENT_LIMITS_FRONTIER_OUTPUT_BYTES`, `AGENT_LIMITS_FRONTIER_DAILY_CALLS` | The `frontier` profile's limits |
@@ -74,7 +77,7 @@ claude
 
 ## Remove
 
-This deletes the stack and its data. Leave out `-v` to keep the data in its volume.
+This deletes the stack and its data. Leave out `-v` to keep the data in its volumes.
 
 ```sh
 docker compose -p chthonios-agents down -v

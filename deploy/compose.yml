@@ -1,5 +1,5 @@
-# Chthonios, eval and the agents server on one private network, from published images.
-# Only Chthonios is published, and only on this machine. Clients never connect to the other two.
+# Chthonios, eval, the flow service and the agent server on one private network, from published images.
+# Only Chthonios is published, and only on this machine. Clients never connect to the other three.
 # See deploy/README.md.
 name: chthonios-agents
 services:
@@ -22,12 +22,37 @@ services:
     networks: [context]
 
   eval:
-    image: chthonios/context-eval:${EVAL_TAG:-0.1.8}
+    image: chthonios/context-eval:${EVAL_TAG:-0.1.9}
+    environment:
+      CHTHONIOS_BASE: http://chthonios:8080/iac
+      EVAL_CHECK_DEBOUNCE_SECONDS: ${EVAL_CHECK_DEBOUNCE_SECONDS:-30}
+    stop_grace_period: 60s   # it scores what is waiting before it stops
+    depends_on: [chthonios]
+    networks: [context]
+    restart: unless-stopped
+
+  flow:
+    image: chthonios/context-flow-server:${FLOW_TAG:-unstable}
+    entrypoint: []
+    command: [uvicorn, "flow_service.app:build", --factory, --host, 0.0.0.0, --port, "8000", --no-access-log]
     environment:
       CHTHONIOS_BASE: http://chthonios:8080/iac
     depends_on: [chthonios]
     networks: [context]
+    # A proof can ask Lean's kernel for more memory than any limit inside the program stops. The check then dies, and
+    # the FlowCheck says it didn't finish.
+    mem_limit: 4g
     restart: unless-stopped
+
+  # Makes the git repository that flows are delivered to, once, and stops. It is in a volume, because git now and then
+  # misreads a folder that Docker Desktop shares from a Mac.
+  deliver-init:
+    image: chthonios/context-agents-server:${AGENTS_TAG:-unstable}
+    user: root
+    entrypoint: [sh, -c]
+    command: ["[ -d /deliver/flows.git ] || git init -q --bare /deliver/flows.git; chown -R node:node /deliver"]
+    volumes: ["deliver:/deliver"]
+    network_mode: none
 
   agents:
     image: chthonios/context-agents-server:${AGENTS_TAG:-unstable}
@@ -42,16 +67,19 @@ services:
       AGENT_LIMITS_FRONTIER_CONTEXT_BYTES: ${AGENT_LIMITS_FRONTIER_CONTEXT_BYTES:-}
       AGENT_LIMITS_FRONTIER_OUTPUT_BYTES: ${AGENT_LIMITS_FRONTIER_OUTPUT_BYTES:-}
       AGENT_LIMITS_FRONTIER_DAILY_CALLS: ${AGENT_LIMITS_FRONTIER_DAILY_CALLS:-}
-      # Where the toolkit delivers a flow's package, with git. Empty means nowhere. See docs/container.md.
-      FLOW_DELIVER_REMOTE: ${FLOW_DELIVER_REMOTE:-}
+      # Where the toolkit delivers a flow's package, with git: this stack's own repository, unless it is set. Set and
+      # empty means nowhere. See docs/container.md.
+      FLOW_DELIVER_REMOTE: ${FLOW_DELIVER_REMOTE-/deliver/flows.git}
       FLOW_DELIVER_SSH_KEY: ${FLOW_DELIVER_SSH_KEY:-}
       FLOW_DELIVER_KNOWN_HOSTS: ${FLOW_DELIVER_KNOWN_HOSTS:-}
       FLOW_DELIVER_AUTHOR_NAME: ${FLOW_DELIVER_AUTHOR_NAME:-}
       FLOW_DELIVER_AUTHOR_EMAIL: ${FLOW_DELIVER_AUTHOR_EMAIL:-}
-    volumes: ["./config:/config:ro"]
+    volumes: ["./config:/config:ro", "deliver:/deliver"]
     # Reaps a git or ssh process that outlives the toolkit process that started it.
     init: true
-    depends_on: [chthonios]
+    depends_on:
+      chthonios: { condition: service_started }
+      deliver-init: { condition: service_completed_successfully }
     networks: [context]
     restart: unless-stopped
 
@@ -60,3 +88,4 @@ networks:
 
 volumes:
   data: {}
+  deliver: {}
