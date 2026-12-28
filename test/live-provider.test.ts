@@ -48,15 +48,15 @@ test('profiles reject unsafe connection options', async t => {
 
 test('a profile with no limits gets the defaults', async t => {
   const { routine } = await endpoint(t, () => 'unused');
-  assert.deepEqual(limitsFor('routine', routine, {}), { contextBytes: 262144, outputBytes: 32768, callSeconds: 300 });
+  assert.deepEqual(limitsFor('routine', routine, {}), { contextBytes: 262144, outputBytes: 65536, callSeconds: 600 });
 });
 
 test('a profile sets its own limits, and the environment overrides them', async t => {
   const { routine } = await endpoint(t, () => 'unused');
   const own = { ...routine, contextBytes: 100000, outputBytes: 9000, dailyCalls: 40 };
-  assert.deepEqual(limitsFor('routine', own, {}), { contextBytes: 100000, outputBytes: 9000, callSeconds: 300, dailyCalls: 40 });
+  assert.deepEqual(limitsFor('routine', own, {}), { contextBytes: 100000, outputBytes: 9000, callSeconds: 600, dailyCalls: 40 });
   assert.deepEqual(limitsFor('routine', own, { AGENT_LIMITS_ROUTINE_OUTPUT_BYTES: '65536', AGENT_LIMITS_ROUTINE_DAILY_CALLS: '7' }),
-    { contextBytes: 100000, outputBytes: 65536, callSeconds: 300, dailyCalls: 7 });
+    { contextBytes: 100000, outputBytes: 65536, callSeconds: 600, dailyCalls: 7 });
   assert.equal(limitsFor('a-b', routine, { AGENT_LIMITS_A_B_CONTEXT_BYTES: '5000' }).contextBytes, 5000);
 });
 
@@ -69,7 +69,7 @@ test('a malformed limit in the environment is refused, naming the variable', asy
   assert.throws(() => resolveProfile({ ...routine, outputBytes: 0 }, env, 'a'), /Invalid provider profile/);
 });
 
-test('the limit on one call is 300 seconds unless set, and at most 900', async t => {
+test('the limit on one call is 600 seconds unless set, and at most 900', async t => {
   const { routine } = await endpoint(t, () => 'unused');
   assert.equal(limitsFor('routine', { ...routine, callSeconds: 40 }, {}).callSeconds, 40);
   assert.equal(limitsFor('routine', { ...routine, callSeconds: 40 }, { AGENT_LIMITS_ROUTINE_CALL_SECONDS: '900' }).callSeconds, 900);

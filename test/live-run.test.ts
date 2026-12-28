@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { DEFAULT_LIMITS, resolveProfile } from '../src/live/provider.ts';
-import { runOnce } from '../src/live/run.ts';
+import { fits, runOnce } from '../src/live/run.ts';
 import { endpoint, submitted } from './live-http.ts';
 
 const input = { attemptId: 'first', question: 'Which field does Ledger read?', text: 'const ledgerId = order.orderNumber\n' };
@@ -123,4 +123,67 @@ test('a call over its limit says how long it waited, and which setting changes i
     runOnce(resolveProfile(routine, env, input.attemptId), input, new AbortController().signal, { ...DEFAULT_LIMITS, callSeconds: 1 }),
     /^Error: Provider timeout after 1 s: the limit is callSeconds, or AGENT_LIMITS_<PROFILE>_CALL_SECONDS$/);
   assert.equal(calls.length, 1);
+});
+
+// The worker takes a message of a limited size, and JSON makes a text of quotes or newlines longer.
+test('whatever fits the context limit reaches the model, and one more is refused naming the limit', { timeout: 60_000 }, async t => {
+  const { calls, routine } = await endpoint(t, call =>
+    JSON.stringify({ kind: 'answer', answer: 'orderNumber', evidence: [submitted(call).ref] }));
+  const model = resolveProfile(routine, env, input.attemptId);
+  for (const unit of ['a', '"', '\n', '\\', '\u0001', '€', '😀', '\u2028']) {
+    const of = (n: number) => ({ ...input, text: 'x' + unit.repeat(n) });
+    let least = 0;
+    let over = DEFAULT_LIMITS.contextBytes;
+    while (over - least > 1) {
+      const middle = (least + over) >> 1;
+      if (fits(model, of(middle), DEFAULT_LIMITS)) least = middle;
+      else over = middle;
+    }
+    assert.ok(least > 10_000, JSON.stringify(unit));
+    const result = await runOnce(model, of(least), new AbortController().signal);
+    assert.equal(result.answer, 'orderNumber', JSON.stringify(unit));
+    await assert.rejects(runOnce(model, of(over), new AbortController().signal), /^Error: Model or input outside limits: contextBytes$/);
+  }
+  assert.equal(calls.length, 8);
+});
+
+test('a reply that fills the output limit with characters JSON escapes reaches the worker', { timeout: 20_000 }, async t => {
+  const limits = { ...DEFAULT_LIMITS, contextBytes: 8192, outputBytes: 200_000 };
+  let quoted = false;
+  const { routine } = await endpoint(t, call => {
+    const reply = (answer: string) => JSON.stringify({ kind: 'answer', answer, evidence: [submitted(call).ref] });
+    // Once quotes and backslashes in the answer, and once newlines between the tokens, each to the last byte.
+    const text = quoted ? reply('"\\'.repeat((limits.outputBytes - reply('').length) >> 2)) : reply('y');
+    quoted = true;
+    return text.replace(/^\{/, '{' + '\n'.repeat(limits.outputBytes - Buffer.byteLength(text)));
+  });
+  const model = resolveProfile(routine, env, input.attemptId);
+  assert.equal((await runOnce(model, input, new AbortController().signal, limits)).answer, 'y');
+  assert.match((await runOnce(model, input, new AbortController().signal, limits)).answer, /^"\\/);
+});
+
+test('a refused request says its status, and a cut or long reply says which limit', async t => {
+  const answer = (call: Parameters<typeof submitted>[0], size: number) =>
+    JSON.stringify({ kind: 'answer', answer: 'z'.repeat(size), evidence: [submitted(call).ref] });
+  const limits = { ...DEFAULT_LIMITS, outputBytes: 1000 };
+  const fail = async (status: number, size: number, usage: { completion_tokens: number } | undefined, says: RegExp) => {
+    const { routine } = await endpoint(t, call => (status === 200 ? answer(call, size) : 'SECRET'), status, usage);
+    await assert.rejects(runOnce(resolveProfile(routine, env, input.attemptId), input, new AbortController().signal, limits), says);
+  };
+  await fail(400, 0, undefined, /^Error: Provider request failed: HTTP 400, so the input or outputBytes may be over what the model takes$/);
+  await fail(429, 0, undefined, /^Error: Provider request failed: HTTP 429$/);
+  await fail(200, 2000, undefined, /^Error: Reply reached the output limit: outputBytes$/);
+  const { routine } = await endpoint(t, call => answer(call, 1), 200, { completion_tokens: 10 }, 'length');
+  await assert.rejects(runOnce(resolveProfile(routine, env, input.attemptId), input, new AbortController().signal, limits),
+    /^Error: Reply cut at the model's own output limit, under outputBytes$/);
+});
+
+// The Anthropic driver lowers a limit above a known model's own, and warns.
+test('an output limit above a Claude model\'s own is lowered to it, and the reply is taken', async t => {
+  const { calls, reasoning } = await endpoint(t, call =>
+    JSON.stringify({ kind: 'answer', answer: 'orderNumber', evidence: [submitted(call).ref] }));
+  const result = await runOnce(resolveProfile(reasoning, { REASONING_KEY: 'k' }, input.attemptId), input,
+    new AbortController().signal, { ...DEFAULT_LIMITS, outputBytes: 65536 });
+  assert.equal(result.answer, 'orderNumber');
+  assert.equal(JSON.parse(calls[0]!.body).max_tokens, 64000);
 });

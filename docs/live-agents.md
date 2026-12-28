@@ -45,14 +45,16 @@ Each profile may set its limits. A profile is one model at one provider, so the 
 
 | Field | Limits | Default |
 | --- | --- | --- |
-| `contextBytes` | The whole input of one call: persona, skills, materials and question, in UTF-8 bytes | 262144 |
-| `outputBytes` | The reply of one call. It is also the reply's token limit, which leaves room for hidden reasoning | 32768 |
-| `callSeconds` | How long one model call may take, in seconds. At most 900 | 300 |
+| `contextBytes` | The whole prompt of one call, as it is sent: persona, skills, materials and question, in UTF-8 bytes of their JSON, so quotes, backslashes and newlines count more than once | 262144 |
+| `outputBytes` | The reply of one call. It is also the reply's token limit, which leaves room for hidden reasoning | 65536 |
+| `callSeconds` | How long one model call may take, in seconds. At most 900 | 600 |
 | `dailyCalls` | Model calls in any 24 hours on this profile | None. Only the settings' `daily` applies |
 
 The environment overrides each field: `AGENT_LIMITS_<PROFILE>_CONTEXT_BYTES`, `AGENT_LIMITS_<PROFILE>_OUTPUT_BYTES`, `AGENT_LIMITS_<PROFILE>_CALL_SECONDS` and `AGENT_LIMITS_<PROFILE>_DAILY_CALLS`. `<PROFILE>` is the profile's name in capitals, with every character other than `A-Z` and `0-9` as `_`, so profile `a-b` reads `AGENT_LIMITS_A_B_CONTEXT_BYTES`. An empty variable counts as unset. A value that isn't a whole number above zero, or a `CALL_SECONDS` above 900, stops the agent server at start, naming the variable.
 
-An input over `contextBytes` fails with `task input` and the detail `contextBytes`, before any call is counted. A reply that reaches `outputBytes` fails with the detail `Reply reached the output limit: outputBytes`. A call over `callSeconds` fails with a detail that starts `Provider timeout after`. A task asks such a call once more, as it does any unusable reply, so one run can take twice the limit. A waiting request is not started while others hold every place. Stopping the agent server cancels its calls at once. The provider, or a proxy on the way, may have a shorter limit of its own.
+An input over `contextBytes` fails with `task input` and the detail `contextBytes`, before any call is counted. A reply that reaches `outputBytes` fails with the detail `Reply reached the output limit: outputBytes`.
+
+A model has an output limit of its own, which may be under `outputBytes`. For a Claude model that the driver knows, the driver lowers the request to it. Another provider may refuse the request: the failure then reads `Provider request failed: HTTP 400, ...`. Set `outputBytes` in that profile to the model's limit or less. A call over `callSeconds` fails with a detail that starts `Provider timeout after`. A task asks such a call once more, as it does any unusable reply, so one run can take twice the limit. A waiting request is not started while others hold every place. Stopping the agent server cancels its calls at once. The provider, or a proxy on the way, may have a shorter limit of its own.
 
 A call must also fit the model's own context window, which the agent server doesn't know.
 

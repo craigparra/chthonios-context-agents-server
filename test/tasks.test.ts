@@ -247,7 +247,7 @@ test('an unusable model answer is tried once more, then recorded as a failure', 
   assert.equal(result(body)!.spec.context.failure, 'model or citation');
   assert.equal(result(body)!.spec.context.detail, 'Expected a valid answer decision');
   assert.equal(calls.length, 2);
-  assert.equal(JSON.parse(calls[0]!.body).max_tokens, 32768); // the profile's outputBytes, which leaves room for hidden reasoning
+  assert.equal(JSON.parse(calls[0]!.body).max_tokens, 65536); // the profile's outputBytes, which leaves room for hidden reasoning
   // One call is left, so the next failure keeps its own reason and isn't retried.
   const last = request();
   await send(last);

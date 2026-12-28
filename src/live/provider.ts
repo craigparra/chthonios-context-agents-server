@@ -22,7 +22,7 @@ export type Profile = z.infer<typeof profileSchema>;
 // How big one model call may be, how long it may take, and how many calls a day a profile may make. A profile is one
 // model at one provider, so these are per model and per provider.
 export type Limits = { contextBytes: number; outputBytes: number; callSeconds: number; dailyCalls?: number };
-export const DEFAULT_LIMITS: Limits = { contextBytes: 262144, outputBytes: 32768, callSeconds: 300 };
+export const DEFAULT_LIMITS: Limits = { contextBytes: 262144, outputBytes: 65536, callSeconds: 600 };
 const MOST_SECONDS = 900;
 
 // The profile's limits, each overridden by AGENT_LIMITS_<PROFILE>_<LIMIT> in the environment. <PROFILE> is the
@@ -64,6 +64,19 @@ function patience(scope: object) {
   return undefined;
 }
 
+// The Anthropic driver lowers a limit above a known model's own to it, and warns. A reply with a warning is refused,
+// so that one warning is left out: the lower limit is the one that holds.
+function lowered(model: LanguageModelV4): LanguageModelV4 {
+  return {
+    specificationVersion: 'v4', provider: model.provider, modelId: model.modelId, supportedUrls: model.supportedUrls,
+    doStream: (options) => model.doStream(options),
+    async doGenerate(options) {
+      const result = await model.doGenerate(options);
+      return { ...result, warnings: result.warnings.filter((w) => !(w.type === 'unsupported' && w.feature === 'maxOutputTokens')) };
+    },
+  };
+}
+
 // scope is where the dispatcher's name is looked for.
 export function resolveProfile(profile: Profile, env: NodeJS.ProcessEnv, attemptId: string, scope: object = globalThis): LanguageModelV4 {
   const parsed = profileSchema.safeParse(profile);
@@ -88,7 +101,7 @@ export function resolveProfile(profile: Profile, env: NodeJS.ProcessEnv, attempt
     return fetch(input, { ...init, headers, redirect: 'error', ...(dispatcher && { dispatcher }) } as RequestInit);
   };
   const options = { baseURL: url.href, apiKey: key, fetch: send };
-  if (driver === 'anthropic') return createAnthropic(options)(model);
+  if (driver === 'anthropic') return lowered(createAnthropic(options)(model) as LanguageModelV4);
   return createOpenAICompatible({
     ...options, name: driver,
     // The driver's default conversion fills absent counters with zero.
