@@ -1,6 +1,7 @@
 // Measures the two corpus checks on a graph damaged in known ways, and on correct graphs modelled differently.
 // It reads the corpus from Chthonios once, damages copies in memory and judges them with the released task skills.
 // Nothing is written to Chthonios. Each judged claim or unit makes as many model calls as its task declares runs.
+// A case that a person confirmed as a miss holds the text to judge, so a file of only those reads no corpus.
 //
 // node measure/corpus-damage.ts --live --profile NAME [--budget-usd N --price-in P --price-out Q]
 //   [--out results.json] CASES.json [base]
@@ -21,8 +22,14 @@ export type Edit =
   | { set: string; object: unknown }
   | { add: Stmt }
   | { dropClaim: string };
-export type Case = { kind: string; about: string; claim?: string; unit?: string; edits: Edit[] };
+type Source = { apiVersion: string; kind: string; namespace: string; name: string };
+// A case damages the corpus with its edits, or holds the text of a passage a person says something is missing from.
+export type Case = {
+  kind: string; about: string; claim?: string; unit?: string; edits?: Edit[];
+  text?: string; source?: Source; sourceDigest?: string;
+};
 export type PassMarks = { damageCaughtPerKind: number; correctRejectedAtMost: number };
+type CaseSet = { namespace?: string; member?: string; passMarks?: PassMarks; cases: Case[] };
 type Verdict = { verdict: string; cost: number; failure?: string };
 type Which = 'faithful' | 'complete';
 export type Result = Case & { unrun?: true; faithful?: Verdict | { unchecked: string }; complete?: Verdict | { unchecked: string } };
@@ -62,18 +69,63 @@ const rejects = (which: Which, v?: Result['faithful']) =>
   !!v && 'verdict' in v && !['unsure', 'failed', ACCEPT[which]].includes(v.verdict);
 const doubtful = (v?: Result['faithful']) => !!v && 'verdict' in v && (v.verdict === 'unsure' || v.verdict === 'failed');
 
+// Refuses a case that can't be judged as it stands, so that no model call is paid for a broken file.
+export function checkCases(cases: Case[]) {
+  for (const c of cases) {
+    const refuse = (why: string) => {
+      throw Error(`Case "${c.about}" ${why}`);
+    };
+    if (c.text === undefined) {
+      if (!c.edits) refuse('has neither text nor edits');
+      continue;
+    }
+    if (c.edits) refuse('has both text and edits');
+    if (c.kind !== 'missed') refuse('has text, so must be of kind missed');
+    if (c.claim) refuse('has text, so takes no claim');
+    if (!c.unit) refuse('has text but no unit');
+    if (!c.text.trim()) refuse('has an empty text');
+    if (!(['apiVersion', 'kind', 'namespace', 'name'] as const).every((k) => c.source?.[k]))
+      refuse('has text but no source with apiVersion, kind, namespace and name');
+    if (!/^[0-9a-f]{64}$/.test(c.sourceDigest ?? '')) refuse('has text but no sourceDigest of 64 hex digits');
+  }
+}
+
+// The corpus the edited cases damage. A file with none needs no namespace, and nothing is read.
+export async function snapshotFor(set: CaseSet, reader: unknown): Promise<Snapshot | undefined> {
+  checkCases(set.cases);
+  // Without it the script would stop only at the scores, after every call was paid for.
+  if (typeof set.passMarks?.damageCaughtPerKind !== 'number') throw Error('The file needs passMarks.damageCaughtPerKind');
+  if (set.cases.every((c) => c.text !== undefined)) return undefined;
+  if (!set.namespace || !set.member) throw Error('Cases with edits need the file\'s namespace and member');
+  return readSnapshot(reader, set.namespace);
+}
+
+// A stored text as the judge's input. The omission check looks only in the passages, so the section, the claims and the
+// units' labels are taken off, which leaves what writeUnit gives as context.
+function stored(c: Case): Extract<Written, { text: string }> {
+  const passages = c.text!.split(/^Claim \S+:\n- /m)[0]!
+    .replace(/^Section: .*\n/, '')
+    .replace(/^(Unit|Context) \S+, lines \d+-\d+: /gm, '');
+  return { text: c.text!, statements: [], sourceDigest: c.sourceDigest!, source: c.source!, context: passages };
+}
+
 // Judges each case, a few at a time, and never starts one whose worst cost could pass the budget.
-export async function measure(s: Snapshot, member: string, cases: Case[], deps: Deps): Promise<Result[]> {
+// s and member may be left out when every case holds its text.
+export async function measure(s: Snapshot | undefined, member: string | undefined, cases: Case[], deps: Deps): Promise<Result[]> {
+  checkCases(cases);
   const results: Result[] = cases.map((c) => ({ ...c }));
   let spent = 0;
   let reserved = 0;
   let stopped = false;
   const running = new Set<Promise<void>>();
   for (const r of results) {
-    const damaged = damage(s, r.edits);
     const work: [Which, Written][] = [];
-    if (r.claim) work.push(['faithful', writeClaim(damaged, member, r.claim)]);
-    if (r.unit) work.push(['complete', writeUnit(damaged, member, r.unit)]);
+    if (r.text !== undefined) work.push(['complete', stored(r)]);
+    else {
+      const damaged = damage(s!, r.edits!);
+      if (r.claim) work.push(['faithful', writeClaim(damaged, member!, r.claim)]);
+      if (r.unit) work.push(['complete', writeUnit(damaged, member!, r.unit)]);
+    }
     for (const [which, w] of work) if ('unchecked' in w) r[which] = { unchecked: w.unchecked };
     const judged = work.filter((x): x is [Which, Extract<Written, { text: string }>] => 'text' in x[1]);
     const worst = judged.reduce((sum, [, w]) => sum + deps.worst(w), 0);
@@ -110,6 +162,7 @@ export async function measure(s: Snapshot, member: string, cases: Case[], deps: 
 // A judge measures a case only if it judged the case and accepted the same claim or unit unchanged, in a baseline case
 // of the same set: otherwise it can't
 // tell damage there from what was already wrong. A case no judge measures is unmeasured and left out of the rate.
+// A case with its own text needs no baseline: a person has said that the text is wrong.
 // Damage is caught by a plain rejection. A correct graph is rejected by anything but acceptance.
 function outcomes(results: Result[]) {
   const run = results.filter((x) => !x.unrun);
@@ -120,7 +173,8 @@ function outcomes(results: Result[]) {
   return run.map((r) => {
     const judged = (which: Which) => !!r[which] && 'verdict' in r[which]!;
     const measures = (which: Which) =>
-      judged(which) && (r.kind === 'baseline' || (which === 'faithful' ? fineClaims.has(r.claim) : fineUnits.has(r.unit)));
+      judged(which) &&
+      (r.kind === 'baseline' || r.text !== undefined || (which === 'faithful' ? fineClaims.has(r.claim) : fineUnits.has(r.unit)));
     const f = measures('faithful') && rejects('faithful', r.faithful);
     const c = measures('complete') && rejects('complete', r.complete);
     const doubted = (measures('faithful') && doubtful(r.faithful)) || (measures('complete') && doubtful(r.complete));
@@ -183,9 +237,9 @@ async function main() {
   const parallel = Number(values.parallel ?? 4);
   if (!(Number.isInteger(parallel) && parallel >= 1)) throw Error('--parallel takes a whole number of cases, 1 or more');
 
-  const set = JSON.parse(await readFile(file, 'utf8')) as { namespace: string; member: string; passMarks: PassMarks; cases: Case[] };
+  const set = JSON.parse(await readFile(file, 'utf8')) as CaseSet & { passMarks: PassMarks };
   const store = connect(base);
-  const snapshot = await readSnapshot(store, set.namespace);
+  const snapshot = await snapshotFor(set, store);
   const tasks = { faithful: await loadTask(store, 'task-evidence-check'), complete: await loadTask(store, 'task-completeness-check') };
   const fixed = (t: typeof tasks.faithful) => Buffer.byteLength(t.skill.text + t.persona.text) + 4096;
   const outputTokens = 4096;
@@ -224,8 +278,8 @@ async function main() {
       Math.max(...(['faithful', 'complete'] as Which[]).map((k) =>
         runs(k) * ((fixed(tasks[k]) + Buffer.byteLength(w.text)) * priceIn + outputTokens * priceOut))),
     async judge(which, w, id) {
-      const { apiVersion, kind } = w.source as { apiVersion: string; kind: string };
-      const ref = { apiVersion, kind, namespace: set.namespace, name: set.member, part: id };
+      // The written text names its source: the corpus's member, or the one a case with its own text gives.
+      const ref = { ...(w.source as Source), part: id };
       const source = writtenMaterial(ref, w.sourceDigest, w.text);
       const prepared = { ...w, question: which };
       const meter = { cost: 0 };

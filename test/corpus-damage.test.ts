@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { damage, measure, misses, score, type Case } from '../measure/corpus-damage.ts';
+import { readFile } from 'node:fs/promises';
+import { checkCases, damage, measure, misses, score, snapshotFor, type Case } from '../measure/corpus-damage.ts';
 import { readSnapshot } from '@chthonios/context-agents/src/checks/snapshot.js';
 import { writeClaim, writeUnit } from '@chthonios/context-agents/src/checks/write.js';
 import { handbookReader, member, ns } from './handbook-fixture.ts';
@@ -122,4 +123,104 @@ test('a claim or unit with no baseline in the set is unmeasured, not taken as ac
   const rows = score(results, { damageCaughtPerKind: 0.9, correctRejectedAtMost: 0.1 });
   assert.equal(rows.exception!.unmeasured, 2);
   assert.equal(rows.exception!.pass, false);
+});
+
+const marks = { damageCaughtPerKind: 0.9, correctRejectedAtMost: 0.1 };
+const source = { apiVersion: 'v1', kind: 'Document', namespace: 'elsewhere', name: 'handbook' };
+const sourceDigest = 'a'.repeat(64);
+const judgedText = async (unit: string) => text(writeUnit(await snapshot(), member, unit));
+const missed = async (unit = 'u6-de25'): Promise<Case> =>
+  ({ kind: 'missed', about: unit, unit, text: await judgedText(unit), source, sourceDigest });
+
+test('a missed case is judged on its stored text alone, and is caught when the completeness judge says incomplete', async () => {
+  const c = await missed();
+  const asked: unknown[] = [];
+  const results = await measure(undefined, undefined, [c], {
+    judge: async (which, w, id) => (asked.push([which, id, w.text, w.source, w.sourceDigest]), { verdict: 'incomplete', cost: 0 }),
+    worst: () => 0, budget: Infinity,
+  });
+  assert.deepEqual(asked, [['complete', 'u6-de25', c.text, source, sourceDigest]]);
+  assert.deepEqual(score(results, marks), { missed: { cases: 1, unmeasured: 0, caught: 1, faithful: 0, complete: 1, unsure: 0, failed: 0, pass: true } });
+  assert.deepEqual(misses(results), []);
+});
+
+test('a missed case the judge passes, doubts or fails on is not caught', async () => {
+  const c = await missed();
+  const answers = ['incomplete', 'complete', 'unsure', 'failed'];
+  const results = await measure(undefined, undefined, [c, c, c, c], {
+    judge: async () => ({ verdict: answers.shift()!, cost: 0 }), worst: () => 0, budget: Infinity, parallel: 1,
+  });
+  assert.deepEqual(score(results, marks).missed, { cases: 4, unmeasured: 0, caught: 1, faithful: 0, complete: 1, unsure: 1, failed: 1, pass: false });
+  assert.equal(misses(results).length, 3);
+});
+
+test('a missed case needs no baseline, even where one for the same unit id was not accepted', async () => {
+  const set: Case[] = [{ kind: 'baseline', about: 'unchanged', unit: 'u6-de25', edits: [] }, await missed()];
+  const answers = ['incomplete', 'incomplete'];
+  const results = await measure(await snapshot(), member, set, {
+    judge: async () => ({ verdict: answers.shift()!, cost: 0 }), worst: () => 0, budget: Infinity, parallel: 1,
+  });
+  assert.equal(score(results, marks).missed!.caught, 1);
+});
+
+test('a missed case gives the omission check the same passages as the corpus would, without the claims', async () => {
+  const s = await snapshot();
+  const squash = (t: string) => t.split(/\s+/).filter(Boolean).join(' ');
+  for (const unit of s.members[0]!.ledger.units) {
+    const w = writeUnit(s, member, unit.id);
+    if (!('text' in w)) continue;
+    let context = '';
+    await measure(undefined, undefined, [await missed(unit.id)], {
+      judge: async (_, got) => ((context = got.context), { verdict: 'incomplete', cost: 0 }), worst: () => 0, budget: Infinity,
+    });
+    assert.equal(squash(context), squash(w.context), unit.id);
+  }
+});
+
+test('a case that mixes text and edits, or lacks its source, is refused before any judge is asked', async () => {
+  const c = await missed();
+  const bad: [Partial<Case>, RegExp][] = [
+    [{ edits: [] }, /both text and edits/],
+    [{ claim: 's02-c01' }, /no claim/],
+    [{ kind: 'exception' }, /kind missed/],
+    [{ source: undefined }, /source/],
+    [{ source: { ...source, name: '' } }, /source/],
+    [{ sourceDigest: undefined }, /sourceDigest/],
+    [{ sourceDigest: 'abc' }, /sourceDigest/],
+    [{ unit: undefined }, /unit/],
+    [{ text: ' ' }, /text/],
+    [{ text: undefined }, /neither text nor edits/],
+  ];
+  let calls = 0;
+  for (const [change, says] of bad) {
+    const set = [c, { ...c, ...change }];
+    assert.throws(() => checkCases(set), says);
+    await assert.rejects(measure(undefined, undefined, set, {
+      judge: async () => (calls++, { verdict: 'incomplete', cost: 0 }), worst: () => 0, budget: Infinity,
+    }), says);
+  }
+  assert.equal(calls, 0);
+});
+
+test('a file of only missed cases needs no namespace and reads no corpus', async () => {
+  const unread = { read: () => assert.fail('read'), list: () => assert.fail('list'), file: () => assert.fail('file') };
+  assert.equal(await snapshotFor({ passMarks: marks, cases: [await missed()] }, unread), undefined);
+});
+
+test('a file with edited cases reads its corpus, and is refused without a namespace and member', async () => {
+  const cases: Case[] = [await missed(), { kind: 'baseline', about: 'unchanged', unit: 'u6-de25', edits: [] }];
+  assert.equal((await snapshotFor({ namespace: ns, member, passMarks: marks, cases }, handbookReader()))!.namespace, ns);
+  await assert.rejects(snapshotFor({ passMarks: marks, cases }, handbookReader()), /namespace and member/);
+});
+
+test('a file without the pass mark for damage is refused before any model call, not after them all', async () => {
+  const cases = [await missed()];
+  await assert.rejects(snapshotFor({ cases }, handbookReader()), /passMarks\.damageCaughtPerKind/);
+});
+
+test('the case files kept in measure/ are still accepted', async () => {
+  for (const name of ['handbook', 'lending']) {
+    const file = new URL(`../measure/corpus-damage-${name}.json`, import.meta.url);
+    checkCases(JSON.parse(await readFile(file, 'utf8')).cases);
+  }
 });

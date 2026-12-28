@@ -15,6 +15,28 @@ creates it.
 
 Each needs `--live`, because it makes model calls.
 
+## Cases a person confirmed
+
+A cases file for [`corpus-damage.ts`](corpus-damage.ts) may also hold misses: passages from which a person said that
+something is missing. `chth-ctx corpus cases` in the toolkit writes them to `judge-cases.json`. They are private, so keep
+them out of this repository.
+
+```json
+{"kind": "missed", "about": "a short label", "unit": "u9-33de", "text": "what the judge read",
+ "source": {"apiVersion": "…", "kind": "…", "namespace": "…", "name": "…"}, "sourceDigest": "64 hex digits"}
+```
+
+Such a case has `text` in place of `edits`, and no `claim`. Only the completeness judge reads it, as it is. It is caught
+when that judge answers `incomplete`. Unsure and failed count as misses, and `passMarks.damageCaughtPerKind` applies to
+the kind `missed`. It needs no baseline, because a person has said that the text is wrong.
+
+A file holds `cases` and `passMarks`, and is refused without `passMarks.damageCaughtPerKind`. It also needs `namespace` and `member` if any case has `edits`. With none, the
+script reads no corpus, and still loads the judges from Chthonios:
+
+```zsh
+node measure/corpus-damage.ts --live --profile NAME judge-cases.json
+```
+
 ## How well the evidence check does
 
 Measured on 20 December 2026 with `deepseek-v4.1-flash`, three runs for each claim.
