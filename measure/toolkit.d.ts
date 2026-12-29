@@ -20,6 +20,7 @@ declare module '@chthonios/context-agents/src/checks/write.js' {
     | { unchecked: string };
   export function writeClaim(snapshot: import('@chthonios/context-agents/src/checks/snapshot.js').Snapshot, member: string, id: string): Written;
   export function writeUnit(snapshot: import('@chthonios/context-agents/src/checks/snapshot.js').Snapshot, member: string, id: string): Written;
+  export function passagesOf(text: string): string;
 }
 declare module '@chthonios/context-agents/src/checks/statement.js' {
   export function writeStatement(statement: unknown): { text: string; statements: { name: string; revision: string }[] };

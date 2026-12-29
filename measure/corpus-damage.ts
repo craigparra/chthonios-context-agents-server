@@ -12,7 +12,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { connect, loadTask, writtenMaterial } from '../src/live/chthonios.ts';
 import { readSnapshot, type Snapshot, type Stmt } from '@chthonios/context-agents/src/checks/snapshot.js';
-import { writeClaim, writeUnit, type Written } from '@chthonios/context-agents/src/checks/write.js';
+import { passagesOf, writeClaim, writeUnit, type Written } from '@chthonios/context-agents/src/checks/write.js';
 import { recordVerdict } from '@chthonios/context-agents/src/checks/verdict.js';
 import { DEFAULT_LIMITS, limitsFor, resolveProfile, type Profile } from '../src/live/provider.ts';
 import { judge } from '../src/live/tasks.ts';
@@ -102,9 +102,8 @@ export async function snapshotFor(set: CaseSet, reader: unknown): Promise<Snapsh
 
 // A stored text as the judge's input. The omission check looks only in the passages, so the section, the claims and the
 // units' labels are taken off, which leaves what writeUnit gives as context.
-// Use the toolkit's passagesOf instead, once the dependency exports it.
 function stored(c: Case): Extract<Written, { text: string }> {
-  const passages = c.text!.split(/^Claim \S+:\n- /m)[0]!
+  const passages = passagesOf(c.text!)
     .replace(/^Section: .*\n/, '')
     .replace(/^(Unit|Context) \S+, lines \d+-\d+: /gm, '');
   return { text: c.text!, statements: [], sourceDigest: c.sourceDigest!, source: c.source!, context: passages };
